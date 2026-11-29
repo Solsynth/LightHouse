@@ -19,7 +19,7 @@ import {
 
 import CopyButton from '@/components/CopyButton.vue'
 import FileGlyph from '@/components/FileGlyph.vue'
-import { driveApi, fetchTextPreview, openUrl, previewUrl, publicFileUrl } from '@/lib/api/drive'
+import { contentUrl, driveApi, fetchTextPreview, openUrl, publicFileUrl } from '@/lib/api/drive'
 import type { CloudFile } from '@/lib/api/types'
 import { previewMode } from '@/lib/fileKinds'
 import {
@@ -260,7 +260,7 @@ async function toggleVisibility() {
           <div class="grid flex-1 place-items-center overflow-auto p-4">
             <img
               v-if="!mediaFailed"
-              :src="previewUrl(file.id)"
+              :src="contentUrl(file.id)"
               :alt="displayName(file)"
               class="max-h-full max-w-full object-contain"
               @error="mediaFailed = true"

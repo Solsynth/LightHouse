@@ -102,6 +102,17 @@ so the SPA and the API share an origin and the session cookie stays
 first-party. `make start` from the repo root builds both and runs the master;
 the Docker image does the same in a Bun build stage.
 
+The console calls same-origin `/api` unless the master injects a runtime
+`web.apiBase`. That value can be an origin or a path prefix in front of `/api`
+(for example Blade's gateway), so one build can follow the deployment without
+a rebuild. A cross-origin gateway must allow the console origin with
+credentials.
+
+Images, videos and PDFs render from the file's own bytes: the web client does
+not request on-the-fly media transforms. Non-image cards still use the
+pre-generated small thumbnail, because an `<img>` cannot paint a video or PDF
+directly.
+
 ## File picker for other apps
 
 `/picker` is a second page of this build: a file browser an app embeds in a

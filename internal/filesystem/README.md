@@ -78,6 +78,12 @@ the auth cookie stays first-party. Unknown paths fall back to `index.html` for
 client-side routing; unknown `/api` paths still return JSON 404s. Set
 `web.staticDir = ""` to disable the console.
 
+The console calls same-origin `/api` by default. Set `web.apiBase` (or
+`DYSONFS_WEB_API_BASE`) to an origin or path prefix such as Blade's gateway to
+route those calls through the edge in production; the master injects the value
+into each served HTML document, so the same build works both ways. The gateway
+must allow the console's origin with credentials when it is cross-origin.
+
 ```bash
 make web     # bun install --frozen-lockfile && bun run build
 make start   # build the console and the service, then run the master on :8080

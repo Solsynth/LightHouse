@@ -2,6 +2,8 @@
 package webui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os"
@@ -10,18 +12,32 @@ import (
 	"strings"
 )
 
+// Options are the runtime values the console cannot learn at build time.
+type Options struct {
+	// APIBase is the origin or path prefix the console puts in front of /api.
+	// Empty keeps the built-in same-origin /api; a gateway URL lets production
+	// route console traffic through the edge without rebuilding the SPA.
+	APIBase string
+}
+
 // Handler serves a built single-page application. Existing files are served
 // as-is; unknown paths without a file extension fall back to index.html so
 // client-side routes survive a refresh, while missing assets keep their 404.
 type Handler struct {
-	root  string
-	files http.Handler
+	root    string
+	files   http.Handler
+	options Options
 }
 
 // New returns a handler rooted at dir. It fails when dir does not contain an
 // index.html, which lets callers keep their API-only 404 behaviour instead of
 // mounting a broken console.
 func New(dir string) (*Handler, error) {
+	return NewWithOptions(dir, Options{})
+}
+
+// NewWithOptions is New with runtime options injected into the served HTML.
+func NewWithOptions(dir string, options Options) (*Handler, error) {
 	dir = strings.TrimSpace(dir)
 	if dir == "" {
 		return nil, fmt.Errorf("webui: static directory is empty")
@@ -41,7 +57,8 @@ func New(dir string) (*Handler, error) {
 		return nil, fmt.Errorf("webui: %q is a directory", index)
 	}
 
-	return &Handler{root: root, files: http.FileServer(http.Dir(root))}, nil
+	options.APIBase = strings.TrimRight(strings.TrimSpace(options.APIBase), "/")
+	return &Handler{root: root, files: http.FileServer(http.Dir(root)), options: options}, nil
 }
 
 func (h *Handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -98,7 +115,46 @@ func (h *Handler) serveFile(w http.ResponseWriter, r *http.Request, upath string
 
 func (h *Handler) serveIndex(w http.ResponseWriter, document string, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
-	h.files.ServeHTTP(w, withPath(r, document))
+	if h.options.APIBase == "" {
+		h.files.ServeHTTP(w, withPath(r, document))
+		return
+	}
+	if document == "" || document == "/" {
+		document = "/index.html"
+	}
+
+	name := strings.TrimPrefix(path.Clean("/"+document), "/")
+	full := filepath.Join(h.root, filepath.FromSlash(name))
+	info, err := os.Stat(full)
+	if err != nil || !info.Mode().IsRegular() {
+		http.NotFound(w, r)
+		return
+	}
+	body, err := os.ReadFile(full)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	body = injectRuntimeConfig(body, h.options)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	http.ServeContent(w, r, document, info.ModTime(), bytes.NewReader(body))
+}
+
+// injectRuntimeConfig puts the server-selected API base on the page before the
+// module bundle runs. json.Marshal escapes '<', '>' and '&', so the value can
+// never close the script element it lives in.
+func injectRuntimeConfig(body []byte, options Options) []byte {
+	payload, err := json.Marshal(struct {
+		APIBase string `json:"apiBase"`
+	}{APIBase: options.APIBase})
+	if err != nil {
+		return body
+	}
+	script := []byte("<script>window.__SNFS_CONFIG__=" + string(payload) + ";</script>")
+	if at := bytes.Index(body, []byte("</head>")); at >= 0 {
+		return append(append(append([]byte{}, body[:at]...), script...), body[at:]...)
+	}
+	return append(body, script...)
 }
 
 func (h *Handler) hasDocument(name string) bool {

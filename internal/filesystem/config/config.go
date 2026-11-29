@@ -183,6 +183,10 @@ type WebDAVConfig struct {
 // returning JSON 404s.
 type WebConfig struct {
 	StaticDir string `mapstructure:"staticDir"`
+	// APIBase overrides the origin (or path prefix) the console puts in front
+	// of every /api call. Empty keeps same-origin /api. Point it at Blade's
+	// gateway in production to route the console through the edge.
+	APIBase string `mapstructure:"apiBase"`
 }
 
 // MediaConfig configures the on-the-fly media transform proxy on the content
@@ -343,6 +347,7 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("webdav.enabled", false)
 	viper.SetDefault("webdav.prefix", "/webdav")
 	viper.SetDefault("web.staticDir", "web/dist")
+	viper.SetDefault("web.apiBase", "")
 	viper.SetDefault("media.enable", false)
 	viper.SetDefault("media.maxSourceBytes", 10*1024*1024) // stop for more than 10MB files
 	viper.SetDefault("media.maxWidth", 4096)
@@ -411,6 +416,7 @@ func applyEnvAliases() {
 		"DYSONFS_DISCOVERY_INSTANCE_ID":   "discovery.instanceId",
 		"DYSONFS_DISCOVERY_HTTP_ENDPOINT": "discovery.httpEndpoint",
 		"DYSONFS_DISCOVERY_GRPC_ENDPOINT": "discovery.grpcEndpoint",
+		"DYSONFS_WEB_API_BASE":            "web.apiBase",
 	} {
 		if value := strings.TrimSpace(os.Getenv(env)); value != "" {
 			viper.Set(key, value)

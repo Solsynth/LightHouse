@@ -5,10 +5,10 @@ import { CopyLink16 } from '@carbon/icons-vue'
 
 import FileGlyph from './FileGlyph.vue'
 import type { CloudFile } from '@/lib/api/types'
-import { previewUrl } from '@/lib/api/drive'
+import { contentUrl, thumbnailUrl } from '@/lib/api/drive'
 import { displayName, formatBytes, formatCount, kindLabel } from '@/lib/format'
 import { openFileMenu } from '@/lib/fileMenu'
-import { hasPreview } from '@/lib/fileKinds'
+import { fileKind, hasPreview } from '@/lib/fileKinds'
 import { useFileOpener } from '@/lib/opening'
 import { useVaultStore } from '@/stores/vault'
 
@@ -48,6 +48,11 @@ function onKeydown(event: KeyboardEvent, file: CloudFile) {
 
 function showPreview(file: CloudFile): boolean {
   return hasPreview(file) && !failed.value.includes(file.id)
+}
+
+/** Pictures use their own bytes; other previews need the generated thumbnail. */
+function previewSrc(file: CloudFile): string {
+  return fileKind(file).group === 'image' ? contentUrl(file.id) : thumbnailUrl(file.id)
 }
 
 function markFailed(id: string) {
@@ -94,7 +99,7 @@ function subline(file: CloudFile): string {
         <div class="relative aspect-[4/3] overflow-hidden rounded-chip bg-base-300/40">
           <img
             v-if="showPreview(file)"
-            :src="previewUrl(file.id)"
+            :src="previewSrc(file)"
             :alt="''"
             loading="lazy"
             decoding="async"
