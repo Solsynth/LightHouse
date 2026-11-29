@@ -19,15 +19,15 @@ describe('API base', () => {
     expect(requestCredentials()).toBe('same-origin')
   })
 
-  it('takes the gateway origin from the server-injected config', () => {
-    setRuntimeBase('https://blade.example/drive/')
-    expect(apiBase()).toBe('https://blade.example/drive')
+  it('takes the gateway API prefix from the server-injected config', () => {
+    setRuntimeBase('https://blade.example/drive/api/')
+    expect(apiBase()).toBe('https://blade.example/drive/api')
     expect(buildUrl('/files/one')).toBe('https://blade.example/drive/api/files/one')
     expect(requestCredentials()).toBe('include')
   })
 
   it('keeps a same-origin path prefix', () => {
-    setRuntimeBase('/drive/')
+    setRuntimeBase('/drive/api/')
     expect(buildUrl('/files/one')).toBe('/drive/api/files/one')
     expect(requestCredentials()).toBe('same-origin')
   })

@@ -183,9 +183,10 @@ type WebDAVConfig struct {
 // returning JSON 404s.
 type WebConfig struct {
 	StaticDir string `mapstructure:"staticDir"`
-	// APIBase overrides the origin (or path prefix) the console puts in front
-	// of every /api call. Empty keeps same-origin /api. Point it at Blade's
-	// gateway in production to route the console through the edge.
+	// APIBase is the prefix for every console API call, including `/api` when
+	// the gateway path has one (for example `https://gateway.example/drive/api`).
+	// Empty keeps same-origin /api. Point it at Blade's gateway in production to
+	// route the console through the edge.
 	APIBase string `mapstructure:"apiBase"`
 }
 

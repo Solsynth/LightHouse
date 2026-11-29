@@ -79,10 +79,12 @@ client-side routing; unknown `/api` paths still return JSON 404s. Set
 `web.staticDir = ""` to disable the console.
 
 The console calls same-origin `/api` by default. Set `web.apiBase` (or
-`DYSONFS_WEB_API_BASE`) to an origin or path prefix such as Blade's gateway to
-route those calls through the edge in production; the master injects the value
-into each served HTML document, so the same build works both ways. The gateway
-must allow the console's origin with credentials when it is cross-origin.
+`DYSONFS_WEB_API_BASE`) to the full prefix for its API calls, including the
+`/api` path when the gateway has one (for example
+`https://blade.example.com/drive/api`), to route those calls through the edge
+in production; the master injects the value into each served HTML document, so
+the same build works both ways. The gateway must allow the console's origin with
+credentials when it is cross-origin.
 
 ```bash
 make web     # bun install --frozen-lockfile && bun run build

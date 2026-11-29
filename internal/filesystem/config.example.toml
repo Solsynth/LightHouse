@@ -105,10 +105,10 @@ accessSecret = "change-me"
 # Built web console served by the master at /. Build it with `make web`.
 # Set to "" to disable the console and keep JSON 404s for unknown paths.
 staticDir = "web/dist"
-# Origin or path prefix in front of the console's /api calls. Empty keeps
-# same-origin /api; in production point it at Blade's gateway so console
-# traffic takes the edge without rebuilding the SPA.
-# apiBase = "https://blade.example.com/drive"
+# Prefix for every console API call, including /api when the gateway path has
+# one. Empty keeps same-origin /api; in production point it at Blade's gateway
+# so console traffic takes the edge without rebuilding the SPA.
+# apiBase = "https://blade.example.com/drive/api"
 
 [wopi]
 enabled = false

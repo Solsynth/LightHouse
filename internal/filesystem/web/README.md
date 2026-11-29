@@ -103,9 +103,10 @@ first-party. `make start` from the repo root builds both and runs the master;
 the Docker image does the same in a Bun build stage.
 
 The console calls same-origin `/api` unless the master injects a runtime
-`web.apiBase`. That value can be an origin or a path prefix in front of `/api`
-(for example Blade's gateway), so one build can follow the deployment without
-a rebuild. A cross-origin gateway must allow the console origin with
+`web.apiBase`. That value is the full prefix for its API calls, including the
+`/api` path when the gateway has one (for example Blade's
+`https://blade.example.com/drive/api`), so one build can follow the deployment
+without a rebuild. A cross-origin gateway must allow the console origin with
 credentials.
 
 Images, videos and PDFs render from the file's own bytes: the web client does

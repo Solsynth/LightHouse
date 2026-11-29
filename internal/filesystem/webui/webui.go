@@ -14,7 +14,8 @@ import (
 
 // Options are the runtime values the console cannot learn at build time.
 type Options struct {
-	// APIBase is the origin or path prefix the console puts in front of /api.
+	// APIBase is the prefix for every console API call, including `/api` when
+	// the gateway path has one (for example `https://gateway.example/drive/api`).
 	// Empty keeps the built-in same-origin /api; a gateway URL lets production
 	// route console traffic through the edge without rebuilding the SPA.
 	APIBase string

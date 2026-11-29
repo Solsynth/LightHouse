@@ -81,9 +81,9 @@ export function raiseUnauthorized() {
 }
 
 /**
- * The runtime API base the master injects into index.html. An empty value
- * keeps the same-origin `/api`; production can point it at Blade's gateway so
- * console traffic takes the edge without rebuilding the SPA.
+ * The runtime API base the master injects into index.html. Empty keeps the
+ * same-origin `/api`; production can point it at Blade's gateway so console
+ * traffic takes the edge without rebuilding the SPA.
  */
 interface RuntimeConfig {
   apiBase?: string
@@ -94,7 +94,7 @@ function runtimeConfig(): RuntimeConfig {
   return (window as Window & { __SNFS_CONFIG__?: RuntimeConfig }).__SNFS_CONFIG__ ?? {}
 }
 
-/** The configured origin or path prefix in front of `/api`, without a trailing slash. */
+/** The configured API prefix, without a trailing slash. Empty means `/api`. */
 export function apiBase(): string {
   return (runtimeConfig().apiBase ?? '').trim().replace(/\/+$/, '')
 }
@@ -124,7 +124,8 @@ export function buildUrl(path: string, query?: Record<string, QueryValue>): stri
     params.set(key, String(value))
   }
   const suffix = params.size ? `?${params.toString()}` : ''
-  return `${apiBase()}/api${path}${suffix}`
+  const base = apiBase() || '/api'
+  return `${base}${path}${suffix}`
 }
 
 async function readJson<T>(response: Response): Promise<T> {
