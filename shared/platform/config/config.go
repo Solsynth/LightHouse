@@ -91,7 +91,10 @@ type Base struct {
 		Stargate ServiceTarget `toml:"stargate"`
 		// Pulsar owns DyPresenceService (live activities) and the playback
 		// APIs. The gRPC listener is plaintext on the internal network.
-		Pulsar   ServiceTarget `toml:"pulsar"`
+		Pulsar ServiceTarget `toml:"pulsar"`
+		// Persona serves DyPersonalityService: the fleet's stateless AI
+		// completions. It is an internal dependency, not an HTTP gateway.
+		Persona  ServiceTarget `toml:"persona"`
 		Sphere   ServiceTarget `toml:"sphere"`
 		Messager ServiceTarget `toml:"messager"`
 		Ring     ServiceTarget `toml:"ring"`

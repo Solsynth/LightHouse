@@ -23,6 +23,9 @@ websocketPushSubject = "websocket_push"
 [services]
 stargate = { grpc = "localhost:9090" }
 blade    = { grpc = "localhost:7001" }
+# Persona serves the fleet's stateless AI completions over gRPC. Leave empty
+# to disable lyric translation through Pulsar.
+# persona  = { grpc = "http://localhost:9095" }
 
 [metadata]
 # Sent to every upstream provider. This value names Pulsar and carries the
@@ -47,12 +50,17 @@ tmdbApiKey = ""
 
 [lyrics]
 # LRCLIB's public API. GroovyBox asks Pulsar instead of calling it directly, so
-# the shared rate limit lives in one place; point this at a mirror if needed.
+# the shared rate limit and lyric cache live in one place; point this at a
+# mirror if needed.
 lrclibBaseUrl = "https://lrclib.net"
-# Persona's gateway base, including the /persona prefix. Empty disables
-# model-backed lyric translation through Pulsar (clients fall back to Google).
-personaBaseUrl = ""
-# Sent to both upstreams. Empty reuses metadata.userAgent.
+# The Persona agent that answers lyric translations. Pulsar sends the numbered
+# lines in a single message and reads the numbered reply; create the agent in
+# Persona with a system prompt that asks for translation. Empty disables
+# model-backed lyric translation through Pulsar.
+translationAgent = ""
+# Optional model override for that agent. Empty keeps the agent's model.
+translationModel = ""
+# Sent to LRCLIB. Empty reuses metadata.userAgent.
 userAgent = ""
 
 [bangumi]

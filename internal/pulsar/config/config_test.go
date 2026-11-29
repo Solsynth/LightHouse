@@ -69,7 +69,7 @@ func TestNormalizeLyricsDefaults(t *testing.T) {
 	if cfg.Lyrics.UserAgent != cfg.Metadata.UserAgent {
 		t.Fatalf("user agent = %q", cfg.Lyrics.UserAgent)
 	}
-	if cfg.Lyrics.PersonaBaseURL != "" {
-		t.Fatalf("persona must stay disabled until configured: %q", cfg.Lyrics.PersonaBaseURL)
+	if cfg.Lyrics.TranslationAgent != "" {
+		t.Fatalf("translation must stay disabled until configured: %q", cfg.Lyrics.TranslationAgent)
 	}
 }

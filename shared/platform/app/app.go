@@ -163,6 +163,7 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 	clients, err := grpcclient.NewWithResolver(grpcclient.Targets{
 		Stargate: base.Services.Stargate.GRPC,
 		Pulsar:   base.Services.Pulsar.GRPC,
+		Persona:  base.Services.Persona.GRPC,
 		Sphere:   base.Services.Sphere.GRPC,
 		Messager: base.Services.Messager.GRPC,
 		Ring:     base.Services.Ring.GRPC,
@@ -380,6 +381,7 @@ func serviceFallbacks(base *config.Base) map[string]string {
 	}
 	return map[string]string{
 		"stargate": base.Services.Stargate.GRPC,
+		"persona":  base.Services.Persona.GRPC,
 		"sphere":   base.Services.Sphere.GRPC,
 		"messager": base.Services.Messager.GRPC,
 		"ring":     base.Services.Ring.GRPC,

@@ -17,8 +17,10 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/cache"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
@@ -53,10 +55,18 @@ func newHarnessWithConfig(t *testing.T, cfg *config.Config) *harness {
 
 	cfg.Security.MaxTake = 100
 	h := &harness{
-		db:       db,
-		account:  uuid.New(),
-		services: &core.Services{Env: &platformapp.Env{DB: db}, Store: store.New(db), Config: cfg},
-		token:    "test-token",
+		db:      db,
+		account: uuid.New(),
+		services: &core.Services{
+			Env: &platformapp.Env{
+				DB:      db,
+				Redis:   cache.NewMemoryCacheService(1024),
+				Clients: &grpcclient.Clients{},
+			},
+			Store:  store.New(db),
+			Config: cfg,
+		},
+		token: "test-token",
 	}
 	item := &model.CatalogItem{
 		ID:          uuid.New(),
@@ -85,6 +95,10 @@ func newHarnessWithConfig(t *testing.T, cfg *config.Config) *harness {
 	}
 	h.engine = engine
 	return h
+}
+
+func (h *harness) usePersonality(client gen.DyPersonalityServiceClient) {
+	h.services.Clients.Personality = client
 }
 
 func (h *harness) call(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {

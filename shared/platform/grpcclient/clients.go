@@ -70,6 +70,9 @@ type Clients struct {
 	Presence    gen.DyPresenceServiceClient
 	DomainBlock gen.DyDomainBlockServiceClient
 
+	// Persona answers stateless AI completions over gRPC.
+	Personality gen.DyPersonalityServiceClient
+
 	Ring   gen.DyRingServiceClient
 	Drive  gen.DyFileServiceClient
 	Wallet gen.DyPaymentServiceClient
@@ -94,6 +97,7 @@ type Clients struct {
 type Targets struct {
 	Stargate string
 	Pulsar   string
+	Persona  string
 	Sphere   string
 	Messager string
 	Ring     string
@@ -171,6 +175,13 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 		return nil, err
 	} else if conn != nil {
 		clients.Presence = gen.NewDyPresenceServiceClient(conn)
+	}
+	// Persona is an internal fleet service; a deployment that terminates its
+	// gRPC listener in plaintext uses an http:// target, exactly like Pulsar.
+	if conn, err := dial("persona", targets.Persona, true); err != nil {
+		return nil, err
+	} else if conn != nil {
+		clients.Personality = gen.NewDyPersonalityServiceClient(conn)
 	}
 	if conn, err := dial("ring", targets.Ring, true); err != nil {
 		return nil, err

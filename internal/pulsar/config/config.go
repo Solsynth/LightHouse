@@ -55,19 +55,21 @@ type Config struct {
 	// Lyrics configures the upstreams Pulsar queries on the app's behalf.
 	// GroovyBox no longer calls these services itself: the LRCLIB lookup and
 	// the model-backed translation both travel through this service, so one
-	// shared rate limit and one place to swap a mirror.
+	// shared cache, one rate limit and one place to swap an upstream.
 	Lyrics struct {
-		// UserAgent is sent to LRCLIB and Persona. Empty reuses the metadata
-		// user agent, which carries the deployment's contact URL.
+		// UserAgent is sent to LRCLIB. Empty reuses the metadata user agent,
+		// which carries the deployment's contact URL.
 		UserAgent string `toml:"userAgent"`
 		// LRCLIBBaseURL is the public LRCLIB API. Empty selects the public
 		// service; set it to a mirror or a test server when needed.
 		LRCLIBBaseURL string `toml:"lrclibBaseUrl"`
-		// PersonaBaseURL is the gateway base including the `/persona` prefix
-		// (for example `https://api.example.com/persona`). Empty disables
-		// model-backed translation through Pulsar; clients then fall back to
-		// their own engine.
-		PersonaBaseURL string `toml:"personaBaseUrl"`
+		// TranslationAgent names the Persona agent that answers lyric
+		// translations over DyPersonalityService/Complete. Empty disables
+		// model-backed translation through Pulsar.
+		TranslationAgent string `toml:"translationAgent"`
+		// TranslationModel optionally overrides the model the translation
+		// agent runs with. Empty keeps the agent's configured model.
+		TranslationModel string `toml:"translationModel"`
 	} `toml:"lyrics"`
 
 	// LibrarySync configures the per-account library mirror GroovyBox syncs.
@@ -176,7 +178,8 @@ func normalizeLyrics(cfg *Config) {
 		cfg.Lyrics.UserAgent = "Pulsar/1.0 (+https://solsynth.dev)"
 	}
 	cfg.Lyrics.LRCLIBBaseURL = strings.TrimRight(strings.TrimSpace(cfg.Lyrics.LRCLIBBaseURL), "/")
-	cfg.Lyrics.PersonaBaseURL = strings.TrimRight(strings.TrimSpace(cfg.Lyrics.PersonaBaseURL), "/")
+	cfg.Lyrics.TranslationAgent = strings.TrimSpace(cfg.Lyrics.TranslationAgent)
+	cfg.Lyrics.TranslationModel = strings.TrimSpace(cfg.Lyrics.TranslationModel)
 }
 
 // normalizeBangumi fills the OAuth and API defaults from the deployment's
@@ -227,8 +230,10 @@ func applyEnv(cfg *Config) {
 	config.SetStr("PULSAR_METADATA_TMDBBASEURL", &cfg.Metadata.TMDbBaseURL)
 	config.SetStr("PULSAR_LYRICS_USERAGENT", &cfg.Lyrics.UserAgent)
 	config.SetStr("PULSAR_LYRICS_LRCLIBBASEURL", &cfg.Lyrics.LRCLIBBaseURL)
-	config.SetStr("PULSAR_LYRICS_PERSONABASEURL", &cfg.Lyrics.PersonaBaseURL)
+	config.SetStr("PULSAR_LYRICS_TRANSLATIONAGENT", &cfg.Lyrics.TranslationAgent)
+	config.SetStr("PULSAR_LYRICS_TRANSLATIONMODEL", &cfg.Lyrics.TranslationModel)
 	config.SetStr("PULSAR_SERVICES_STARGATE__GRPC", &cfg.Services.Stargate.GRPC)
+	config.SetStr("PULSAR_SERVICES_PERSONA__GRPC", &cfg.Services.Persona.GRPC)
 	config.SetStr("PULSAR_SERVICES_BLADE__GRPC", &cfg.Services.Blade.GRPC)
 	config.SetInt("PULSAR_LIBRARYSYNC_RETENTIONDAYS", &cfg.LibrarySync.RetentionDays)
 	config.SetInt("PULSAR_LIBRARYSYNC_MAXBATCH", &cfg.LibrarySync.MaxBatch)
