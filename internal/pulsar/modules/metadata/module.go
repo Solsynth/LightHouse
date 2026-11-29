@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/gin-gonic/gin"
@@ -197,11 +198,11 @@ func (i *instance) handleShare(c *gin.Context) {
 		return
 	}
 
-	// Render rich HTML OpenGraph preview via webui mainframe if installed,
-	// falling back to the standalone card renderer.
-	if i.core != nil && i.core.RenderMediaShare != nil {
-		i.core.RenderMediaShare(c, media)
-		return
+	if i.core != nil && i.core.Config != nil {
+		if base := strings.TrimRight(strings.TrimSpace(i.core.Config.SiteUrl), "/"); base != "" {
+			c.Redirect(http.StatusFound, base+"/share/m/"+url.PathEscape(id))
+			return
+		}
 	}
 	renderHTMLShare(c, media)
 }

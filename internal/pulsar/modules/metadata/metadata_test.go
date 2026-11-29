@@ -136,18 +136,17 @@ func TestMetadataEndpoints(t *testing.T) {
 		t.Fatalf("unexpected media: %+v", media)
 	}
 
-	// 2. Access public share card with Accept: text/html
+	// 2. Access public share card with Accept: text/html (redirects to FloatLand when SiteUrl is set)
 	w = httptest.NewRecorder()
 	req, _ = http.NewRequest(http.MethodGet, "/share/m/testprov-42", nil)
 	req.Header.Set("Accept", "text/html")
 	router.ServeHTTP(w, req)
 
-	if w.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK from HTML share, got %d", w.Code)
+	if w.Code != http.StatusFound {
+		t.Fatalf("expected 302 Found redirect from HTML share, got %d", w.Code)
 	}
-	bodyStr := w.Body.String()
-	if !contains(bodyStr, "og:title") || !contains(bodyStr, "Test Song") {
-		t.Fatalf("expected OpenGraph tags in HTML share response, got: %s", bodyStr)
+	if loc := w.Header().Get("Location"); loc != "https://solian.live/share/m/testprov-42" {
+		t.Fatalf("expected redirect to FloatLand share URL, got %q", loc)
 	}
 
 	// 3. Link scrobble to catalog item
