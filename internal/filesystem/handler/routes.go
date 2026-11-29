@@ -444,7 +444,10 @@ func serveOpenFile(
 		}
 	}
 	download := c.Query("download") == "1" || strings.EqualFold(c.Query("download"), "true")
-	if hasTransformParams(c) {
+	// Transform params are only meaningful when the media module is enabled.
+	// When it is off, ignore them and fall through to the plain redirect
+	// instead of rejecting the request.
+	if files.Media().Enabled() && hasTransformParams(c) {
 		serveMediaTransform(c, cfg, files, file, download)
 		return
 	}

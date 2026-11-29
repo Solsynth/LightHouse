@@ -321,11 +321,20 @@ func TestOpenFileTransformDisabledWhenMediaOff(t *testing.T) {
 	cfg := &config.Config{Media: config.MediaConfig{Enable: false}}
 	r := mediaTestRouter(t, cfg, files, db)
 
+	// Transform params are ignored when the feature is off: the request must be
+	// served like any other content request instead of failing with 400.
 	req := httptest.NewRequest(http.MethodGet, "/api/files/"+fileID+"?width=32", nil)
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "disabled") {
-		t.Fatalf("status = %d, body = %s, want 400 disabled", w.Code, w.Body.String())
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, body = %s, want %d", w.Code, w.Body.String(), http.StatusTemporaryRedirect)
+	}
+	var stored database.CloudFile
+	if err := db.First(&stored, "id = ?", fileID).Error; err != nil {
+		t.Fatalf("load file: %v", err)
+	}
+	if loc := w.Header().Get("Location"); stored.StorageKey == nil || !strings.Contains(loc, *stored.StorageKey) {
+		t.Fatalf("location = %q, want it to contain storage key %v", loc, stored.StorageKey)
 	}
 
 	// Regression: no-param behavior (thumbnail variant) is untouched.
