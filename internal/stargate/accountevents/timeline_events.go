@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
@@ -175,6 +176,12 @@ func parseTimelineEnvelope(payload []byte) (timelineEventRow, bool) {
 	if !ok {
 		return timelineEventRow{}, false
 	}
+	if isScrobbleTimelineEvent(parsed.Service, parsed.EventType) {
+		// Playback history already lives in Pulsar's scrobbles table, and the
+		// timeline/feed mixes it in from there. Persisting a second copy of
+		// every listen here only multiplies rows and storage.
+		return timelineEventRow{}, false
+	}
 	accountID, err := uuid.Parse(parsed.AccountID)
 	if err != nil {
 		return timelineEventRow{}, false
@@ -187,6 +194,14 @@ func parseTimelineEnvelope(payload []byte) (timelineEventRow, bool) {
 		OccurredAt: parsed.OccurredAt,
 		Payload:    parsed.Data,
 	}, true
+}
+
+// isScrobbleTimelineEvent reports whether the event is a high-volume listening
+// record that already has a home in Pulsar's scrobbles table. The event still
+// flows through JetStream for realtime consumers; the persisted account
+// timeline just skips it.
+func isScrobbleTimelineEvent(service, eventType string) bool {
+	return service == "pulsar" && strings.HasPrefix(eventType, "scrobble.")
 }
 
 // TimelineEventSources lists the JetStream subjects folded into the

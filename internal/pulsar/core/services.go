@@ -82,7 +82,9 @@ func (s *Services) publishSessionToFriends(ctx context.Context, accountID uuid.U
 }
 
 // PublishScrobbleCreated pushes one timeline event onto the fleet's
-// timeline_events stream when a scrobble is written. A disabled or absent
+// timeline_events stream when a scrobble is written. The persisted account and
+// feed timelines skip playback rows and read scrobble history from Pulsar
+// directly; this event remains for realtime consumers. A disabled or absent
 // NATS connection is a no-op.
 func (s *Services) PublishScrobbleCreated(ctx context.Context, accountID uuid.UUID, scrobble *model.Scrobble) {
 	if s.NATS == nil || !s.NATS.Enabled() {
