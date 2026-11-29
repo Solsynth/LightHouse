@@ -1390,7 +1390,9 @@ func (s *FileService) MarkDerived(parentID string, kind string) error {
 		return err
 	}
 	var count int64
-	if err := s.db.Model(&database.CloudFile{}).Where("derived_from_id = ? and application_type = ?", parentID, kind).Count(&count).Error; err != nil {
+	if err := derivedChildScope(s.db.Model(&database.CloudFile{}), parentID).
+		Where("application_type = ?", kind).
+		Count(&count).Error; err != nil {
 		return err
 	}
 	if kind == "system.thumbnail" {
@@ -1555,10 +1557,14 @@ func (s *FileService) touchDerivedParentFlagsTx(tx *gorm.DB, file *database.Clou
 		return nil
 	}
 	var thumb, comp int64
-	if err := tx.Model(&database.CloudFile{}).Where("derived_from_id = ? and application_type = ?", sourceID, "system.thumbnail").Count(&thumb).Error; err != nil {
+	if err := derivedChildScope(tx.Model(&database.CloudFile{}), sourceID).
+		Where("application_type = ?", "system.thumbnail").
+		Count(&thumb).Error; err != nil {
 		return err
 	}
-	if err := tx.Model(&database.CloudFile{}).Where("derived_from_id = ? and application_type LIKE ?", sourceID, "system.compression%").Count(&comp).Error; err != nil {
+	if err := derivedChildScope(tx.Model(&database.CloudFile{}), sourceID).
+		Where("application_type LIKE ?", "system.compression%").
+		Count(&comp).Error; err != nil {
 		return err
 	}
 	return tx.Model(&database.FileObject{}).
@@ -1771,10 +1777,14 @@ func (s *FileService) TouchCompatibilityFlags(fileID string) error {
 		return nil
 	}
 	var thumb, comp int64
-	if err := s.db.Model(&database.CloudFile{}).Where("derived_from_id = ? and application_type = ?", fileID, "system.thumbnail").Count(&thumb).Error; err != nil {
+	if err := derivedChildScope(s.db.Model(&database.CloudFile{}), fileID).
+		Where("application_type = ?", "system.thumbnail").
+		Count(&thumb).Error; err != nil {
 		return err
 	}
-	if err := s.db.Model(&database.CloudFile{}).Where("derived_from_id = ? and application_type LIKE ?", fileID, "system.compression%").Count(&comp).Error; err != nil {
+	if err := derivedChildScope(s.db.Model(&database.CloudFile{}), fileID).
+		Where("application_type LIKE ?", "system.compression%").
+		Count(&comp).Error; err != nil {
 		return err
 	}
 	if err := s.db.Model(&database.FileObject{}).Where("id = ?", *file.ObjectID).Updates(map[string]any{"has_thumbnail": thumb > 0, "has_compression": comp > 0}).Error; err != nil {
@@ -2374,9 +2384,13 @@ func (s *FileService) imageVariantRepairReason(file *database.CloudFile) string 
 }
 
 // GetDerivedChildren returns all active system derivatives attached to sourceID.
+// Both the current derived_from_id link and the legacy parent_id link are
+// accepted so derivatives written before (or by a service that predates) the
+// ACL tree stay reachable.
 func (s *FileService) GetDerivedChildren(sourceID string) ([]database.CloudFile, error) {
 	var children []database.CloudFile
-	if err := s.db.Preload("Object").Where("derived_from_id = ? AND deleted_at IS NULL", sourceID).Find(&children).Error; err != nil {
+	q := derivedChildScope(s.db.Model(&database.CloudFile{}), sourceID)
+	if err := q.Preload("Object").Where("deleted_at IS NULL").Find(&children).Error; err != nil {
 		return nil, err
 	}
 	return children, nil
@@ -2384,7 +2398,8 @@ func (s *FileService) GetDerivedChildren(sourceID string) ([]database.CloudFile,
 
 func (s *FileService) getDerivedChild(parentID, kind string) (*database.CloudFile, error) {
 	var child database.CloudFile
-	if err := s.db.Preload("Object").First(&child, "derived_from_id = ? and application_type = ? and deleted_at IS NULL", parentID, kind).Error; err != nil {
+	q := derivedChildScope(s.db.Model(&database.CloudFile{}), parentID)
+	if err := q.Where("application_type = ? AND deleted_at IS NULL", kind).Preload("Object").First(&child).Error; err != nil {
 		return nil, err
 	}
 	return &child, nil
@@ -2612,10 +2627,28 @@ func (s *FileService) persistReanalysisVariant(ctx context.Context, parent *data
 		_, err = s.CreateDerivedFile(parent.AccountID, parent.ID, parent.Name, obj.ID, appType, &key)
 		return err
 	}
-	if derived != nil && derived.ObjectID != nil {
-		return s.db.Model(&database.FileObject{}).Where("id = ?", *derived.ObjectID).Updates(map[string]any{"hash": ComputeHash(body), "size": int64(len(body)), "mime_type": mimeType, "updated_at": time.Now()}).Error
+	if derived == nil {
+		return nil
 	}
-	return nil
+	now := time.Now()
+	if derived.ObjectID != nil {
+		if err := s.db.Model(&database.FileObject{}).Where("id = ?", *derived.ObjectID).Updates(map[string]any{
+			"hash":        ComputeHash(body),
+			"size":        int64(len(body)),
+			"mime_type":   mimeType,
+			"storage_key": key,
+			"updated_at":  now,
+		}).Error; err != nil {
+			return err
+		}
+	}
+	// The rebuilt bytes live at the canonical key, so point the child (and its
+	// object) there. Otherwise the row would keep describing an older client
+	// upload while its hash, size and MIME describe the rebuilt variant.
+	return s.db.Model(&database.CloudFile{}).Where("id = ?", derived.ID).Updates(map[string]any{
+		"storage_key": key,
+		"updated_at":  now,
+	}).Error
 }
 
 func (s *FileService) ReanalyzeMissingMetadata(ctx context.Context, limit int) (ReanalysisResult, error) {
@@ -2904,7 +2937,8 @@ func (s *FileService) OverwriteFile(fileID string, objectID string, storageKey *
 		}
 
 		var derived []database.CloudFile
-		if err := tx.Preload("Object").Where("derived_from_id = ? AND deleted_at IS NULL", file.ID).Find(&derived).Error; err != nil {
+		q := derivedChildScope(tx.Model(&database.CloudFile{}), file.ID)
+		if err := q.Preload("Object").Where("deleted_at IS NULL").Find(&derived).Error; err != nil {
 			return err
 		}
 		for i := range derived {
@@ -3042,7 +3076,8 @@ func (s *FileService) FastOverwriteFile(fileID, sourcePath string, analysis *Sou
 		}
 
 		var derived []database.CloudFile
-		if err := tx.Preload("Object").Where("derived_from_id = ? AND deleted_at IS NULL", file.ID).Find(&derived).Error; err != nil {
+		q := derivedChildScope(tx.Model(&database.CloudFile{}), file.ID)
+		if err := q.Preload("Object").Where("deleted_at IS NULL").Find(&derived).Error; err != nil {
 			return err
 		}
 		for i := range derived {

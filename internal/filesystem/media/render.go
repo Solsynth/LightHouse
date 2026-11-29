@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/davidbyttow/govips/v2/vips"
@@ -13,6 +14,27 @@ import (
 	"src.solsynth.dev/sosys/filesystem/logging"
 	"src.solsynth.dev/sosys/filesystem/storage"
 )
+
+// derivedSourceID returns the source a derivative belongs to. Derivatives use
+// derived_from_id since the ACL tree; the legacy parent_id link is still
+// accepted for rows written before (or by a service older than) that change.
+func derivedSourceID(file *database.CloudFile) string {
+	if file == nil {
+		return ""
+	}
+	if file.DerivedFromID != nil {
+		if id := strings.TrimSpace(*file.DerivedFromID); id != "" {
+			return id
+		}
+	}
+	if file.ParentID != nil && file.ApplicationType != nil {
+		kind := strings.TrimSpace(*file.ApplicationType)
+		if kind == "system.thumbnail" || strings.HasPrefix(kind, "system.compression") {
+			return strings.TrimSpace(*file.ParentID)
+		}
+	}
+	return ""
+}
 
 // Render produces a transformed derivative for file with the given params.
 // The source is the (already variant-selected) file; when the requested size
@@ -73,9 +95,10 @@ func (s *Service) Render(ctx context.Context, resolver SourceResolver, file *dat
 			return nil, ErrSourceTooLarge
 		}
 
-		if s.cfg.EscalateToOriginal && attempt == 0 && file.ParentID != nil &&
+		parentID := derivedSourceID(file)
+		if s.cfg.EscalateToOriginal && attempt == 0 && parentID != "" &&
 			((p.Width > 0 && p.Width > img.Width()) || (p.Height > 0 && p.Height > img.Height())) {
-			parent, err := resolver.GetFile(*file.ParentID)
+			parent, err := resolver.GetFile(parentID)
 			if err == nil && parent != nil && parent.Object != nil {
 				file = parent
 				attempt = 1

@@ -51,6 +51,21 @@ func SubtreePrefix(node *database.CloudFile) string {
 	return NormalizePath(node.Path) + strings.TrimSpace(node.ID) + "/"
 }
 
+// derivedChildScope scopes tx to the system derivatives attached to sourceID.
+// It accepts both the current derived_from_id link and the legacy parent_id
+// link written by workers that predate the ACL tree, so a rolling deploy (or a
+// database migration that has not reached every row yet) never orphans a
+// thumbnail or compression. Legacy rows only count when their application_type
+// marks them as a system derivative; ordinary files that merely carry a
+// user-facing application_type are never mistaken for children.
+func derivedChildScope(tx *gorm.DB, sourceID string) *gorm.DB {
+	sourceID = strings.TrimSpace(sourceID)
+	return tx.Where(
+		"(derived_from_id = ? OR (derived_from_id IS NULL AND parent_id = ? AND (application_type = ? OR application_type LIKE ?)))",
+		sourceID, sourceID, "system.thumbnail", "system.compression%",
+	)
+}
+
 // IsDerivedFile reports whether file is a system derivative (thumbnail or
 // compression) stored outside the folder tree.
 func IsDerivedFile(file *database.CloudFile) bool {
@@ -166,7 +181,10 @@ func (s *FileService) loadSubtreeIDs(fileIDs []string, includeDeleted bool) ([]s
 			q = q.Unscoped()
 		}
 		var derivIDs []string
-		if err := q.Where("derived_from_id IN ?", out).Pluck("id", &derivIDs).Error; err != nil {
+		if err := q.Where(
+			"derived_from_id IN ? OR (derived_from_id IS NULL AND parent_id IN ? AND (application_type = ? OR application_type LIKE ?))",
+			out, out, "system.thumbnail", "system.compression%",
+		).Pluck("id", &derivIDs).Error; err != nil {
 			return nil, err
 		}
 		for _, id := range derivIDs {
