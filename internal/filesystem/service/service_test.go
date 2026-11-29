@@ -3318,6 +3318,44 @@ func TestListPoolsReturnsAvailablePools(t *testing.T) {
 	}
 }
 
+func TestTouchCompatibilityFlagsCountsLegacyParentLinkedVariant(t *testing.T) {
+	db := openTestDB(t, &database.CloudFile{}, &database.FileObject{})
+	svc := NewFileService(&database.DB{DB: db}, nil)
+
+	accountID := uuid.New()
+	objectID := database.NewID()
+	fileID := database.NewID()
+	if err := db.Create(&database.FileObject{ID: objectID, Size: 100, MimeType: "image/png", Hash: "source", StorageKey: ptr(objectID), Meta: datatypes.JSON([]byte(`{}`))}).Error; err != nil {
+		t.Fatalf("create object: %v", err)
+	}
+	if err := db.Create(&database.CloudFile{ID: fileID, Name: "sample.png", AccountID: accountID, ObjectID: ptr(objectID), StorageKey: ptr(objectID)}).Error; err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	// A worker built before the ACL tree still links the compressed variant
+	// through parent_id instead of derived_from_id.
+	if err := db.Create(&database.CloudFile{
+		ID:              database.NewID(),
+		Name:            "sample.png",
+		AccountID:       accountID,
+		ParentID:        ptr(fileID),
+		StorageKey:      ptr("uploads/" + fileID + ".compressed"),
+		ApplicationType: ptr("system.compression.low"),
+	}).Error; err != nil {
+		t.Fatalf("create legacy derivative: %v", err)
+	}
+
+	if err := svc.TouchCompatibilityFlags(fileID); err != nil {
+		t.Fatalf("TouchCompatibilityFlags() error = %v", err)
+	}
+	var object database.FileObject
+	if err := db.First(&object, "id = ?", objectID).Error; err != nil {
+		t.Fatalf("load object: %v", err)
+	}
+	if !object.HasCompression {
+		t.Fatal("has_compression = false, want true for a legacy parent-linked variant")
+	}
+}
+
 func openTestDB(t *testing.T, models ...any) *gorm.DB {
 	t.Helper()
 	dsn := fmt.Sprintf("file:%s?mode=memory&cache=shared", strings.ReplaceAll(t.Name(), "/", "_"))

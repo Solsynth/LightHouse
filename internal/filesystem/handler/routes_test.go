@@ -445,6 +445,104 @@ func TestOpenFileFallsBackToOriginalWhenDerivedCompressionIsMissing(t *testing.T
 	}
 }
 
+func TestOpenFileResolvesCompressionLinkedByLegacyParentID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := openHandlerTestDB(t, &database.CloudFile{}, &database.FileObject{}, &database.FilePool{}, &database.FilePermission{})
+	tmp := t.TempDir()
+	stor := storage.NewLocalBackend(tmp)
+	files := service.NewFileService(&database.DB{DB: db}, stor)
+
+	parentObjectID := database.NewID()
+	parentFileID := database.NewID()
+	derivedObjectID := database.NewID()
+	derivedFileID := database.NewID()
+	// A worker built before the ACL tree wrote the child with parent_id and
+	// the uploads/ key, so only the legacy link points at the bytes.
+	compKey := "uploads/" + parentFileID + ".compressed"
+	appType := "system.compression.low"
+
+	if err := db.Create(&database.FileObject{ID: parentObjectID, Size: 12, MimeType: "image/png", Hash: "hash", StorageKey: &parentObjectID, Meta: datatypes.JSON([]byte(`{}`)), HasCompression: true}).Error; err != nil {
+		t.Fatalf("create parent object: %v", err)
+	}
+	if err := db.Create(&database.CloudFile{ID: parentFileID, Name: "sample.png", AccountID: uuid.New(), ObjectID: &parentObjectID, StorageKey: &parentObjectID, Indexed: true}).Error; err != nil {
+		t.Fatalf("create parent file: %v", err)
+	}
+	publishFile(t, db, parentFileID)
+	if err := db.Create(&database.FileObject{ID: derivedObjectID, Size: 8, MimeType: "image/webp", Hash: "derived-hash", StorageKey: &compKey, Meta: datatypes.JSON([]byte(`{}`))}).Error; err != nil {
+		t.Fatalf("create derived object: %v", err)
+	}
+	if err := db.Create(&database.CloudFile{ID: derivedFileID, Name: "sample.png", AccountID: uuid.New(), ObjectID: &derivedObjectID, ParentID: &parentFileID, StorageKey: &compKey, ApplicationType: &appType, Indexed: false}).Error; err != nil {
+		t.Fatalf("create legacy derived file: %v", err)
+	}
+	if err := stor.Put(context.Background(), compKey, strings.NewReader("compressed"), int64(len("compressed")), "image/webp"); err != nil {
+		t.Fatalf("put compressed: %v", err)
+	}
+
+	r := gin.New()
+	RegisterRoutes(r, Deps{Config: &config.Config{}, Files: files, Tasks: service.NewTaskService(&database.DB{DB: db}), Quota: service.NewQuotaService(&database.DB{DB: db})})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/files/"+parentFileID, nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusTemporaryRedirect, w.Body.String())
+	}
+	if location := w.Header().Get("Location"); !strings.Contains(location, compKey) {
+		t.Fatalf("location = %q, want it to contain %q", location, compKey)
+	}
+}
+
+func TestOpenFileOriginalResolvesDerivedSourceByDerivedFromID(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := openHandlerTestDB(t, &database.CloudFile{}, &database.FileObject{}, &database.FilePool{}, &database.FilePermission{})
+	tmp := t.TempDir()
+	stor := storage.NewLocalBackend(tmp)
+	files := service.NewFileService(&database.DB{DB: db}, stor)
+
+	parentObjectID := database.NewID()
+	parentFileID := database.NewID()
+	derivedObjectID := database.NewID()
+	derivedFileID := database.NewID()
+	parentKey := parentFileID
+	compKey := "uploads/" + parentFileID + ".compressed"
+	appType := "system.compression.low"
+
+	if err := db.Create(&database.FileObject{ID: parentObjectID, Size: 12, MimeType: "image/png", Hash: "hash", StorageKey: &parentKey, Meta: datatypes.JSON([]byte(`{}`)), HasCompression: true}).Error; err != nil {
+		t.Fatalf("create parent object: %v", err)
+	}
+	if err := db.Create(&database.CloudFile{ID: parentFileID, Name: "sample.png", AccountID: uuid.New(), ObjectID: &parentObjectID, StorageKey: &parentKey, Indexed: true}).Error; err != nil {
+		t.Fatalf("create parent file: %v", err)
+	}
+	if err := db.Create(&database.FileObject{ID: derivedObjectID, Size: 8, MimeType: "image/webp", Hash: "derived-hash", StorageKey: &compKey, Meta: datatypes.JSON([]byte(`{}`))}).Error; err != nil {
+		t.Fatalf("create derived object: %v", err)
+	}
+	if err := db.Create(&database.CloudFile{ID: derivedFileID, Name: "sample.png", AccountID: uuid.New(), ObjectID: &derivedObjectID, DerivedFromID: &parentFileID, StorageKey: &compKey, ApplicationType: &appType, Indexed: false}).Error; err != nil {
+		t.Fatalf("create derived file: %v", err)
+	}
+	publishFile(t, db, parentFileID)
+	publishFile(t, db, derivedFileID)
+	if err := stor.Put(context.Background(), parentKey, strings.NewReader("original"), int64(len("original")), "image/png"); err != nil {
+		t.Fatalf("put original: %v", err)
+	}
+	if err := stor.Put(context.Background(), compKey, strings.NewReader("compressed"), int64(len("compressed")), "image/webp"); err != nil {
+		t.Fatalf("put compressed: %v", err)
+	}
+
+	r := gin.New()
+	RegisterRoutes(r, Deps{Config: &config.Config{}, Files: files, Tasks: service.NewTaskService(&database.DB{DB: db}), Quota: service.NewQuotaService(&database.DB{DB: db})})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/files/"+derivedFileID+"?original=true", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	if w.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("status = %d, want %d body=%s", w.Code, http.StatusTemporaryRedirect, w.Body.String())
+	}
+	location := w.Header().Get("Location")
+	if !strings.Contains(location, parentKey) || strings.Contains(location, compKey) {
+		t.Fatalf("location = %q, want the source key %q", location, parentKey)
+	}
+}
+
 func TestListRootOwnedFiltersByUsageAndApplicationType(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	db := openHandlerTestDB(t, &database.CloudFile{}, &database.FileObject{}, &database.FilePool{}, &database.FilePermission{})

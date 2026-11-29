@@ -7,13 +7,17 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/gin-gonic/gin"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/migrate"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/modules/standard"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
-	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/webui"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -46,20 +50,53 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 			}, nil
 		},
 		RegisterCore: func(_ context.Context, host *module.Host[core.Services]) error {
-			web, err := webui.New(host.Core)
-			if err != nil {
-				return err
-			}
-			if web.DistError != nil {
-				log.Warn("web island assets not mounted; SSR templates active without built bundle", "dist", cfg.Web.DistPath, "error", web.DistError)
-			} else {
-				log.Info("web SSR + Vue islands mounted", "dist", cfg.Web.DistPath)
-			}
-			host.Core.RenderMediaShare = web.RenderMediaShare
-			web.RegisterRoutes(host.Engine)
+			registerWebRedirects(host.Engine, cfg.SiteUrl)
 			return nil
 		},
 	})
+}
+
+// registerWebRedirects keeps legacy mu.solian.app web routes alive by
+// redirecting browsers to FloatLand.
+func registerWebRedirects(engine *gin.Engine, siteURL string) {
+	if engine == nil {
+		return
+	}
+	base := strings.TrimRight(strings.TrimSpace(siteURL), "/")
+	if base == "" {
+		base = "https://solian.app"
+	}
+
+	redirectHome := func(c *gin.Context) {
+		c.Redirect(http.StatusFound, base+"/")
+	}
+	redirectProfile := func(c *gin.Context) {
+		id := strings.TrimSpace(c.Param("identifier"))
+		if id == "" {
+			c.Redirect(http.StatusFound, base+"/")
+			return
+		}
+		c.Redirect(http.StatusFound, base+"/accounts/"+url.PathEscape(id)+"?tab=media")
+	}
+
+	engine.GET("/u/:identifier", redirectProfile)
+	engine.GET("/u/:identifier/rewind/:year", redirectProfile)
+
+	for _, p := range []string{
+		"/",
+		"/c/:id",
+		"/history",
+		"/collections",
+		"/collections/*path",
+		"/catalog",
+		"/catalog/*path",
+		"/activities",
+		"/rewind",
+		"/rewind/*path",
+		"/settings",
+	} {
+		engine.GET(p, redirectHome)
+	}
 }
 
 // LogLevel is exported for cmd/pulsar.

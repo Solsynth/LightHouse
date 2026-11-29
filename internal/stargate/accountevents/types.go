@@ -371,8 +371,10 @@ type AccountTimelineItem struct {
 // TimelineEvent is one persisted service event in the timeline log
 // (account_timeline_events): a milestone another Stargate module recorded
 // (profile change, realm action, name change) or another service's event (a
-// Pulsar scrobble or review) folded in by the JetStream ingester. Payload is
-// the event's data, so clients can render each type with its own shape.
+// review or work status change) folded in by the JetStream ingester. Playback
+// scrobbles are not persisted here; the timeline reads them from Pulsar
+// directly. Payload is the event's data, so clients can render each type with
+// its own shape.
 type TimelineEvent struct {
 	Id        string     `json:"id"`
 	CreatedAt model.Time `json:"created_at"`

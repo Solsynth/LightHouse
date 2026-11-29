@@ -39,6 +39,11 @@ func Hooks() []SchemaHook {
 			 ON account_timeline_events (account_id, created_at DESC)`,
 			`CREATE INDEX IF NOT EXISTS ix_account_check_in_results_account_created
 			 ON account_check_in_results (account_id, created_at DESC)`,
+			// Playback history belongs to Pulsar's scrobbles table; timeline
+			// rows recorded before the ingester learned to skip scrobbles are
+			// dead weight, so purge them on boot.
+			`DELETE FROM account_timeline_events
+			 WHERE source = 'pulsar' AND event_type LIKE 'scrobble.%'`,
 		}
 		for _, statement := range statements {
 			if err := db.WithContext(ctx).Exec(statement).Error; err != nil {

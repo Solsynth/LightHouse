@@ -433,8 +433,8 @@ func serveOpenFile(
 			return
 		}
 	} else if variant := c.Query("original"); strings.EqualFold(variant, "1") || strings.EqualFold(variant, "true") {
-		if isDerivedVariant(file) && file.ParentID != nil {
-			if parent, err := getRequestedFile(c, files, *file.ParentID); err == nil {
+		if parentID := derivedSourceID(file); parentID != "" {
+			if parent, err := getRequestedFile(c, files, parentID); err == nil {
 				file = parent
 			}
 		}
@@ -525,37 +525,66 @@ func isDerivedVariant(file *database.CloudFile) bool {
 	if file == nil || file.ApplicationType == nil {
 		return false
 	}
-	switch *file.ApplicationType {
-	case "system.thumbnail", "system.compression.low":
-		return true
-	default:
-		return false
-	}
+	kind := strings.TrimSpace(*file.ApplicationType)
+	return kind == "system.thumbnail" || strings.HasPrefix(kind, "system.compression")
 }
 
-func resolveDerivedFile(files *service.FileService, parentID, kind string) (*database.CloudFile, error) {
+// derivedSourceID returns the source file a derivative belongs to. The ACL
+// tree moved derivatives from parent_id to derived_from_id, so both links are
+// accepted while older rows remain in circulation.
+func derivedSourceID(file *database.CloudFile) string {
+	if file == nil {
+		return ""
+	}
+	if file.DerivedFromID != nil {
+		if id := strings.TrimSpace(*file.DerivedFromID); id != "" {
+			return id
+		}
+	}
+	if isDerivedVariant(file) && file.ParentID != nil {
+		return strings.TrimSpace(*file.ParentID)
+	}
+	return ""
+}
+
+func resolveDerivedFiles(files *service.FileService, parentID, kind string) ([]database.CloudFile, error) {
 	children, err := files.GetDerivedChildren(parentID)
 	if err != nil {
 		return nil, err
 	}
+	matches := make([]database.CloudFile, 0, 1)
 	for i := range children {
 		child := &children[i]
-		if child.ApplicationType != nil && *child.ApplicationType == kind {
-			return child, nil
+		if child.ApplicationType == nil {
+			continue
+		}
+		appType := strings.TrimSpace(*child.ApplicationType)
+		if appType == kind || (strings.HasPrefix(kind, "system.compression") && strings.HasPrefix(appType, "system.compression")) {
+			matches = append(matches, *child)
 		}
 	}
-	return nil, fmt.Errorf("derived file %s not found", kind)
+	if len(matches) == 0 {
+		return nil, fmt.Errorf("derived file %s not found", kind)
+	}
+	return matches, nil
 }
 
 func resolveOpenVariant(ctx context.Context, files *service.FileService, file *database.CloudFile, kind string) (*database.CloudFile, error) {
-	if derived, err := resolveDerivedFile(files, file.ID, kind); err == nil {
-		normalizeDerivedStorageKey(file.ID, derived, kind)
-		ok, err := derivedVariantAvailable(ctx, files, derived)
-		if err != nil {
-			return nil, err
-		}
-		if ok {
-			return derived, nil
+	// A source can accumulate more than one derivative row over its lifetime
+	// (retried processing, a client upload followed by background processing,
+	// legacy imports). Try every match instead of trusting the first row: a
+	// stale row whose blob is gone must not hide a healthy sibling.
+	if candidates, err := resolveDerivedFiles(files, file.ID, kind); err == nil {
+		for i := range candidates {
+			derived := &candidates[i]
+			normalizeDerivedStorageKey(file.ID, derived, kind)
+			ok, err := derivedVariantAvailable(ctx, files, derived)
+			if err != nil {
+				continue
+			}
+			if ok {
+				return derived, nil
+			}
 		}
 	}
 	if legacy := legacyDerivedFile(file, kind); legacy != nil {

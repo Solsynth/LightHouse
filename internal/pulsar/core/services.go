@@ -5,10 +5,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
-	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/metadata"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/app"
@@ -20,10 +18,6 @@ type Services struct {
 	*app.Env
 	Config *config.Config
 	Store  *store.Store
-	// RenderMediaShare is an optional hook installed by webui to render
-	// media share pages (/m/:id, /share/m/:id) inside the SSR mainframe
-	// template with Vue islands.
-	RenderMediaShare func(c *gin.Context, m *metadata.UnifiedMedia)
 }
 
 // PublishSessionUpdate pushes live playback session changes to WebSocket
@@ -82,7 +76,9 @@ func (s *Services) publishSessionToFriends(ctx context.Context, accountID uuid.U
 }
 
 // PublishScrobbleCreated pushes one timeline event onto the fleet's
-// timeline_events stream when a scrobble is written. A disabled or absent
+// timeline_events stream when a scrobble is written. The persisted account and
+// feed timelines skip playback rows and read scrobble history from Pulsar
+// directly; this event remains for realtime consumers. A disabled or absent
 // NATS connection is a no-op.
 func (s *Services) PublishScrobbleCreated(ctx context.Context, accountID uuid.UUID, scrobble *model.Scrobble) {
 	if s.NATS == nil || !s.NATS.Enabled() {

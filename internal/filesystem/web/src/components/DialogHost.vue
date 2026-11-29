@@ -694,8 +694,8 @@ function openInspected() {
           </template>
 
           <template v-else-if="dialog.kind === 'permissions'">
-            <div class="px-5 pb-4 pt-5 pr-12">
-              <h2 id="dialog-title" class="title break-words text-[18px] text-base-content">
+            <div class="px-5 pb-4 pt-5">
+              <h2 id="dialog-title" class="title break-words pr-10 text-[18px] text-base-content">
                 {{ t('dialog.permissionsTitle') }}
               </h2>
               <p class="voice mt-1">

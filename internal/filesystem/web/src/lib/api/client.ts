@@ -80,6 +80,43 @@ export function raiseUnauthorized() {
   unauthorizedHandler?.()
 }
 
+/**
+ * The runtime API base the master injects into index.html. An empty value
+ * keeps the same-origin `/api`; production can point it at Blade's gateway so
+ * console traffic takes the edge without rebuilding the SPA.
+ */
+interface RuntimeConfig {
+  apiBase?: string
+}
+
+function runtimeConfig(): RuntimeConfig {
+  if (typeof window === 'undefined') return {}
+  return (window as Window & { __SNFS_CONFIG__?: RuntimeConfig }).__SNFS_CONFIG__ ?? {}
+}
+
+/** The configured origin or path prefix in front of `/api`, without a trailing slash. */
+export function apiBase(): string {
+  return (runtimeConfig().apiBase ?? '').trim().replace(/\/+$/, '')
+}
+
+/**
+ * Credentials follow the API base: a cross-origin gateway needs `include` for
+ * the session cookie, while same-origin keeps the browser's stricter default.
+ */
+export function requestCredentials(): RequestCredentials {
+  const base = apiBase()
+  if (!base) return 'same-origin'
+  try {
+    return new URL(base, window.location.origin).origin === window.location.origin
+      ? 'same-origin'
+      : 'include'
+  } catch {
+    // A malformed absolute base is still treated as remote so the cookie is
+    // not silently dropped; fetch will surface the bad URL.
+    return base.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(base) ? 'include' : 'same-origin'
+  }
+}
+
 export function buildUrl(path: string, query?: Record<string, QueryValue>): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
@@ -87,7 +124,7 @@ export function buildUrl(path: string, query?: Record<string, QueryValue>): stri
     params.set(key, String(value))
   }
   const suffix = params.size ? `?${params.toString()}` : ''
-  return `/api${path}${suffix}`
+  return `${apiBase()}/api${path}${suffix}`
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -166,7 +203,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const response = await send(buildUrl(path, options.query), {
     method: options.method ?? 'GET',
     headers,
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   })
@@ -182,7 +219,7 @@ export async function requestPage<T>(
 ): Promise<Page<T>> {
   const response = await send(buildUrl(path, query), {
     headers: { Accept: 'application/json', ...authHeaders() },
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
     signal,
   })
   const items = (await readJson<T[] | null>(response)) ?? []

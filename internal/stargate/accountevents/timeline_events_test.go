@@ -258,22 +258,41 @@ func TestIngestDeduplicatesRedeliveries(t *testing.T) {
 	consumer := &stubConsumer{}
 	startIngest(t, consumer, store, TimelineEventSources())
 
-	payload := envelope("pulsar", "scrobble.created", uuid.NewString(),
+	payload := envelope("pulsar", "work.reviewed", uuid.NewString(),
 		time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC), "")
 	for range 2 {
-		if err := feed(t, consumer, store, "timeline.pulsar.scrobble.created", payload); err != nil {
+		if err := feed(t, consumer, store, "timeline.pulsar.work.reviewed", payload); err != nil {
 			t.Fatalf("handler delivery: %v", err)
 		}
 	}
 	id, _ := uuid.Parse(payload["account_id"].(string))
-	if count := countEvents(t, store, id, "scrobble.created"); count != 1 {
-		t.Fatalf("scrobble.created events = %d, want 1 (redelivery must dedupe)", count)
+	if count := countEvents(t, store, id, "work.reviewed"); count != 1 {
+		t.Fatalf("work.reviewed events = %d, want 1 (redelivery must dedupe)", count)
+	}
+}
+
+// TestIngestDropsScrobbleEvents pins the storage rule: playback history stays
+// in Pulsar's scrobbles table and is mixed into the timeline from there, so
+// the persisted account event log skips it entirely.
+func TestIngestDropsScrobbleEvents(t *testing.T) {
+	store := newTimelineStore(t)
+	consumer := &stubConsumer{}
+	startIngest(t, consumer, store, TimelineEventSources())
+
+	payload := envelope("pulsar", "scrobble.created", uuid.NewString(),
+		time.Date(2026, 11, 26, 12, 0, 0, 0, time.UTC), `{"id":"s1"}`)
+	if err := feed(t, consumer, store, "timeline.pulsar.scrobble.created", payload); err != nil {
+		t.Fatalf("scrobble handler: %v", err)
+	}
+	id, _ := uuid.Parse(payload["account_id"].(string))
+	if count := countEvents(t, store, id, "scrobble.created"); count != 0 {
+		t.Fatalf("scrobble.created events = %d, want 0", count)
 	}
 }
 
 // TestIngestMapsServiceSubjects pins subject-derived typing: the same parser
-// stores pulsar review and scrobble events under their own event types,
-// including the delete action as its own event.
+// stores pulsar review events under their own event types, including the
+// delete action as its own event.
 func TestIngestMapsServiceSubjects(t *testing.T) {
 	store := newTimelineStore(t)
 	consumer := &stubConsumer{}

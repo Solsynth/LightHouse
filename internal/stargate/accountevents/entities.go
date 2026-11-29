@@ -3,8 +3,9 @@
 // subscriptions, merged aggregation and countdowns), notable days/holidays
 // and the public account timeline, extended with a persisted event log
 // (account_timeline_events) that ingests fleet action logs and other
-// services' JetStream events — profile changes, realm actions, Pulsar
-// scrobbles and reviews — into the timeline.
+// services' JetStream events — profile changes, realm actions, reviews and
+// work status changes — into the timeline. High-volume playback history stays
+// in Pulsar's scrobbles table and is read from there instead.
 //
 // Tables keep the legacy Passport names and columns so an existing deployment
 // needs no data copy; account_timeline_events is the one new table this

@@ -157,6 +157,50 @@ func TestHandlerRejectsTraversalAndUnsupportedMethods(t *testing.T) {
 	}
 }
 
+// The API base is a server-side deployment choice: the master injects it into
+// every HTML document so the same dist build can point at Blade in production.
+func TestHandlerInjectsRuntimeConfig(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "index.html", "<!doctype html><head><title>console</title></head><body></body>")
+	writeTestFile(t, root, "picker.html", "<!doctype html><head><title>picker</title></head><body></body>")
+
+	h, err := NewWithOptions(root, Options{APIBase: "https://gateway.example/drive/"})
+	if err != nil {
+		t.Fatalf("NewWithOptions() error = %v", err)
+	}
+
+	for _, target := range []string{"/", "/picker", "/some/client/route"} {
+		rec := serve(h, http.MethodGet, target)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want %d", target, rec.Code, http.StatusOK)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, `window.__SNFS_CONFIG__={"apiBase":"https://gateway.example/drive"}`) {
+			t.Fatalf("%s: body = %q, want the runtime config", target, body)
+		}
+		if at, head := strings.Index(body, "window.__SNFS_CONFIG__"), strings.Index(body, "</head>"); at < 0 || head < 0 || at > head {
+			t.Fatalf("%s: runtime config must run before the document head closes", target)
+		}
+	}
+}
+
+func TestHandlerEscapesInjectedConfig(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "index.html", "<!doctype html><head></head><body></body>")
+	h, err := NewWithOptions(root, Options{APIBase: `https://gateway.example/</script><script>alert(1)</script>`})
+	if err != nil {
+		t.Fatalf("NewWithOptions() error = %v", err)
+	}
+
+	body := serve(h, http.MethodGet, "/").Body.String()
+	if strings.Contains(body, "</script><script>alert(1)") {
+		t.Fatalf("body = %q, config escaped the script element", body)
+	}
+	if !strings.Contains(body, `\u003c/script\u003e`) {
+		t.Fatalf("body = %q, want the value JSON-escaped", body)
+	}
+}
+
 func TestHandlerSupportsHead(t *testing.T) {
 	h := newTestHandler(t)
 

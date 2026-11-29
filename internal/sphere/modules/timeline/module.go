@@ -61,6 +61,10 @@ func indexHook(ctx context.Context, db *gorm.DB) error {
 			ON timeline_service_events (source, source_id)`,
 		`CREATE INDEX IF NOT EXISTS ix_timeline_service_events_created
 			ON timeline_service_events (created_at DESC) WHERE deleted_at IS NULL`,
+		// Playback history stays in Pulsar; older deployments may already have
+		// scrobble rows from before the consumer started filtering them out.
+		`DELETE FROM timeline_service_events
+			WHERE source = 'pulsar' AND event_type LIKE 'scrobble.%'`,
 	}
 	for _, statement := range statements {
 		if err := db.WithContext(ctx).Exec(statement).Error; err != nil {

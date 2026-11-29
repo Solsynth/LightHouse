@@ -3,6 +3,7 @@ package timeline
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,13 +15,21 @@ import (
 
 // feedServiceEventTypes are the fleet timeline event types mixed into the
 // explorable feed. Profile/name changes stay in the account timeline: they are
-// not discovery material, and scrobbles are too high-volume for a feed row.
+// not discovery material. Scrobbles are read from Pulsar's presence feed
+// directly, so the consumer drops them instead of storing another copy.
 var feedServiceEventTypes = []string{
 	"realm.created",
 	"realm.joined",
 	"work.reviewed",
 	"work.review_deleted",
 	"work.status_updated",
+}
+
+// isFeedServiceEvent reports whether the feed can render the event type. The
+// consumer drops everything else at ingest, so high-volume playback events
+// never occupy a timeline_service_events row.
+func isFeedServiceEvent(eventType string) bool {
+	return slices.Contains(feedServiceEventTypes, eventType)
 }
 
 // serviceFeedEvents loads the folded timeline events that belong in one feed
@@ -68,6 +77,9 @@ func (s *service) consumeTimelineEvents(ctx context.Context, bus *eventbus.Clien
 	err := bus.Consume(ctx, timelinebus.TimelineStream, timelinebus.TimelineSubjectPrefix+">", "sphere_timeline_events", func(raw []byte) error {
 		parsed, ok := timelinebus.ParseTimelineEvent(raw)
 		if !ok {
+			return nil
+		}
+		if !isFeedServiceEvent(parsed.EventType) {
 			return nil
 		}
 		accountID, err := uuid.Parse(parsed.AccountID)

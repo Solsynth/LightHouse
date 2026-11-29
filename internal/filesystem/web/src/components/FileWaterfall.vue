@@ -5,7 +5,7 @@ import { ArrowDown16 } from '@carbon/icons-vue'
 
 import FileGlyph from './FileGlyph.vue'
 import type { CloudFile } from '@/lib/api/types'
-import { previewUrl, thumbnailUrl } from '@/lib/api/drive'
+import { contentUrl, thumbnailUrl } from '@/lib/api/drive'
 import { fileKind, hasPreview } from '@/lib/fileKinds'
 import { displayName, formatBytes, formatCount, kindLabel, parseMeta } from '@/lib/format'
 import { openFileMenu } from '@/lib/fileMenu'
@@ -57,10 +57,10 @@ function mediaRatio(file: CloudFile): string {
   return `${Math.min(4, Math.max(0.35, width / height))} / 1`
 }
 
-/** Pictures get the wider derivative; anything else uses the small thumbnail. */
+/** Pictures use their own bytes; anything else uses the small thumbnail. */
 function mediaUrl(file: CloudFile): string | null {
   if (broken.value.has(file.id) || !hasPreview(file)) return null
-  return fileKind(file).group === 'image' ? previewUrl(file.id) : thumbnailUrl(file.id)
+  return fileKind(file).group === 'image' ? contentUrl(file.id) : thumbnailUrl(file.id)
 }
 
 function markBroken(id: string) {

@@ -50,7 +50,7 @@ func New(cfg *config.Config, mode string, files *service.FileService, middleware
 	s := &Server{Engine: engine, cfg: cfg}
 
 	if cfg != nil && strings.TrimSpace(cfg.Web.StaticDir) != "" {
-		console, err := webui.New(cfg.Web.StaticDir)
+		console, err := webui.NewWithOptions(cfg.Web.StaticDir, webui.Options{APIBase: cfg.Web.APIBase})
 		if err != nil {
 			s.WebError = err
 		} else {

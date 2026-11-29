@@ -4,6 +4,7 @@ import {
   DriveError,
   raiseUnauthorized,
   request,
+  requestCredentials,
   requestPage,
 } from './client'
 import { translate } from '@/lib/i18n'
@@ -106,7 +107,10 @@ export const driveApi = {
 }
 
 export function openUrl(fileId: string, download = false): string {
-  return buildUrl(`/files/${fileId}/open`, download ? { download: 1 } : undefined)
+  return buildUrl(`/files/${fileId}/open`, {
+    original: 1,
+    ...(download ? { download: 1 } : {}),
+  })
 }
 
 /** Clean public address; the server only serves files marked public there. */
@@ -114,17 +118,17 @@ export function publicFileUrl(fileId: string): string {
   return `/files/${encodeURIComponent(fileId)}`
 }
 
-export function thumbnailUrl(fileId: string): string {
-  return buildUrl(`/files/${fileId}`, { thumbnail: 1 })
+/** The file's own bytes, never a transform derivative. */
+export function contentUrl(fileId: string): string {
+  return buildUrl(`/files/${fileId}`, { original: 1 })
 }
 
-export function previewUrl(fileId: string): string {
-  return buildUrl(`/files/${fileId}`, {
-    width: 1200,
-    height: 900,
-    fit: 'inside',
-    format: 'webp',
-  })
+/**
+ * The pre-generated small preview. Non-image cards cannot paint the source
+ * bytes themselves (an `<img>` cannot show a video), so they use this instead.
+ */
+export function thumbnailUrl(fileId: string): string {
+  return buildUrl(`/files/${fileId}`, { thumbnail: 1 })
 }
 
 /**
@@ -417,8 +421,8 @@ function uploadProxied(file: File, options: UploadOptions): Promise<CloudFile> {
   form.set('index', String(options.indexed !== false))
   if (options.parentId) form.set('parent_id', options.parentId)
   const xhr = new XMLHttpRequest()
-  xhr.open('POST', '/api/files/upload/direct')
-  xhr.withCredentials = true
+  xhr.open('POST', buildUrl('/files/upload/direct'))
+  xhr.withCredentials = requestCredentials() === 'include'
   xhr.setRequestHeader('Accept', 'application/json')
   for (const [name, value] of Object.entries(authHeaders())) {
     xhr.setRequestHeader(name, value)
