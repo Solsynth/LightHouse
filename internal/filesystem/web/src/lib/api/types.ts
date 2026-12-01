@@ -152,9 +152,22 @@ export interface UsageSummary {
   total_usage_bytes: number
 }
 
+/** One slice of the usage breakdown, grouped by the file `usage` tag. */
+export interface UsageGroup {
+  usage: string
+  file_count: number
+  usage_bytes: number
+  used_quota: number
+}
+
 export interface PoolUsage {
   pool_id: string
   total_quota: number
+}
+
+export interface AccountPictureRef {
+  id: string
+  url?: string
 }
 
 export interface AccountIdentity {
@@ -163,6 +176,7 @@ export interface AccountIdentity {
   nick: string
   is_superuser: boolean
   session_id?: string
+  picture?: AccountPictureRef
 }
 
 export type FileOrder = 'date' | 'name' | 'size'

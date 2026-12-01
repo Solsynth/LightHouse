@@ -31,8 +31,14 @@ const totalQuotaMb = computed(() => quota.value?.total_quota ?? 0)
 const averageObject = computed(() => (vault.fileCount > 0 ? vault.usedBytes / vault.fileCount : 0))
 const poolTotal = computed(() => vault.poolRows.reduce((sum, row) => sum + row.bytes, 0))
 const maxPool = computed(() => Math.max(1, ...vault.poolRows.map((row) => row.bytes)))
+const maxGroup = computed(() =>
+  Math.max(1, ...vault.usageGroups.map((group) => group.usage_bytes)),
+)
 function poolWidth(bytes: number): string {
   return `${Math.max(1.5, (bytes / maxPool.value) * 100)}%`
+}
+function groupWidth(bytes: number): string {
+  return `${Math.max(1.5, (bytes / maxGroup.value) * 100)}%`
 }
 
 function shareOfDrive(bytes: number): string {
@@ -125,6 +131,38 @@ function quotaWidth(mb: number): string {
                   {{ formatBytes(averageObject) }}
                 </div>
                 <div class="mt-1 text-[11px] text-faint">{{ t('storage.meanPayload') }}</div>
+              </div>
+            </div>
+          </ConsolePanel>
+
+          <ConsolePanel
+            :title="t('storage.usageGroups')"
+            :note="t('storage.usageGroupsNote', { n: vault.usageGroups.length })"
+          >
+            <div v-if="vault.usageGroups.length === 0" class="text-[11px] text-faint">
+              {{ t('storage.noUsageGroups') }}
+            </div>
+            <div v-else class="flex flex-col gap-3">
+              <div v-for="group in vault.usageGroups" :key="group.usage || '_untagged'">
+                <div class="flex items-baseline justify-between gap-3 text-[12px]">
+                  <span class="truncate text-dim">
+                    {{ group.usage || t('storage.usageUntagged') }}
+                  </span>
+                  <span class="tabular-nums text-base-content">
+                    {{ formatBytes(group.usage_bytes) }}
+                  </span>
+                </div>
+                <div class="mt-2 flex items-center gap-3">
+                  <div class="h-1 flex-1 overflow-hidden rounded-full bg-base-100/50">
+                    <div
+                      class="h-full rounded-full bg-primary/70"
+                      :style="{ width: groupWidth(group.usage_bytes) }"
+                    />
+                  </div>
+                  <span class="w-28 text-right text-[11px] tabular-nums text-faint">
+                    {{ formatCount(group.file_count) }} · {{ shareOfDrive(group.usage_bytes) }}
+                  </span>
+                </div>
               </div>
             </div>
           </ConsolePanel>

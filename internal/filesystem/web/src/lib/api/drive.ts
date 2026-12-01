@@ -19,6 +19,7 @@ import type {
   ListQuery,
   PoolUsage,
   QuotaSummary,
+  UsageGroup,
   UsageSummary,
 } from './types'
 
@@ -42,6 +43,7 @@ export const driveApi = {
 
   quota: () => request<QuotaSummary>('/billing/quota'),
   usage: () => request<UsageSummary>('/billing/usage'),
+  usageGroups: () => request<UsageGroup[]>('/billing/usage/groups'),
   pools: () => requestPage<FilePool>('/pools'),
   poolUsage: (poolId: string) => request<PoolUsage>(`/billing/usage/${poolId}`),
 

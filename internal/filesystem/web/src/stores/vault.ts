@@ -12,6 +12,7 @@ import type {
   FilePool,
   KindFilter,
   QuotaSummary,
+  UsageGroup,
   UsageSummary,
   ViewMode,
 } from '@/lib/api/types'
@@ -136,6 +137,7 @@ export const useVaultStore = defineStore('vault', () => {
 
   const usage = ref<UsageSummary | null>(null)
   const quota = ref<QuotaSummary | null>(null)
+  const usageGroups = ref<UsageGroup[]>([])
   const pools = ref<FilePool[]>([])
   const poolUsage = ref<Record<string, number>>({})
   const volumeLoading = ref(false)
@@ -525,17 +527,18 @@ export const useVaultStore = defineStore('vault', () => {
     volumeLoading.value = true
     volumeError.value = ''
     try {
-      const [usageResult, quotaResult, poolsResult] = await Promise.allSettled([
+      const [usageResult, quotaResult, poolsResult, groupsResult] = await Promise.allSettled([
         driveApi.usage(),
         driveApi.quota(),
         driveApi.pools(),
+        driveApi.usageGroups(),
       ])
-
       if (usageResult.status === 'fulfilled') usage.value = usageResult.value
       if (quotaResult.status === 'fulfilled') quota.value = quotaResult.value
       if (poolsResult.status === 'fulfilled') {
         pools.value = poolsResult.value.items.filter((pool) => !pool.is_hidden)
       }
+      if (groupsResult.status === 'fulfilled') usageGroups.value = groupsResult.value
 
       const entries = await Promise.allSettled(
         pools.value.map(async (pool) => {
@@ -887,6 +890,7 @@ export const useVaultStore = defineStore('vault', () => {
     selection,
     previewFile,
     usage,
+    usageGroups,
     quota,
     pools,
     poolUsage,

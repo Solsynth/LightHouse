@@ -8,6 +8,7 @@ import (
 	"src.solsynth.dev/sosys/filesystem/service"
 
 	"github.com/gin-gonic/gin"
+	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
 // Deps is the handler dependency set. Every Register* function takes it, so a
@@ -20,6 +21,9 @@ type Deps struct {
 	Wopi   *service.WOPIService
 	Tasks  *service.TaskService
 	Quota  *service.QuotaService
+	// Profiles is nil when the auth module is absent; identity reads degrade
+	// to name-only.
+	Profiles gen.DyProfileServiceClient
 
 	Bus        *eventbus.Bus
 	Dispatcher dispatch.Dispatcher
@@ -43,6 +47,7 @@ func FromCore(services *core.Services) Deps {
 		Wopi:        services.Wopi,
 		Tasks:       services.Tasks,
 		Quota:       services.Quota,
+		Profiles:    services.Profiles,
 		Bus:         services.Bus,
 		Dispatcher:  services.Dispatcher,
 		Analysis:    services.Analysis,

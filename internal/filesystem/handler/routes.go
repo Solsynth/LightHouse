@@ -762,13 +762,22 @@ func listOwnedPools(c *gin.Context, files *service.FileService) {
 	c.JSON(http.StatusOK, items)
 }
 
+// AccountPictureRef points at the account's profile picture. `url` is the
+// resolved file URL when the profile carries one; an id-only reference is
+// rendered through the drive's own file endpoint.
+type AccountPictureRef struct {
+	ID  string `json:"id"`
+	URL string `json:"url,omitempty"`
+}
+
 // AccountIdentity is the authenticated account exposed to the drive client.
 type AccountIdentity struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	Nick        string `json:"nick"`
-	IsSuperuser bool   `json:"is_superuser"`
-	SessionID   string `json:"session_id,omitempty"`
+	ID          string             `json:"id"`
+	Name        string             `json:"name"`
+	Nick        string             `json:"nick"`
+	IsSuperuser bool               `json:"is_superuser"`
+	SessionID   string             `json:"session_id,omitempty"`
+	Picture     *AccountPictureRef `json:"picture,omitempty"`
 }
 
 // @Summary Get current account
@@ -777,7 +786,7 @@ type AccountIdentity struct {
 // @Success 200 {object} AccountIdentity
 // @Failure 401 {object} map[string]string
 // @Router /api/account/me [get]
-func getAccountIdentity(c *gin.Context) {
+func getAccountIdentity(c *gin.Context, profiles gen.DyProfileServiceClient) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
@@ -791,6 +800,18 @@ func getAccountIdentity(c *gin.Context) {
 	}
 	if result.Session != nil {
 		identity.SessionID = result.Session.GetId()
+	}
+	if profiles != nil && identity.ID != "" {
+		// Best effort: a profile outage must not take the whole identity down.
+		ctx, cancel := context.WithTimeout(c.Request.Context(), 8*time.Second)
+		defer cancel()
+		profile, err := profiles.GetProfile(ctx, &gen.DyGetProfileRequest{AccountId: identity.ID})
+		if err == nil && profile.GetPicture() != nil {
+			identity.Picture = &AccountPictureRef{
+				ID:  profile.GetPicture().GetId(),
+				URL: profile.GetPicture().GetUrl(),
+			}
+		}
 	}
 	c.JSON(http.StatusOK, identity)
 }
@@ -838,6 +859,28 @@ func getUsage(c *gin.Context, quota *service.QuotaService) {
 		return
 	}
 	c.JSON(http.StatusOK, summary)
+}
+
+// @Summary Get usage grouped by file purpose
+// @Tags billing
+// @Produce json
+// @Success 200 {array} service.UsageGroupSummary
+// @Router /api/billing/usage/groups [get]
+func getUsageGroups(c *gin.Context, quota *service.QuotaService) {
+	result, _, ok := auth.GetAuth(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		return
+	}
+	groups, err := quota.GetUsageGroups(result.Account)
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	if groups == nil {
+		groups = []service.UsageGroupSummary{}
+	}
+	c.JSON(http.StatusOK, groups)
 }
 
 // @Summary Get workspace storage quota

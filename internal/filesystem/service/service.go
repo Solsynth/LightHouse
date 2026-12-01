@@ -3719,6 +3719,29 @@ func NewPermissionClient(cfg config.AuthConfig, files grpctls.Files) (gen.DyPerm
 	return gen.NewDyPermissionServiceClient(conn), conn, nil
 }
 
+// NewProfileClient dials Stargate's profile surface (the one that returns
+// accounts with their full profile, including the picture reference).
+func NewProfileClient(cfg config.AuthConfig, files grpctls.Files) (gen.DyProfileServiceClient, *grpc.ClientConn, error) {
+	target, useTLS := dyauth.NormalizeAuthGRPCTarget(cfg.Target, cfg.UseTLS)
+	if strings.TrimSpace(target) == "" {
+		return nil, nil, errors.New("profile gRPC target is empty")
+	}
+	var transportCredentials credentials.TransportCredentials
+	if useTLS {
+		var err error
+		if transportCredentials, err = grpctls.Client(files); err != nil {
+			return nil, nil, fmt.Errorf("load profile gRPC credentials: %w", err)
+		}
+	} else {
+		transportCredentials = insecure.NewCredentials()
+	}
+	conn, err := grpc.Dial(target, grpc.WithTransportCredentials(transportCredentials))
+	if err != nil {
+		return nil, nil, fmt.Errorf("dial profile service: %w", err)
+	}
+	return gen.NewDyProfileServiceClient(conn), conn, nil
+}
+
 type QuotaSummary struct {
 	BasedQuota    int64 `json:"based_quota"`
 	LevelingQuota int64 `json:"leveling_quota"`
@@ -3732,6 +3755,15 @@ type UsageSummary struct {
 	TotalQuota      int64 `json:"total_quota"`
 	TotalFileCount  int64 `json:"total_file_count"`
 	TotalUsageBytes int64 `json:"total_usage_bytes"`
+}
+
+// UsageGroupSummary breaks one account's usage down by the file `usage` tag
+// (chat attachments, workspace docs, ...). An empty Usage groups untagged files.
+type UsageGroupSummary struct {
+	Usage      string `json:"usage"`
+	FileCount  int64  `json:"file_count"`
+	UsageBytes int64  `json:"usage_bytes"`
+	UsedQuota  int64  `json:"used_quota"`
 }
 
 type WorkspaceUsageSummary struct {
@@ -4207,13 +4239,17 @@ func (s *QuotaService) enrichedAccount(ctx context.Context, account *gen.DyAccou
 	return resolved, nil
 }
 
-// usageRow is one billable file's (storage pool, size) pair.
+// usageRow is one billable file's (storage pool, size, usage tag) triple. The
+// usage tag is what uploaders classify the file with (chat attachments,
+// workspace docs, ...); quota math ignores it, grouping reads it.
 type usageRow struct {
 	PoolID *string `gorm:"column:pool_id"`
 	Size   int64   `gorm:"column:size"`
+	Usage  *string `gorm:"column:usage"`
 }
 
-// scanUsageRows loads only the (pool_id, size) pairs a quota calculation needs.
+// scanUsageRows loads only the (pool_id, size, usage) triples a quota
+// calculation or grouping needs.
 // The object is joined for its size rather than preloaded, so a calculation
 // never materializes whole CloudFile rows (and their JSONB metadata) nor sends
 // one giant `file_objects.id IN (...)` statement back to the database.
@@ -4223,7 +4259,7 @@ type usageRow struct {
 // bills that single workspace. poolID narrows to one storage pool when set.
 func (s *QuotaService) scanUsageRows(accountID string, workspaceID *string, poolID *string) ([]usageRow, error) {
 	query := s.db.Model(&database.CloudFile{}).
-		Select("cloud_files.pool_id, file_objects.size").
+		Select("cloud_files.pool_id, file_objects.size, cloud_files.usage").
 		Joins("JOIN file_objects ON file_objects.id = cloud_files.object_id AND file_objects.deleted_at IS NULL").
 		Where("cloud_files.account_id = ? AND cloud_files.deleted_at IS NULL", accountID)
 	if workspaceID != nil {
@@ -4318,12 +4354,12 @@ func (s *QuotaService) scopedUsageStats(accountID, workspaceID string) (int64, i
 	return s.statsForRows(rows)
 }
 
-// scanWorkspaceRows loads the (pool_id, size) pairs of every file in one
-// workspace, whichever member uploaded it. excludeAccountID, when set, skips
+// scanWorkspaceRows loads the (pool_id, size, usage) triples of every file in
+// one workspace, whichever member uploaded it. excludeAccountID, when set, skips
 // that uploader's rows so a caller's own rows are never counted twice.
 func (s *QuotaService) scanWorkspaceRows(workspaceID, excludeAccountID string) ([]usageRow, error) {
 	query := s.db.Model(&database.CloudFile{}).
-		Select("cloud_files.pool_id, file_objects.size").
+		Select("cloud_files.pool_id, file_objects.size, cloud_files.usage").
 		Joins("JOIN file_objects ON file_objects.id = cloud_files.object_id AND file_objects.deleted_at IS NULL").
 		Where("cloud_files.workspace_id = ? AND cloud_files.deleted_at IS NULL", workspaceID)
 	if excludeAccountID != "" {
@@ -4358,14 +4394,14 @@ func (s *QuotaService) statsForRows(rows []usageRow) (int64, int64, int64, error
 	return total, fileCount, usageBytes, nil
 }
 
-// accountPoolStats aggregates the pool charged to an account's quota: every file
-// the account owns (personal + every workspace it uploaded to) plus files other
-// members uploaded into the account's own individual workspace, which shares the
-// same account quota. Both the upload checks and the usage gauge report it.
-func (s *QuotaService) accountPoolStats(ctx context.Context, accountID string) (int64, int64, int64, error) {
+// accountUsageRows collects the rows behind an account's quota: every file the
+// account owns (personal + every workspace it uploaded to) plus files other
+// members uploaded into the account's own individual workspace, which shares
+// the same account quota.
+func (s *QuotaService) accountUsageRows(ctx context.Context, accountID string) ([]usageRow, error) {
 	rows, err := s.scanUsageRows(accountID, nil, nil)
 	if err != nil {
-		return 0, 0, 0, err
+		return nil, err
 	}
 
 	if s.workspaceClient != nil {
@@ -4381,13 +4417,82 @@ func (s *QuotaService) accountPoolStats(ctx context.Context, accountID string) (
 			// workspace, so only the other members' rows are added.
 			extra, err := s.scanWorkspaceRows(individual.GetId(), accountID)
 			if err != nil {
-				return 0, 0, 0, err
+				return nil, err
 			}
 			rows = append(rows, extra...)
 		}
 	}
 
+	return rows, nil
+}
+
+// accountPoolStats aggregates the pool charged to an account's quota. Both the
+// upload checks and the usage gauge report it.
+func (s *QuotaService) accountPoolStats(ctx context.Context, accountID string) (int64, int64, int64, error) {
+	rows, err := s.accountUsageRows(ctx, accountID)
+	if err != nil {
+		return 0, 0, 0, err
+	}
 	return s.statsForRows(rows)
+}
+
+// GetUsageGroups breaks one account's usage down by the file usage tag the
+// uploaders classify their files with (chat attachments, workspace docs, ...).
+// Untagged files land in the empty-tag group; the breakdown matches the total
+// quota math, so the groups always sum to the usage gauge.
+func (s *QuotaService) GetUsageGroups(account *gen.DyAccount) ([]UsageGroupSummary, error) {
+	if account == nil {
+		return nil, fmt.Errorf("account is required")
+	}
+	rows, err := s.accountUsageRows(context.Background(), account.GetId())
+	if err != nil {
+		return nil, err
+	}
+	multipliers, err := s.poolUsageMultipliers(rows)
+	if err != nil {
+		return nil, err
+	}
+
+	type key struct{ usage string }
+	groups := make(map[key]*UsageGroupSummary)
+	order := make([]key, 0)
+	for _, row := range rows {
+		if row.Size <= 0 {
+			continue
+		}
+		label := ""
+		if row.Usage != nil {
+			label = strings.TrimSpace(*row.Usage)
+		}
+		k := key{strings.ToLower(label)}
+		group, ok := groups[k]
+		if !ok {
+			group = &UsageGroupSummary{Usage: label}
+			groups[k] = group
+			order = append(order, k)
+		}
+		group.FileCount++
+		group.UsageBytes += row.Size
+		multiplier := 1.0
+		if row.PoolID != nil {
+			if resolved, ok := multipliers[strings.TrimSpace(*row.PoolID)]; ok {
+				multiplier = resolved
+			}
+		}
+		group.UsedQuota += int64(math.Ceil(float64(row.Size) * multiplier / float64(quotaUnitBytes)))
+	}
+
+	result := make([]UsageGroupSummary, 0, len(order))
+	for _, k := range order {
+		result = append(result, *groups[k])
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].UsageBytes != result[j].UsageBytes {
+			return result[i].UsageBytes > result[j].UsageBytes
+		}
+		return result[i].Usage < result[j].Usage
+	})
+	return result, nil
 }
 
 func (s *QuotaService) GetPoolUsage(accountID uuid.UUID, poolID string) (map[string]any, error) {

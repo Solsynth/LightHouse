@@ -3,8 +3,9 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Checkmark16, Menu16, Moon16, Search16, Sun16, Upload16 } from '@carbon/icons-vue'
-
+import { buildUrl } from '@/lib/api/client'
 import BrandMark from './BrandMark.vue'
+
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { useUploadStore } from '@/stores/upload'
@@ -25,6 +26,22 @@ const onDrive = computed(() => route.meta.mode === 'drive')
 const canUpload = computed(() => onDrive.value)
 const identityName = computed(
   () => session.identity?.nick || session.identity?.name || t('session.account'),
+)
+
+/**
+ * The profile picture follows the account: an explicit URL when the profile
+ * carries one, otherwise the drive's own thumbnail for the referenced file.
+ * A broken image latches per URL so a refreshed identity never re-requests
+ * one that already failed; the monogram stays the fallback.
+ */
+const avatarFailed = ref('')
+const avatarSrc = computed(() => {
+  const picture = session.identity?.picture
+  if (!picture?.id && !picture?.url) return ''
+  return picture.url || buildUrl(`/files/${picture.id}`, { thumbnail: 1 })
+})
+const showAvatar = computed(
+  () => Boolean(avatarSrc.value) && avatarFailed.value !== avatarSrc.value,
 )
 
 /** Language lives in the account menu; the footer that used to hold it is gone. */
@@ -148,11 +165,20 @@ onBeforeUnmount(() => {
 
       <details class="dropdown dropdown-end">
         <summary
-          class="account-trigger ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center rounded-full bg-base-300/70 text-2xs font-semibold text-dim transition-colors hover:bg-base-300 hover:text-base-content"
+          class="account-trigger ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full bg-base-300/70 text-2xs font-semibold text-dim transition-colors hover:bg-base-300 hover:text-base-content"
           :title="`${identityName} · ${t('app.network')}`"
           :aria-label="t('app.signedInAs', { name: identityName })"
         >
-          {{ initialOf(identityName) }}
+          <img
+            v-if="showAvatar"
+            :src="avatarSrc"
+            alt=""
+            class="h-full w-full object-cover"
+            loading="lazy"
+            decoding="async"
+            @error="avatarFailed = avatarSrc"
+          />
+          <template v-else>{{ initialOf(identityName) }}</template>
         </summary>
         <div
           class="menu-plate dropdown-content z-50 mt-2 w-[220px] p-1.5"

@@ -18,6 +18,7 @@ import (
 	"src.solsynth.dev/sosys/filesystem/database"
 	"src.solsynth.dev/sosys/filesystem/eventbus"
 	"src.solsynth.dev/sosys/filesystem/service"
+	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
 // Identity is the account resolution surface. The auth module fills it from
@@ -63,6 +64,10 @@ type Services struct {
 	Tasks  *service.TaskService
 	Quota  *service.QuotaService
 	Wopi   *service.WOPIService
+	// Profiles is the Stargate profile surface, dialed by the auth module. Nil
+	// when no auth provider is compiled in; identity reads degrade to
+	// name-only.
+	Profiles gen.DyProfileServiceClient
 
 	// Dispatcher is the in-process upload sink (bundled mode). Nil when uploads
 	// are dispatched over NATS.

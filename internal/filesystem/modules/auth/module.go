@@ -46,6 +46,7 @@ type instance struct {
 type clientConns struct {
 	account    *grpc.ClientConn
 	permission *grpc.ClientConn
+	profile    *grpc.ClientConn
 }
 
 func (c *clientConns) close() {
@@ -58,7 +59,10 @@ func (c *clientConns) close() {
 	if c.permission != nil {
 		_ = c.permission.Close()
 	}
-	c.account, c.permission = nil, nil
+	if c.profile != nil {
+		_ = c.profile.Close()
+	}
+	c.account, c.permission, c.profile = nil, nil, nil
 }
 
 // Prepare builds the identity provider and returns the middleware chain. It
@@ -159,6 +163,13 @@ func dialClients(cfg config.AuthConfig, grpcCfg config.GRPCConfig, services *cor
 	}
 	conns.permission = permissionConn
 	services.Files.SetPermissionClient(permissionClient)
+
+	profileClient, profileConn, err := service.NewProfileClient(cfg, files)
+	if err != nil {
+		return conns, err
+	}
+	conns.profile = profileConn
+	services.Profiles = profileClient
 
 	return conns, nil
 }

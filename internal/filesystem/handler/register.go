@@ -147,8 +147,8 @@ func RegisterBillingRoutes(r *gin.Engine, d Deps) {
 	{
 		b.GET("quota", func(c *gin.Context) { getQuota(c, quota) })
 		b.GET("usage", func(c *gin.Context) { getUsage(c, quota) })
+		b.GET("usage/groups", func(c *gin.Context) { getUsageGroups(c, quota) })
 		b.GET("usage/:poolId", func(c *gin.Context) { getPoolUsage(c, quota) })
-		b.GET("workspaces/:workspaceId/quota", func(c *gin.Context) { getWorkspaceQuota(c, quota) })
 	}
 }
 
@@ -156,7 +156,7 @@ func RegisterBillingRoutes(r *gin.Engine, d Deps) {
 func RegisterAccountRoutes(r *gin.Engine, d Deps) {
 	a := r.Group("/api/account")
 	{
-		a.GET("/me", getAccountIdentity)
+		a.GET("/me", func(c *gin.Context) { getAccountIdentity(c, d.Profiles) })
 	}
 }
 
