@@ -255,6 +255,12 @@ func (s *Service) perkMultiplier(ctx context.Context, accountID string) float64 
 
 func (s *Service) credit(ctx context.Context, accountID, currency, remarks string, amount int64) bool {
 	if s.deps.Creditor == nil {
+		// A nil creditor means the payments port resolved to a provider that
+		// cannot mint currency (for example the remote wallet adapter, which
+		// only opens orders). Paying nothing silently made rewards vanish
+		// without a trace, so this is logged.
+		s.log().Warn("check-in reward skipped: no creditor configured on the payments port",
+			"account", accountID, "currency", currency)
 		return false
 	}
 	if err := s.deps.Creditor.Credit(ctx, accountID, currency, remarks, amount); err != nil {

@@ -100,9 +100,12 @@ var _ ports.OrderEvents = (*OrderEventsProvider)(nil)
 // wallet with a system transaction, the way the C# payment service paid
 // progression rewards (a null payer means the system is the source).
 //
-// A missing wallet is not an error: the C# service logged and skipped the
-// reward, treating the grant as delivered. The same happens here, so a
-// progression reward never blocks on wallet provisioning.
+// The C# fleet provisioned a wallet at sign-up, so its log-and-skip behavior
+// for missing wallets never fired in practice. This port has no sign-up hook:
+// wallets are only created when the account opens the wallet surface itself,
+// and skipping the reward silently ate check-in points for the majority of
+// accounts. Credit therefore provisions the account's wallet lazily (the same
+// lazy create ApplyPaidWalletProductOrder performs) and retries once.
 func (p *PaymentsProvider) Credit(ctx context.Context, accountID, currency, remarks string, amount int64) error {
 	if !p.Available() {
 		return ports.ErrUnavailable
@@ -115,15 +118,19 @@ func (p *PaymentsProvider) Credit(ctx context.Context, accountID, currency, rema
 		return err
 	}
 	sum := decimal.NewFromInt(amount)
-	if _, err := p.Service.CreateTransactionWithAccounts(ctx, nil, &parsed, currency, sum, &remarks, TransactionSystem); err != nil {
-		if isMissingWallet(err) {
-			p.Service.Log.Warn("skipping progression points reward: account has no wallet",
-				"account", accountID, "currency", currency, "error", err)
-			return nil
-		}
+	credit := func() error {
+		_, err := p.Service.CreateTransactionWithAccounts(ctx, nil, &parsed, currency, sum, &remarks, TransactionSystem)
 		return err
 	}
-	return nil
+	err = credit()
+	if err != nil && isMissingWallet(err) {
+		if _, createErr := p.Service.CreateWallet(ctx, &parsed, nil, nil); createErr != nil {
+			p.Service.Log.Warn("provisioning progression reward wallet", "account", accountID, "error", createErr)
+			return createErr
+		}
+		err = credit()
+	}
+	return err
 }
 
 // isMissingWallet matches the C# IsMissingWalletError heuristic.

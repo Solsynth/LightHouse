@@ -96,12 +96,26 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	if host.Core.Auth != nil {
 		captcha = host.Core.Auth
 	}
+	creditor := creditorPort(set.Payments)
+	if creditor == nil {
+		// Check-ins still record without a creditor, but the reward never pays
+		// out and the old code did so silently. Surface the reason at boot: a
+		// missing payments port, or one resolved to a provider that only opens
+		// orders (the remote wallet adapter implements no Credit).
+		if set.Payments != nil {
+			log.Warn("accountevents: the payments port provider does not implement Creditor; check-in rewards will not pay out",
+				"module", ModuleID, "hint", "set [ports] payments = \"app.solian.wallet\" to select the local wallet module")
+		} else {
+			log.Warn("accountevents: no payments port provider; check-in rewards will not pay out",
+				"module", ModuleID, "hint", "enable the app.solian.wallet module or configure the wallet.remote integration")
+		}
+	}
 	service := accountevents.NewService(accountevents.Deps{
 		Store:    store,
 		Accounts: newTimelineAccounts(host.Core.Store, presenceClient(host.Core), log),
 		Rewards:  experienceAdapter{store: accountrecords.NewStore(host.Core.DB)},
 		Perks:    set.Perks,
-		Creditor: creditorPort(set.Payments),
+		Creditor: creditor,
 		Files:    set.Files,
 		Captcha:  captcha,
 		Notable:  notable,
