@@ -139,6 +139,7 @@ func (s *Service) CreateTransaction(ctx context.Context, in TransactionInput) (*
 
 	if !in.Silent {
 		s.notifyTransaction(ctx, &tx, packetTransactionCreated)
+		s.notifyTransactionCreated(ctx, &tx)
 	}
 	if in.PayerWalletID != nil {
 		s.notifyPocket(ctx, *in.PayerWalletID, in.Currency)
@@ -626,6 +627,7 @@ func (s *Service) PayOrder(ctx context.Context, orderID uuid.UUID, payerWallet *
 		"currency": order.Currency,
 		"status":   order.Status,
 	})
+	s.notifyOrderPaid(ctx, &order, payerWallet.AccountID)
 	s.publishOrderPaid(ctx, &order, payerWallet)
 	return &order, nil
 }

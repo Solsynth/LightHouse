@@ -65,6 +65,11 @@ func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Servic
 		return errors.New("wallet: missing host core database")
 	}
 	svc := wallet.NewService(host.Core.DB, coreLog(host), host.Core.NATS, portPush(host))
+	if svc.Push != nil {
+		if notifier, ok := svc.Push.(ports.TopicNotifier); ok {
+			svc.Notifier = notifier
+		}
+	}
 	i.service = svc
 	subs := wallet.NewSubscriptions(svc)
 	subs.Configure(host.ModuleSettings(moduleID), coreLog(host))
@@ -85,6 +90,11 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	svc := i.service
 	if svc == nil {
 		svc = wallet.NewService(host.Core.DB, log, host.Core.NATS, portPush(host))
+	}
+	if svc.Push != nil {
+		if notifier, ok := svc.Push.(ports.TopicNotifier); ok {
+			svc.Notifier = notifier
+		}
 	}
 	if host.Core.Clients != nil && host.Core.Clients.Develop != nil {
 		svc.SetAppPublisherResolver(developResolver{client: host.Core.Clients.Develop})

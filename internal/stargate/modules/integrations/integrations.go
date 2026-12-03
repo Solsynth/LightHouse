@@ -346,6 +346,35 @@ func (a *pushAdapter) SendToUser(ctx context.Context, accountID, title, body str
 	return err
 }
 
+// SendNotification implements ports.TopicNotifier: the full fleet notification
+// with topic, subtitle and metadata.
+func (a *pushAdapter) SendNotification(ctx context.Context, accountID string, req ports.NotificationRequest) error {
+	if !a.Available() {
+		return ports.ErrUnavailable
+	}
+	ctx, cancel := context.WithTimeout(ctx, 8*time.Second)
+	defer cancel()
+	meta, err := json.Marshal(req.Meta)
+	if err != nil {
+		return fmt.Errorf("encode notification meta: %w", err)
+	}
+	notification := &gen.DyPushNotification{
+		Topic:    req.Topic,
+		Title:    req.Title,
+		Subtitle: req.Subtitle,
+		Body:     req.Body,
+		Meta:     meta,
+	}
+	if req.AppID != "" {
+		notification.AppId = &req.AppID
+	}
+	_, err = a.client.SendPushNotificationToUser(ctx, &gen.DySendPushNotificationToUserRequest{
+		UserId:       accountID,
+		Notification: notification,
+	})
+	return err
+}
+
 // ── presence ───────────────────────────────────────────────────────────────
 
 type presenceAdapter struct {

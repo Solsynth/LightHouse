@@ -39,8 +39,11 @@ type Service struct {
 	Log *slog.Logger
 
 	// NATS and Push are optional; a missing one only drops notifications.
-	NATS *nats.Client
-	Push ports.Push
+	// Notifier carries the richer TopicNotifier form of Push when the
+	// provider supports topics; a missing one drops the topic notification.
+	NATS     *nats.Client
+	Push     ports.Push
+	Notifier ports.TopicNotifier
 
 	// OrderHooks run after an order is paid, in registration order.
 	OrderHooks []OrderPaidHook
@@ -164,6 +167,73 @@ func (s *Service) notifyPocket(ctx context.Context, walletID uuid.UUID, currency
 		"held_amount":      pocket.HeldAmount,
 		"available_amount": pocket.Amount.Sub(pocket.HeldAmount),
 	})
+}
+
+// notifyTransactionCreated sends the fleet wallets.transactions notification
+// the C# PaymentService sent on every confirmed transaction creation: the
+// payer learns of the spend, the payee of the credit, both in the account's
+// locale. It needs the TopicNotifier extension — the plain push port has no
+// topic, and a topicless notification would scatter the notification center.
+func (s *Service) notifyTransactionCreated(ctx context.Context, tx *WalletTransactionEntity) {
+	if s.Notifier == nil || tx == nil || tx.Status != TransactionConfirmed {
+		return
+	}
+	amount := tx.Amount.String()
+	s.notifyTransactionSide(ctx, tx.PayerWalletID, tx, "transactionNewBodyMinus", amount)
+	s.notifyTransactionSide(ctx, tx.PayeeWalletID, tx, "transactionNewBodyPlus", amount)
+}
+
+func (s *Service) notifyTransactionSide(ctx context.Context, walletID *uuid.UUID, tx *WalletTransactionEntity, bodyKey, amount string) {
+	if walletID == nil {
+		return
+	}
+	accountID := s.accountIDForWallet(ctx, *walletID)
+	if accountID == nil {
+		return
+	}
+	remarks := ""
+	if tx.Remarks != nil {
+		remarks = *tx.Remarks
+	}
+	req := ports.NotificationRequest{
+		Topic:    "wallets.transactions",
+		Title:    s.Localize(ctx, accountID.String(), "transactionNewTitle", nil),
+		Subtitle: remarks,
+		Body: s.Localize(ctx, accountID.String(), bodyKey, map[string]string{
+			"amount":   amount,
+			"currency": s.CurrencyName(ctx, accountID.String(), tx.Currency),
+		}),
+	}
+	if err := s.Notifier.SendNotification(ctx, accountID.String(), req); err != nil {
+		s.Log.Warn("transaction notification failed", "account", accountID, "transaction", tx.ID, "error", err)
+	}
+}
+
+// notifyOrderPaid sends the wallets.orders.paid notification the C# payment
+// service sent to the payer when an order was paid.
+func (s *Service) notifyOrderPaid(ctx context.Context, order *WalletOrderEntity, payerAccountID *uuid.UUID) {
+	if s.Notifier == nil || order == nil || payerAccountID == nil {
+		return
+	}
+	req := ports.NotificationRequest{
+		Topic:    "wallets.orders.paid",
+		Title:    s.Localize(ctx, payerAccountID.String(), "orderPaidTitle", nil),
+		Subtitle: derefOrderRemarks(order.Remarks),
+		Body: s.Localize(ctx, payerAccountID.String(), "orderPaidBody", map[string]string{
+			"amount":   order.Amount.String(),
+			"currency": s.CurrencyName(ctx, payerAccountID.String(), order.Currency),
+		}),
+	}
+	if err := s.Notifier.SendNotification(ctx, payerAccountID.String(), req); err != nil {
+		s.Log.Warn("order notification failed", "account", payerAccountID, "order", order.ID, "error", err)
+	}
+}
+
+func derefOrderRemarks(remarks *string) string {
+	if remarks == nil {
+		return ""
+	}
+	return *remarks
 }
 
 // ── helpers ────────────────────────────────────────────────────────────────

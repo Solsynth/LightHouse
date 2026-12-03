@@ -92,6 +92,25 @@ type Push interface {
 	SendToUser(ctx context.Context, accountID, title, body string) error
 }
 
+// NotificationRequest is the full fleet notification shape: a topic the
+// notification center groups by, a subtitle and structured metadata.
+type NotificationRequest struct {
+	Topic    string
+	Title    string
+	Subtitle string
+	Body     string
+	Meta     map[string]any
+	AppID    string
+}
+
+// TopicNotifier extends Push with the full notification shape. The C# fleet
+// always carried a topic (wallets.transactions and friends); a provider that
+// only supports a title and body implements just Push, and callers degrade to
+// SendToUser instead of emitting topicless notifications.
+type TopicNotifier interface {
+	SendNotification(ctx context.Context, accountID string, req NotificationRequest) error
+}
+
 // OnlineDevice is the minimal presence shape shared with feature modules.
 type OnlineDevice struct {
 	AccountID  string
