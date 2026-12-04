@@ -491,6 +491,10 @@ Then, with a real account token:
 - sign in and read a timeline (proves Stargate auth + permissions);
 - post, react, bookmark and reply (proves the payment/order and realtime paths
   when NATS is up);
+- **award a post** (proves the `payment_orders` wire: the awarding service
+  dials the wallet through the `wallet:5001` network alias — without it every
+  order creation fails with DNS errors, silently, because the failure only
+  surfaces as a 400 to the client);
 - send a chat message from one device and confirm it arrives on another (proves
   the websocket consumer and Blade's `websocket_push`);
 - `docker exec … psql -c '\dt'` on both databases and compare against
