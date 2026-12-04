@@ -728,7 +728,7 @@ func (d Deps) joinRealm(c *gin.Context) {
 			"realm_id": entity.ID.String(), "account_id": account.Id, "is_community": entity.IsCommunity,
 		})
 		d.publishTimeline(c.Request.Context(), "realm.joined", account.Id, map[string]any{
-			"realm_id": entity.ID.String(), "slug": entity.Slug,
+			"realm_id": entity.ID.String(), "name": entity.Name, "slug": entity.Slug,
 		})
 		d.respondMember(c, entity, existing)
 		return
@@ -744,7 +744,7 @@ func (d Deps) joinRealm(c *gin.Context) {
 		"realm_id": entity.ID.String(), "account_id": account.Id, "is_community": entity.IsCommunity,
 	})
 	d.publishTimeline(c.Request.Context(), "realm.joined", account.Id, map[string]any{
-		"realm_id": entity.ID.String(), "slug": entity.Slug,
+		"realm_id": entity.ID.String(), "name": entity.Name, "slug": entity.Slug,
 	})
 	d.respondMember(c, entity, member)
 }

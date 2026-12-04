@@ -138,18 +138,66 @@ var reviewEventTypes = map[string]string{
 	"deleted": "work.review_deleted",
 }
 
+// WorkSnapshot carries lightweight catalog metadata embedded directly into
+// timeline events (`work.reviewed`, `work.review_deleted`,
+// `work.status_updated`) so feed clients can render the work card immediately
+// without an extra catalog lookup.
+type WorkSnapshot struct {
+	WorkTitle       string  `json:"work_title,omitempty"`
+	WorkSubtitle    *string `json:"work_subtitle,omitempty"`
+	WorkDomain      string  `json:"work_domain,omitempty"`
+	WorkArtworkURL  *string `json:"work_artwork_url,omitempty"`
+	WorkProvider    string  `json:"work_provider,omitempty"`
+	WorkProviderKey string  `json:"work_provider_key,omitempty"`
+}
+
+func (s *Services) catalogWorkSnapshot(ctx context.Context, catalog *model.CatalogItem, catalogID *uuid.UUID) WorkSnapshot {
+	if catalog == nil && catalogID != nil && *catalogID != uuid.Nil && s.Store != nil {
+		if fetched, err := s.Store.GetCatalogItem(ctx, *catalogID); err == nil {
+			catalog = fetched
+		}
+	}
+	if catalog == nil {
+		return WorkSnapshot{}
+	}
+	artwork := catalog.ArtworkURL
+	if artwork == nil || *artwork == "" {
+		artwork = catalog.BannerURL
+	}
+	return WorkSnapshot{
+		WorkTitle:       catalog.Title,
+		WorkSubtitle:    catalog.Subtitle,
+		WorkDomain:      catalog.Domain,
+		WorkArtworkURL:  artwork,
+		WorkProvider:    catalog.Provider,
+		WorkProviderKey: catalog.ProviderKey,
+	}
+}
+
+// ReviewTimelineEvent embeds the persisted review alongside a snapshot of its
+// catalog item for timeline consumers.
+type ReviewTimelineEvent struct {
+	*model.Review
+	WorkSnapshot
+}
+
 // PublishReviewUpdated pushes a review create, update or delete onto the
 // fleet's timeline_events stream so Stargate's account timeline can fold it
 // in. A disabled or absent NATS connection is a no-op.
 func (s *Services) PublishReviewUpdated(ctx context.Context, action string, review *model.Review) {
-	if s.NATS == nil || !s.NATS.Enabled() {
+	if s.NATS == nil || !s.NATS.Enabled() || review == nil {
 		return
 	}
 	eventType, ok := reviewEventTypes[action]
 	if !ok {
 		return
 	}
-	if err := s.NATS.Bus.PublishTimeline(ctx, "pulsar", eventType, review.AccountID.String(), review.UpdatedAt, review); err != nil {
+	catalogID := review.CatalogID
+	event := ReviewTimelineEvent{
+		Review:       review,
+		WorkSnapshot: s.catalogWorkSnapshot(ctx, nil, &catalogID),
+	}
+	if err := s.NATS.Bus.PublishTimeline(ctx, "pulsar", eventType, review.AccountID.String(), review.UpdatedAt, event); err != nil {
 		if s.Log != nil {
 			s.Log.Warn("failed to publish review event", "review_id", review.ID, "error", err)
 		}
@@ -163,6 +211,7 @@ type WorkStatusEvent struct {
 	ItemID       string  `json:"item_id"`
 	CatalogID    *string `json:"catalog_id,omitempty"`
 	Status       string  `json:"status"`
+	WorkSnapshot
 }
 
 // PublishWorkStatusUpdated emits the timeline event for a work status change
@@ -176,6 +225,7 @@ func (s *Services) PublishWorkStatusUpdated(ctx context.Context, accountID uuid.
 		CollectionID: item.CollectionID.String(),
 		ItemID:       item.ID.String(),
 		Status:       *item.Status,
+		WorkSnapshot: s.catalogWorkSnapshot(ctx, item.CatalogItem, item.CatalogID),
 	}
 	if item.CatalogID != nil {
 		catalogID := item.CatalogID.String()
