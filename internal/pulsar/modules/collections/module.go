@@ -312,6 +312,9 @@ func (i *instance) addItem(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if item.Status != nil && *item.Status != "" {
+		i.core.PublishWorkStatusUpdated(c.Request.Context(), accountID, item)
+	}
 
 	httpx.Created(c, item)
 }

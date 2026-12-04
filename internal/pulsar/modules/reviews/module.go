@@ -130,6 +130,31 @@ func (i *instance) listReviews(c *gin.Context) {
 		return
 	}
 
+	if c.Query("friends_only") == "true" || c.Query("friends_only") == "1" {
+		raw := authn.AccountID(c)
+		if raw == "" {
+			httpx.List(c, []model.Review{}, 0)
+			return
+		}
+		viewerID, err := uuid.Parse(raw)
+		if err != nil {
+			httpx.List(c, []model.Review{}, 0)
+			return
+		}
+		friendIDs, err := i.core.ListFriendIDs(c.Request.Context(), viewerID)
+		if err != nil || len(friendIDs) == 0 {
+			httpx.List(c, []model.Review{}, 0)
+			return
+		}
+		reviews, total, err := i.core.Store.ListCatalogReviewsByAccounts(c.Request.Context(), catalogID, friendIDs, page.Offset, page.Take)
+		if err != nil {
+			httpx.Internal(c)
+			return
+		}
+		httpx.List(c, reviews, total)
+		return
+	}
+
 	var accountFilter *uuid.UUID
 	if raw := c.Query("account_id"); raw != "" {
 		parsed, err := uuid.Parse(raw)
@@ -198,13 +223,18 @@ func (i *instance) deleteReview(c *gin.Context) {
 		return
 	}
 
+	existing, _ := i.core.Store.GetReview(c.Request.Context(), id)
 	if err := i.core.Store.DeleteReview(c.Request.Context(), accountID, id); err != nil {
 		httpx.NotFound(c, "review not found")
 		return
 	}
-	i.core.PublishReviewUpdated(c.Request.Context(), "deleted", &model.Review{
+	deleted := &model.Review{
 		ID: id, AccountID: accountID, UpdatedAt: time.Now().UTC(),
-	})
+	}
+	if existing != nil {
+		deleted.CatalogID = existing.CatalogID
+	}
+	i.core.PublishReviewUpdated(c.Request.Context(), "deleted", deleted)
 
 	httpx.NoContent(c)
 }
