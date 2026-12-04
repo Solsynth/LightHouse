@@ -43,10 +43,10 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 
 	// User public now-playing endpoint
 	host.API.GET("/users/:identifier/now-playing", i.getUserNowPlaying)
-	// Batch read for clients that render a friend list: one request instead of
-	// one per account. Only active sessions, matching the public now-playing
-	// endpoint.
-	host.API.GET("/presence/activities", i.batchPresence)
+	// Friends presence: the caller's friends' active sessions in one read.
+	// Pulsar resolves the social graph from Stargate over gRPC, so the client
+	// no longer ships its whole friend list in the query string.
+	host.API.GET("/presence/friends/activities", authn.RequireAuth(), i.friendsPresence)
 
 	// gRPC DyPresenceServiceServer
 	if host.GRPC != nil {
@@ -304,40 +304,51 @@ func (i *instance) getUserNowPlaying(c *gin.Context) {
 	httpx.OK(c, sessions)
 }
 
-// batchPresence serves GET /api/presence/activities?account_ids=… and returns
-// the active sessions for those accounts. It is the HTTP equivalent of the
-// first half of DyPresenceService.ListFriendsActivities for clients that need
-// to paint a friend list without one round trip per account.
-func (i *instance) batchPresence(c *gin.Context) {
-	raw := append(c.QueryArray("account_ids"), c.QueryArray("accountIds")...)
-	ids := make([]uuid.UUID, 0, len(raw))
-	seen := make(map[uuid.UUID]struct{}, len(raw))
-	for _, chunk := range raw {
-		for _, part := range strings.Split(chunk, ",") {
-			id, err := uuid.Parse(strings.TrimSpace(part))
-			if err != nil {
-				continue
-			}
-			if _, ok := seen[id]; ok {
-				continue
-			}
-			seen[id] = struct{}{}
-			ids = append(ids, id)
-		}
+// friendsPresence serves GET /api/presence/friends/activities and returns the
+// caller's friends' active sessions. The social graph is resolved from
+// Stargate over gRPC (ListFriends), so the request carries no account ids and
+// cannot read presence for accounts outside the caller's graph. A failed or
+// unconfigured Stargate degrades to an empty list: the client keeps the
+// friend rows from its own overview and just shows no activities.
+func (i *instance) friendsPresence(c *gin.Context) {
+	accountIDStr := authn.AccountID(c)
+	accountID, err := uuid.Parse(accountIDStr)
+	if err != nil {
+		httpx.Unauthorized(c)
+		return
 	}
-	if len(ids) == 0 {
+
+	friendIDs, err := i.core.ListFriendIDs(c.Request.Context(), accountID)
+	if err != nil {
+		if i.core.Log != nil {
+			i.core.Log.Warn("friends presence: resolve social graph", "account_id", accountID, "error", err)
+		}
 		httpx.OK(c, []model.ActiveSession{})
 		return
 	}
-	if len(ids) > 200 {
-		httpx.BadRequest(c, "INVALID_ARGUMENT", "at most 200 accounts per request")
+	if len(friendIDs) == 0 {
+		httpx.OK(c, []model.ActiveSession{})
+		return
+	}
+	// The strip is friends-only: drop the caller defensively in case the
+	// social graph ever echoes it back, so self-presence never doubles up
+	// with the caller's own strip.
+	filtered := friendIDs[:0]
+	for _, id := range friendIDs {
+		if id != accountID {
+			filtered = append(filtered, id)
+		}
+	}
+	friendIDs = filtered
+	if len(friendIDs) == 0 {
+		httpx.OK(c, []model.ActiveSession{})
 		return
 	}
 
 	var sessions []model.ActiveSession
-	err := i.core.DB.WithContext(c.Request.Context()).
+	err = i.core.DB.WithContext(c.Request.Context()).
 		Preload("CatalogItem").
-		Where("account_id IN ? AND lease_expires_at > ?", ids, time.Now().UTC()).
+		Where("account_id IN ? AND lease_expires_at > ?", friendIDs, time.Now().UTC()).
 		Order("updated_at DESC").
 		Find(&sessions).Error
 	if err != nil {

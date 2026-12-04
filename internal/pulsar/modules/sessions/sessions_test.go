@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
+	"google.golang.org/grpc"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
@@ -20,6 +22,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/app"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
@@ -193,38 +196,67 @@ func TestNowPlayingHttpEndpoints(t *testing.T) {
 	}
 }
 
-func TestBatchPresenceReturnsOnlyActiveSessions(t *testing.T) {
-	accountOne, accountTwo := uuid.New(), uuid.New()
-	router, services := setupTestRouter(t, accountOne)
-	now := time.Now().UTC()
+// stubProfile answers only ListFriends; the rest of the client interface is
+// unreachable from the friends-presence handler.
+type stubProfile struct {
+	gen.DyProfileServiceClient
+	ids      []string
+	err      error
+	requests int
+}
 
+func (s *stubProfile) ListFriends(_ context.Context, in *gen.DyListRelationshipSimpleRequest, _ ...grpc.CallOption) (*gen.DyListRelationshipSimpleResponse, error) {
+	s.requests++
+	return &gen.DyListRelationshipSimpleResponse{AccountsId: s.ids}, s.err
+}
+
+// TestFriendsPresenceReturnsOnlyFriends pins the endpoint's contract: the
+// caller's friend list is resolved from Stargate over gRPC, and only live
+// sessions of those friends come back — never the caller's own sessions or a
+// stranger's, and never expired leases.
+func TestFriendsPresenceReturnsOnlyFriends(t *testing.T) {
+	viewer, friend, stranger := uuid.New(), uuid.New(), uuid.New()
+	router, services := setupTestRouter(t, viewer)
+	profile := &stubProfile{ids: []string{friend.String(), viewer.String(), "not-a-uuid"}}
+	services.Clients = &grpcclient.Clients{Profile: profile}
+
+	now := time.Now().UTC()
 	for _, session := range []model.ActiveSession{
 		{
 			ID:             uuid.New(),
-			AccountID:      accountOne,
+			AccountID:      friend,
 			Domain:         model.DomainMusic,
-			ManualID:       "batch:one",
-			Title:          "One",
+			ManualID:       "friends:live",
+			Title:          "Live",
 			LeaseExpiresAt: now.Add(5 * time.Minute),
 			StartedAt:      now,
 		},
 		{
-			AccountID:      accountTwo,
 			ID:             uuid.New(),
-			Domain:         model.DomainGaming,
-			ManualID:       "batch:two",
-			Title:          "Two",
-			LeaseExpiresAt: now.Add(5 * time.Minute),
-			StartedAt:      now,
-		},
-		{
-			AccountID:      accountTwo,
+			AccountID:      friend,
 			Domain:         model.DomainMusic,
-			ID:             uuid.New(),
-			ManualID:       "batch:expired",
+			ManualID:       "friends:expired",
 			Title:          "Expired",
 			LeaseExpiresAt: now.Add(-time.Minute),
 			StartedAt:      now.Add(-time.Hour),
+		},
+		{
+			ID:             uuid.New(),
+			AccountID:      viewer,
+			Domain:         model.DomainGaming,
+			ManualID:       "friends:self",
+			Title:          "Self",
+			LeaseExpiresAt: now.Add(5 * time.Minute),
+			StartedAt:      now,
+		},
+		{
+			ID:             uuid.New(),
+			AccountID:      stranger,
+			Domain:         model.DomainMusic,
+			ManualID:       "friends:stranger",
+			Title:          "Stranger",
+			LeaseExpiresAt: now.Add(5 * time.Minute),
+			StartedAt:      now,
 		},
 	} {
 		if err := services.DB.Create(&session).Error; err != nil {
@@ -233,26 +265,41 @@ func TestBatchPresenceReturnsOnlyActiveSessions(t *testing.T) {
 	}
 
 	w := httptest.NewRecorder()
-	req, _ := http.NewRequest(
-		http.MethodGet,
-		"/api/presence/activities?account_ids="+accountOne.String()+","+accountTwo.String(),
-		nil,
-	)
+	req, _ := http.NewRequest(http.MethodGet, "/api/presence/friends/activities", nil)
 	router.ServeHTTP(w, req)
 	if w.Code != http.StatusOK {
 		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+
+	if profile.requests != 1 {
+		t.Fatalf("ListFriends calls = %d, want 1", profile.requests)
 	}
 
 	var sessions []model.ActiveSession
 	if err := json.Unmarshal(w.Body.Bytes(), &sessions); err != nil {
 		t.Fatalf("decode sessions: %v", err)
 	}
-	if len(sessions) != 2 {
-		t.Fatalf("sessions = %d, want 2 active sessions", len(sessions))
+	if len(sessions) != 1 || sessions[0].AccountID != friend || sessions[0].Title != "Live" {
+		t.Fatalf("sessions = %+v, want only the friend's live session", sessions)
 	}
-	for _, session := range sessions {
-		if session.AccountID == accountTwo && session.Title == "Expired" {
-			t.Fatalf("expired session leaked into batch response")
-		}
+}
+
+// TestFriendsPresenceDegradesWithoutSocialGraph pins the degradation path: a
+// Stargate outage must yield an empty list rather than a failed request, so
+// the client's friend strip renders rows without activities.
+func TestFriendsPresenceDegradesWithoutSocialGraph(t *testing.T) {
+	viewer := uuid.New()
+	router, services := setupTestRouter(t, viewer)
+	services.Clients = &grpcclient.Clients{Profile: &stubProfile{err: errors.New("stargate down")}}
+
+	w := httptest.NewRecorder()
+	req, _ := http.NewRequest(http.MethodGet, "/api/presence/friends/activities", nil)
+	router.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected degraded 200, got %d: %s", w.Code, w.Body.String())
+	}
+	var sessions []model.ActiveSession
+	if err := json.Unmarshal(w.Body.Bytes(), &sessions); err != nil || len(sessions) != 0 {
+		t.Fatalf("sessions = %s (%v), want an empty list", w.Body.String(), err)
 	}
 }

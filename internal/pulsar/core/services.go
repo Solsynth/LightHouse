@@ -40,33 +40,71 @@ func (s *Services) PublishSessionUpdate(ctx context.Context, accountID uuid.UUID
 	s.publishSessionToFriends(ctx, accountID, payload)
 }
 
-// publishSessionToFriends resolves the social graph in Stargate and fans the
-// same packet out to each friend. Missing relationship RPCs only disable the
-// realtime fan-out; the account's own push above still lands.
-func (s *Services) publishSessionToFriends(ctx context.Context, accountID uuid.UUID, payload map[string]any) {
-	if s.Clients == nil || s.Clients.Profile == nil {
-		return
-	}
-	callCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-	defer cancel()
+// friendsLookupTimeout bounds the cross-service social-graph read: a stalled
+// Stargate must not pin a session publish or a friends-presence request.
+const friendsLookupTimeout = 3 * time.Second
 
+// ListFriendIDs resolves an account's friend ids from Stargate's social
+// graph. Friends and close friends both come back (the friends-family list
+// the fleet expects from ListFriends). A missing profile client or a failed
+// call degrades to an empty list rather than failing the caller: the social
+// graph is additive to presence, and a Pulsar deploy without Stargate
+// configured simply has no friend-aware features.
+func (s *Services) ListFriendIDs(ctx context.Context, accountID uuid.UUID) ([]uuid.UUID, error) {
+	if s.Clients == nil || s.Clients.Profile == nil {
+		return []uuid.UUID{}, nil
+	}
+	callCtx, cancel := context.WithTimeout(ctx, friendsLookupTimeout)
+	defer cancel()
 	resp, err := s.Clients.Profile.ListFriends(callCtx, &gen.DyListRelationshipSimpleRequest{
 		RelationIdentifier: &gen.DyListRelationshipSimpleRequest_AccountId{
 			AccountId: accountID.String(),
 		},
 	})
 	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(resp.GetAccountsId()))
+	seen := make(map[uuid.UUID]struct{}, len(resp.GetAccountsId()))
+	for _, raw := range resp.GetAccountsId() {
+		id, err := uuid.Parse(strings.TrimSpace(raw))
+		if err != nil || id == uuid.Nil {
+			continue
+		}
+		if _, ok := seen[id]; ok {
+			continue
+		}
+		seen[id] = struct{}{}
+		ids = append(ids, id)
+	}
+	return ids, nil
+}
+
+// publishSessionToFriends resolves the social graph in Stargate and fans the
+// same packet out to each friend. Missing relationship RPCs only disable the
+// realtime fan-out; the account's own push above still lands.
+func (s *Services) publishSessionToFriends(ctx context.Context, accountID uuid.UUID, payload map[string]any) {
+	if s.NATS == nil || !s.NATS.Enabled() {
+		return
+	}
+
+	friendIDs, err := s.ListFriendIDs(ctx, accountID)
+	if err != nil {
 		if s.Log != nil {
 			s.Log.Warn("failed to resolve friends for presence push", "account_id", accountID, "error", err)
 		}
 		return
 	}
-	if len(resp.GetAccountsId()) == 0 {
+	if len(friendIDs) == 0 {
 		return
 	}
+	friendIDStrings := make([]string, len(friendIDs))
+	for i, id := range friendIDs {
+		friendIDStrings[i] = id.String()
+	}
 	if err := s.NATS.PublishWSToAccounts(
-		callCtx,
-		resp.GetAccountsId(),
+		ctx,
+		friendIDStrings,
 		"account.presence.activities.updated",
 		payload,
 		"",
