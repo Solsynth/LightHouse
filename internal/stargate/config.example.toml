@@ -41,8 +41,13 @@ disabled = []
 # The account-events module serves /api/fortune/random from the public 一言
 # sentence API by default. Point hitokotoEndpoint at a self-hosted instance to
 # change that, or set it to "" to serve only the embedded catalogue.
+# Set fortuneAgent (and optional fortuneModel) alongside [services].persona to
+# generate daily check-in fortunes through Persona's stateless completion RPC;
+# leave fortuneAgent empty to use the built-in deterministic fallback.
 # [modules.settings."app.solian.id.accountevents"]
 # hitokotoEndpoint = "https://v1.hitokoto.cn/"
+# fortuneAgent = ""
+# fortuneModel = ""
 
 # The progression module ships its badge SVGs embedded, so this block is only
 # needed to serve an operator replacement set from disk (the C# [Badges]
@@ -307,6 +312,7 @@ pass = { grpc = "" }
 blade = { grpc = "" }
 ring = { grpc = "" }
 pulsar = { grpc = "localhost:7101" }
+persona = { grpc = "" }
 
 [discovery]
 # Register with Blade service discovery so Blade's /meta capability

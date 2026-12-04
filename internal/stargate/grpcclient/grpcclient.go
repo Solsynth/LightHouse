@@ -75,7 +75,10 @@ type Clients struct {
 	// which owns presence activities. The account timeline merges it with the
 	// legacy presence rows Stargate still stores.
 	PulsarPresence gen.DyPresenceServiceClient
-	conns          []*grpc.ClientConn
+	// Personality calls Persona's stateless completion RPC for features like
+	// daily check-in fortune generation.
+	Personality gen.DyPersonalityServiceClient
+	conns       []*grpc.ClientConn
 }
 
 // Available reports whether a named optional outbound service was configured
@@ -105,6 +108,8 @@ func (c *Clients) Available(service string) bool {
 		return c.Ring != nil
 	case "pulsar":
 		return c.PulsarPresence != nil
+	case "persona":
+		return c.Personality != nil
 	default:
 		return false
 	}
@@ -198,6 +203,10 @@ func NewClientsWithResolver(cfg *config.Config, resolver *shareddiscovery.Resolv
 	// default the other targets use.
 	if conn := dial("pulsar", cfg.Services.Pulsar.GRPC, true); conn != nil {
 		c.PulsarPresence = gen.NewDyPresenceServiceClient(conn)
+	}
+	// Persona uses the fleet TLS default; plaintext deployments pass http:// or grpc://.
+	if conn := dial("persona", cfg.Services.Persona.GRPC, false); conn != nil {
+		c.Personality = gen.NewDyPersonalityServiceClient(conn)
 	}
 	return c, nil
 }

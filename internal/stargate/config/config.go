@@ -168,6 +168,7 @@ type Config struct {
 		Ring    ServiceTarget `toml:"ring"`
 		Develop ServiceTarget `toml:"develop"`
 		Pulsar  ServiceTarget `toml:"pulsar"`
+		Persona ServiceTarget `toml:"persona"`
 	} `toml:"services"`
 
 	Oidc struct {
@@ -650,6 +651,7 @@ func applyEnvOverrides(cfg *Config) {
 	setStr("STARGATE_SERVICES_RING__GRPC", &cfg.Services.Ring.GRPC)
 	setStr("STARGATE_SERVICES_DEVELOP__GRPC", &cfg.Services.Develop.GRPC)
 	setStr("STARGATE_SERVICES_PULSAR__GRPC", &cfg.Services.Pulsar.GRPC)
+	setStr("STARGATE_SERVICES_PERSONA__GRPC", &cfg.Services.Persona.GRPC)
 	setBool("STARGATE_CAPTCHA_SKIP", &cfg.Captcha.Skip)
 	setBool("STARGATE_CAPTCHA_ALLOWDISABLED", &cfg.Captcha.AllowDisabled)
 	setBool("STARGATE_ACCOUNT_ACTIVATION__TESTS_ENABLED", &cfg.AccountActivation.TestsEnabled)

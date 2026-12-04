@@ -110,6 +110,17 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 				"module", ModuleID, "hint", "enable the app.solian.wallet module or configure the wallet.remote integration")
 		}
 	}
+	moduleSettings := host.ModuleSettings(ModuleID)
+	fortuneAgent, fortuneModel := accountevents.FortuneSettingsFromMap(moduleSettings)
+	var fortune accountevents.FortuneGenerator
+	if gen := accountevents.NewPersonaFortuneGenerator(personalityClient(host.Core), fortuneAgent, fortuneModel, log); gen != nil {
+		fortune = gen
+		log.Info("accountevents: persona check-in fortune generation enabled",
+			"module", ModuleID, "agent", fortuneAgent, "model", fortuneModel)
+	} else if fortuneAgent != "" {
+		log.Warn("accountevents: fortuneAgent is set but [services].persona is not configured; using fallback",
+			"module", ModuleID, "agent", fortuneAgent)
+	}
 	service := accountevents.NewService(accountevents.Deps{
 		Store:    store,
 		Accounts: newTimelineAccounts(host.Core.Store, presenceClient(host.Core), log),
@@ -119,6 +130,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		Files:    set.Files,
 		Captcha:  captcha,
 		Notable:  notable,
+		Fortune:  fortune,
 		Log:      log,
 	})
 
@@ -128,7 +140,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	}
 
 	hitokoto := accounteventsctl.NewHitokotoClient(
-		accounteventsctl.HitokotoEndpointFromSettings(host.ModuleSettings(ModuleID)), log)
+		accounteventsctl.HitokotoEndpointFromSettings(moduleSettings), log)
 	if hitokoto == nil {
 		log.Info("accountevents: hitokoto fortune source disabled; serving the local catalogue",
 			"module", ModuleID)

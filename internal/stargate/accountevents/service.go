@@ -50,6 +50,7 @@ type Deps struct {
 	Files    ports.Files
 	Captcha  CaptchaValidator
 	Notable  *NotableService
+	Fortune  FortuneGenerator
 	Log      *slog.Logger
 	Now      func() time.Time
 }

@@ -47,6 +47,15 @@ func presenceClient(services *core.Services) gen.DyPresenceServiceClient {
 	return services.Clients.PulsarPresence
 }
 
+// personalityClient returns Persona's DyPersonalityService client when the
+// service is configured. A nil client leaves check-in fortunes on the fallback.
+func personalityClient(services *core.Services) gen.DyPersonalityServiceClient {
+	if services == nil || services.Clients == nil {
+		return nil
+	}
+	return services.Clients.Personality
+}
+
 // ListActivitiesForTimeline reads live sessions and scrobble history from
 // Pulsar. ListFriendsActivities is the only cross-service presence read the
 // fleet exposes; its cursor widens the scrobble window, so an epoch cursor

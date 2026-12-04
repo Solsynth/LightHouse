@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -191,8 +192,174 @@ func (s *Service) DoCheckIn(ctx context.Context, account *model.Account, backdat
 		}
 	}
 
+	s.populateAndPersistFortune(ctx, account, accountID, result, isBirthday, backdated != nil)
 	s.PrepareCheckInResult(account, result, version)
 	return result, nil
+}
+
+// populateAndPersistFortune builds real-life context, asks Persona (when
+// configured and not a backdated fill-in) for a personalized fortune report
+// and tips, fills any missing fields from the locale-aware fallback, and
+// persists the finished report on the check-in row.
+func (s *Service) populateAndPersistFortune(
+	ctx context.Context,
+	account *model.Account,
+	accountID uuid.UUID,
+	result *CheckInResult,
+	isBirthday bool,
+	isBackdated bool,
+) {
+	targetInstant := s.now()
+	if result.CreatedAt != nil {
+		targetInstant = result.CreatedAt.Time().UTC()
+	}
+	fortuneCtx := s.buildFortuneContext(ctx, account, accountID, targetInstant, isBirthday, result.Level, result.Tips)
+	fallback := fallbackFortuneReportForContext(fortuneCtx)
+
+	var report *FortuneReport
+	if s.deps.Fortune != nil && !isBackdated {
+		generated, err := s.deps.Fortune.GenerateFortune(ctx, fortuneCtx)
+		if err != nil {
+			s.log().Warn("generate LLM check-in fortune; using fallback",
+				"account", account.Id, "error", err)
+		} else if generated != nil {
+			report = generated.Report
+			if len(generated.Tips) > 0 {
+				result.Tips = generated.Tips
+			}
+		}
+	}
+	result.FortuneReport = completeFortuneReportWithFallback(report, fallback)
+
+	if s.deps.Store != nil {
+		if err := s.deps.Store.UpdateCheckIn(ctx, result); err != nil {
+			s.log().Warn("persist check-in fortune report", "account", account.Id, "error", err)
+		}
+	}
+}
+
+// buildFortuneContext gathers lightweight real-life signals already owned by
+// Stargate (local timezone clock, check-in streak, today's and upcoming
+// calendar events, today's notable days, latest status, short bio). Every
+// lookup is best-effort so missing data never blocks check-in.
+func (s *Service) buildFortuneContext(
+	ctx context.Context,
+	account *model.Account,
+	accountID uuid.UUID,
+	instant time.Time,
+	isBirthday bool,
+	level CheckInLevel,
+	tips []FortuneTip,
+) FortuneContext {
+	location := time.UTC
+	var bio string
+	if s.deps.Accounts != nil {
+		if profile, err := s.deps.Accounts.GetOrCreateAccountProfile(ctx, accountID); err == nil && profile != nil {
+			if profile.TimeZone != nil {
+				if loaded, err := time.LoadLocation(*profile.TimeZone); err == nil {
+					location = loaded
+				}
+			}
+			if profile.Bio != nil {
+				bio = truncateRunes(strings.TrimSpace(*profile.Bio), 120)
+			}
+		}
+	}
+	localNow := instant.In(location)
+
+	fortuneCtx := FortuneContext{
+		AccountID:  account.Id,
+		Nick:       accountDisplayName(account),
+		Language:   account.Language,
+		Region:     account.Region,
+		Level:      level,
+		IsBirthday: isBirthday,
+		LocalNow:   localNow,
+		ProfileBio: bio,
+		SeedTips:   tips,
+	}
+
+	if s.deps.Store != nil {
+		if streak, err := s.resolveStreak(ctx, accountID, instant.UTC()); err == nil {
+			fortuneCtx.Streak = streak
+		}
+		dayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location).UTC()
+		dayEnd := dayStart.Add(24 * time.Hour)
+		upcomingEnd := dayStart.Add(4 * 24 * time.Hour)
+		if events, err := s.deps.Store.ListAccountEvents(ctx, accountID, &accountID, CalendarEventFilter{
+			StartTime: &dayStart,
+			EndTime:   &upcomingEnd,
+		}); err == nil {
+			for _, ev := range events {
+				title := truncateRunes(strings.TrimSpace(ev.Title), 60)
+				if title == "" {
+					continue
+				}
+				start := ev.StartTime.Time()
+				if start.Before(dayEnd) {
+					if len(fortuneCtx.TodayEvents) < 4 {
+						fortuneCtx.TodayEvents = append(fortuneCtx.TodayEvents, title)
+					}
+				} else if len(fortuneCtx.UpcomingEvents) < 3 {
+					days := int(start.Sub(dayStart).Hours()/24) + 1
+					if isChineseLanguage(account.Language) {
+						fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents, fmt.Sprintf("%s（%d天后）", title, days))
+					} else {
+						fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents, fmt.Sprintf("%s (in %dd)", title, days))
+					}
+				}
+			}
+		}
+	}
+
+	if s.deps.Notable != nil {
+		region := strings.TrimSpace(account.Region)
+		if region == "" {
+			region = "cn"
+		}
+		dayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
+		dayEnd := dayStart.Add(24 * time.Hour)
+		if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayStart, &dayEnd, "", nil, 0, 3); err == nil {
+			for _, item := range notable {
+				name := ""
+				if isChineseLanguage(account.Language) && item.LocalName != nil && strings.TrimSpace(*item.LocalName) != "" {
+					name = strings.TrimSpace(*item.LocalName)
+				} else if item.GlobalName != nil && strings.TrimSpace(*item.GlobalName) != "" {
+					name = strings.TrimSpace(*item.GlobalName)
+				} else if item.LocalName != nil {
+					name = strings.TrimSpace(*item.LocalName)
+				}
+				if name != "" && len(fortuneCtx.NotableDays) < 3 {
+					fortuneCtx.NotableDays = append(fortuneCtx.NotableDays, name)
+				}
+			}
+		}
+	}
+
+	if s.deps.Accounts != nil {
+		from := instant.Add(-48 * time.Hour)
+		if statuses, err := s.deps.Accounts.ListStatusesBetween(ctx, accountID, from, instant.Add(time.Minute)); err == nil && len(statuses) > 0 {
+			for i := len(statuses) - 1; i >= 0; i-- {
+				if statuses[i].Label != nil {
+					label := strings.TrimSpace(*statuses[i].Label)
+					if label != "" && !strings.EqualFold(label, "online") && !strings.EqualFold(label, "offline") {
+						fortuneCtx.RecentStatus = truncateRunes(label, 120)
+						break
+					}
+				}
+			}
+		}
+	}
+
+	return fortuneCtx
+}
+
+func truncateRunes(value string, maxRunes int) string {
+	runes := []rune(value)
+	if len(runes) <= maxRunes {
+		return value
+	}
+	return string(runes[:maxRunes])
 }
 
 // PrepareCheckInResult applies the version contract: version >= 2 always
