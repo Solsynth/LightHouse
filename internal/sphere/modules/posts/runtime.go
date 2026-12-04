@@ -77,6 +77,10 @@ func (h *handler) handlePaymentEvent(ctx context.Context, data []byte) error {
 	}
 	switch *event.ProductIdentifier {
 	case awardProductIdentifier:
+		orderID, err := metaOrderID(event)
+		if err != nil {
+			return err
+		}
 		postID, err := metaUUID(event.Meta, "post_id")
 		if err != nil {
 			return err
@@ -92,8 +96,12 @@ func (h *handler) handlePaymentEvent(ctx context.Context, data []byte) error {
 		attitude := metaInt(event.Meta, "attitude")
 		message := metaString(event.Meta, "message")
 		h.log.Info("posts: handling award order", "order", event.OrderID, "post", postID)
-		return h.settleAward(ctx, postID, accountID, amount, attitude, message)
+		return h.settleAward(ctx, orderID, postID, accountID, amount, attitude, message)
 	case sponsorProductIdentifier:
+		orderID, err := metaOrderID(event)
+		if err != nil {
+			return err
+		}
 		postID, err := metaUUID(event.Meta, "post_id")
 		if err != nil {
 			return err
@@ -107,9 +115,16 @@ func (h *handler) handlePaymentEvent(ctx context.Context, data []byte) error {
 			return err
 		}
 		h.log.Info("posts: handling sponsor order", "order", event.OrderID, "post", postID)
-		return h.confirmSponsorBid(ctx, postID, accountID, amount)
+		return h.confirmSponsorBid(ctx, orderID, postID, accountID, amount)
 	}
 	return nil
+}
+
+// metaOrderID parses the event's order id. Settlement deduplicates on it: the
+// wallet re-publishes a paid order for a retried checkout, and NATS itself is
+// at-least-once, so a redelivered event must not settle twice.
+func metaOrderID(event paymentOrderEvent) (uuid.UUID, error) {
+	return uuid.Parse(event.OrderID)
 }
 
 func metaUUID(meta map[string]any, key string) (uuid.UUID, error) {

@@ -135,6 +135,10 @@ type PostAwardEntity struct {
 	PostID    uuid.UUID  `gorm:"column:post_id;type:uuid"`
 	AccountID uuid.UUID  `gorm:"column:account_id;type:uuid"`
 	SettledAt *time.Time `gorm:"column:settled_at"`
+	// OrderID is the wallet order that paid the award. The payment consumer
+	// redelivers (NATS is at-least-once and the wallet re-publishes for a
+	// retried checkout), so settlement dedupes on it.
+	OrderID *uuid.UUID `gorm:"column:order_id;type:uuid"`
 }
 
 func (PostAwardEntity) TableName() string { return "post_awards" }
@@ -224,6 +228,7 @@ type PostSponsorBidEntity struct {
 	AccountID uuid.UUID `gorm:"column:account_id;type:uuid"`
 	Amount    float64   `gorm:"column:amount"`
 	ExpiresAt time.Time `gorm:"column:expires_at"`
+	OrderID   *uuid.UUID `gorm:"column:order_id;type:uuid"`
 }
 
 func (PostSponsorBidEntity) TableName() string { return "post_sponsor_bids" }

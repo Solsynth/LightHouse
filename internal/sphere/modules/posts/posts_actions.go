@@ -496,8 +496,16 @@ func (h *handler) awardPost(c *gin.Context) {
 }
 
 // settleAward inserts the award and applies its score, mirroring
-// PostService.AwardPost.
-func (h *handler) settleAward(ctx context.Context, postID, accountID uuid.UUID, amount float64, attitude int, message *string) error {
+// PostService.AwardPost. It is idempotent on the wallet order id: the payment
+// event is at-least-once, and an award already settled by that order is a
+// successful no-op.
+func (h *handler) settleAward(ctx context.Context, orderID, postID, accountID uuid.UUID, amount float64, attitude int, message *string) error {
+	var existing store.PostAwardEntity
+	if err := h.db.WithContext(ctx).Where("order_id = ?", orderID).First(&existing).Error; err == nil {
+		return nil
+	} else if !isNotFound(err) {
+		return err
+	}
 	var ent store.PostEntity
 	if err := h.db.WithContext(ctx).Where("id = ?", postID).First(&ent).Error; err != nil {
 		return err
@@ -509,6 +517,7 @@ func (h *handler) settleAward(ctx context.Context, postID, accountID uuid.UUID, 
 		Message:   message,
 		PostID:    postID,
 		AccountID: accountID,
+		OrderID:   &orderID,
 	}
 	if err := h.db.WithContext(ctx).Create(&award).Error; err != nil {
 		return err
@@ -582,8 +591,16 @@ func (h *handler) sponsorPost(c *gin.Context) {
 	httpx.OK(c, gin.H{"order_id": orderID, "amount": request.Amount})
 }
 
-// confirmSponsorBid mirrors SponsorService.ConfirmSponsorBidAsync.
-func (h *handler) confirmSponsorBid(ctx context.Context, postID, accountID uuid.UUID, amount float64) error {
+// confirmSponsorBid mirrors SponsorService.ConfirmSponsorBidAsync. It is
+// idempotent on the wallet order id, the same way settleAward is: a
+// redelivered or replayed payment event must not bid twice.
+func (h *handler) confirmSponsorBid(ctx context.Context, orderID, postID, accountID uuid.UUID, amount float64) error {
+	var existing store.PostSponsorBidEntity
+	if err := h.db.WithContext(ctx).Where("order_id = ?", orderID).First(&existing).Error; err == nil {
+		return nil
+	} else if !isNotFound(err) {
+		return err
+	}
 	now := time.Now().UTC()
 	bid := store.PostSponsorBidEntity{
 		ID:        uuid.New(),
@@ -591,6 +608,7 @@ func (h *handler) confirmSponsorBid(ctx context.Context, postID, accountID uuid.
 		AccountID: accountID,
 		Amount:    amount,
 		ExpiresAt: now.Add(sponsorBidDuration),
+		OrderID:   &orderID,
 	}
 	return h.db.WithContext(ctx).Create(&bid).Error
 }
