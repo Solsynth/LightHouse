@@ -429,6 +429,8 @@ func newDiscoveryResolver(cfg *config.Config, log *slog.Logger) (*shareddiscover
 		"pass":    cfg.Services.Pass.GRPC,
 		"blade":   bladeTarget,
 		"ring":    cfg.Services.Ring.GRPC,
+		"pulsar":  cfg.Services.Pulsar.GRPC,
+		"persona": cfg.Services.Persona.GRPC,
 	}, map[string]string{"develop": "express", "express": "develop"})
 	shareddiscovery.RegisterResolver(resolver)
 	log.Info("blade discovery resolver enabled", "target", cfg.Discovery.Target)
