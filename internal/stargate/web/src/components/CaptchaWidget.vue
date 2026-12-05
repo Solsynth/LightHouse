@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { SkeletonBox } from 'skullet/vue'
 
 import { authApi } from '@/lib/api'
+import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 
 /**
  * Renders the deployment's captcha provider (Cloudflare Turnstile, hCaptcha,
@@ -159,12 +159,19 @@ onMounted(async () => {
 })
 
 onUnmounted(cleanup)
+
+defineExpose({ reset: render })
 </script>
 
 <template>
   <div class="flex min-h-[68px] w-full flex-col items-center justify-center gap-2">
-    <SkeletonBox v-if="loading" height="0.75rem" width="8rem" aria-hidden="true" />
-    <p v-else-if="error" class="text-center text-2xs text-error">{{ error }}</p>
+    <ConfuseSpinner v-if="loading" inline text="0.o o.0" font-size="1rem" class="text-primary" />
+    <div v-else-if="error" class="flex flex-col items-center gap-2 text-center">
+      <p class="text-2xs text-error">{{ error }}</p>
+      <button type="button" class="btn btn-ghost btn-xs" @click="render">
+        {{ t('common.retry') }}
+      </button>
+    </div>
     <div ref="container" class="flex w-full justify-center" />
   </div>
 </template>

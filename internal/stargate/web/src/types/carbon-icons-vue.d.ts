@@ -55,5 +55,7 @@ declare module '@carbon/icons-vue' {
   export const UserMinus16: DefineComponent
   export const View16: DefineComponent
   export const ViewOff16: DefineComponent
+  export const Wallet16: DefineComponent
+  export const Group16: DefineComponent
   export const WarningAlt16: DefineComponent
 }

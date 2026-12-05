@@ -92,6 +92,8 @@ export default {
     intro:
       'Complete the challenge to continue. The result is returned to the page that asked for it.',
     verified: 'Verification complete. Return to the form that asked for it.',
+    verifyServer: 'Verify token',
+    serverVerified: 'Server accepted this captcha token.',
     tokenNote: 'Opened from a form that needs verification, this page continues automatically.',
     errorInvalidRedirect: 'The redirect address is invalid.',
   },

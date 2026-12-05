@@ -23,6 +23,7 @@ const (
 	deregisterTimeout       = 5 * time.Second
 	defaultRenewalInterval  = 10 * time.Second
 	maxRegistrationBody     = 4 << 10
+	filesHealthTimeout     = 5 * time.Second
 )
 
 // HealthFunc reports the upstreams this relay cannot reach right now, keyed by
@@ -42,9 +43,13 @@ type Registration struct {
 	endpoint string
 	health   HealthFunc
 
-	mu         sync.Mutex
-	registered bool
-	reported   *bool
+	filesClient    *http.Client
+	filesHealthURL string
+
+	mu            sync.Mutex
+	registered    bool
+	reported      *bool
+	filesReported *bool
 }
 
 // NewRegistration prepares the control client. health supplies the state sent
@@ -65,24 +70,50 @@ func NewRegistration(cfg Config, health HealthFunc) (*Registration, error) {
 		client.Transport = transport
 	}
 
+	var filesClient *http.Client
+	var filesHealthURL string
+	if cfg.Relay.Files.Enabled {
+		filesClient = &http.Client{Timeout: filesHealthTimeout}
+		if cfg.Relay.Files.TLSSkipVerify {
+			transport := http.DefaultTransport.(*http.Transport).Clone()
+			transport.TLSClientConfig = &tls.Config{InsecureSkipVerify: true}
+			filesClient.Transport = transport
+		}
+		filesHealthURL = cfg.Relay.Files.HealthURL
+		if filesHealthURL == "" {
+			filesHealthURL = joinURL(cfg.Relay.Files.Origin, cfg.Relay.Files.HealthPath)
+		}
+	}
+
 	control := *base
 	control.Path = strings.TrimRight(base.Path, "/") + "/relays/" + url.PathEscape(cfg.Relay.ID)
 
 	return &Registration{
-		cfg:      cfg,
-		client:   client,
-		endpoint: control.String(),
-		health:   health,
+		cfg:            cfg,
+		client:         client,
+		endpoint:       control.String(),
+		health:         health,
+		filesClient:    filesClient,
+		filesHealthURL: filesHealthURL,
 	}, nil
 }
 
 // relayRegistration is the payload the gateway stores for this relay.
 type relayRegistration struct {
-	Endpoint string `json:"endpoint"`
-	Port     int    `json:"port"`
-	Region   string `json:"region"`
-	Weight   int32  `json:"weight"`
-	Healthy  bool   `json:"healthy"`
+	Endpoint string                  `json:"endpoint"`
+	Port     int                     `json:"port"`
+	Region   string                  `json:"region"`
+	Weight   int32                   `json:"weight"`
+	Healthy  bool                    `json:"healthy"`
+	Files    *relayFilesRegistration `json:"files,omitempty"`
+}
+
+// relayFilesRegistration advertises the relay's HTTP file endpoint to clients.
+// Healthy reflects the file origin only; it never flips the relay itself.
+type relayFilesRegistration struct {
+	Enabled bool   `json:"enabled"`
+	BaseURL string `json:"base_url"`
+	Healthy bool   `json:"healthy"`
 }
 
 type relayRegistrationResponse struct {
@@ -98,8 +129,17 @@ func (r *Registration) Run(ctx context.Context) {
 	for {
 		interval, err := r.publish(ctx)
 		if err == nil {
+	Files    *relayFilesRegistration `json:"files,omitempty"`
 			r.setRegistered(true)
 			retryDelay = registrationRetryDelay
+
+// relayFilesRegistration advertises the relay's HTTP file endpoint to clients.
+// Healthy reflects the file origin only; it never flips the relay itself.
+type relayFilesRegistration struct {
+	Enabled bool   `json:"enabled"`
+	BaseURL string `json:"base_url"`
+	Healthy bool   `json:"healthy"`
+}
 			interval = r.renewLoop(ctx, interval)
 			if ctx.Err() != nil {
 				return

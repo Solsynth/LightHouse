@@ -24,6 +24,16 @@ const (
 	defaultMaxClientHelloBytes = 8192
 )
 
+const (
+	defaultFilesListen         = ":8080"
+	defaultFilesCacheDir       = "/var/cache/blade-relay"
+	defaultFilesCacheMaxBytes  = int64(10 << 30)
+	defaultFilesCacheTTL       = time.Hour
+	defaultFilesMaxObjectBytes = int64(512 << 20)
+	defaultFilesRequestTimeout = 30 * time.Second
+	defaultFilesHealthPath     = "/health"
+)
+
 // Config is the full relay configuration, loaded from a single TOML file.
 type Config struct {
 	Relay     RelayConfig     `mapstructure:"relay"`
@@ -32,7 +42,7 @@ type Config struct {
 }
 
 // RelayConfig holds the listener, the advertised public address, the resource
-// bounds, and the SNI allowlist.
+// bounds, the SNI allowlist, and the optional HTTP file cache.
 type RelayConfig struct {
 	Listen              string         `mapstructure:"listen"`
 	PublicHost          string         `mapstructure:"publicHost"`
@@ -47,6 +57,25 @@ type RelayConfig struct {
 	MaxClientHelloBytes int            `mapstructure:"maxClientHelloBytes"`
 	DefaultUpstream     string         `mapstructure:"defaultUpstream"`
 	Upstreams           []UpstreamRule `mapstructure:"upstreams"`
+	Files               FilesConfig    `mapstructure:"files"`
+}
+
+// FilesConfig configures the HTTP file cache the relay exposes alongside its
+// L4 SNI routing. It is opt-in: when disabled the relay adds no listener and
+// advertises no file capability.
+type FilesConfig struct {
+	Enabled        bool          `mapstructure:"enabled"`
+	Listen         string        `mapstructure:"listen"`
+	PublicBaseURL  string        `mapstructure:"publicBaseUrl"`
+	Origin         string        `mapstructure:"origin"`
+	CacheDir       string        `mapstructure:"cacheDir"`
+	CacheMaxBytes  int64         `mapstructure:"cacheMaxBytes"`
+	CacheTTL       time.Duration `mapstructure:"cacheTtl"`
+	MaxObjectBytes int64         `mapstructure:"maxObjectBytes"`
+	RequestTimeout time.Duration `mapstructure:"requestTimeout"`
+	HealthPath     string        `mapstructure:"healthPath"`
+	HealthURL      string        `mapstructure:"healthUrl"`
+	TLSSkipVerify  bool          `mapstructure:"tlsSkipVerify"`
 }
 
 // UpstreamRule maps one SNI to one host:port origin. The target must carry an
@@ -98,6 +127,19 @@ func Load(path string) (*Config, error) {
 	viper.SetDefault("relay.defaultUpstream", "")
 	viper.SetDefault("relay.upstreams", []UpstreamRule{})
 
+	viper.SetDefault("relay.files.enabled", false)
+	viper.SetDefault("relay.files.listen", defaultFilesListen)
+	viper.SetDefault("relay.files.publicBaseUrl", "")
+	viper.SetDefault("relay.files.origin", "")
+	viper.SetDefault("relay.files.cacheDir", defaultFilesCacheDir)
+	viper.SetDefault("relay.files.cacheMaxBytes", defaultFilesCacheMaxBytes)
+	viper.SetDefault("relay.files.cacheTtl", defaultFilesCacheTTL)
+	viper.SetDefault("relay.files.maxObjectBytes", defaultFilesMaxObjectBytes)
+	viper.SetDefault("relay.files.requestTimeout", defaultFilesRequestTimeout)
+	viper.SetDefault("relay.files.healthPath", defaultFilesHealthPath)
+	viper.SetDefault("relay.files.healthUrl", "")
+	viper.SetDefault("relay.files.tlsSkipVerify", false)
+
 	viper.SetDefault("discovery.enabled", false)
 	viper.SetDefault("discovery.url", "")
 	viper.SetDefault("discovery.tlsSkipVerify", false)
@@ -139,6 +181,16 @@ func (c *Config) Normalize() {
 	}
 
 	c.Discovery.URL = strings.TrimRight(strings.TrimSpace(c.Discovery.URL), "/")
+
+	c.Relay.Files.Listen = strings.TrimSpace(c.Relay.Files.Listen)
+	c.Relay.Files.PublicBaseURL = strings.TrimRight(strings.TrimSpace(c.Relay.Files.PublicBaseURL), "/")
+	c.Relay.Files.Origin = strings.TrimRight(strings.TrimSpace(c.Relay.Files.Origin), "/")
+	c.Relay.Files.CacheDir = strings.TrimSpace(c.Relay.Files.CacheDir)
+	c.Relay.Files.HealthPath = strings.TrimSpace(c.Relay.Files.HealthPath)
+	c.Relay.Files.HealthURL = strings.TrimSpace(c.Relay.Files.HealthURL)
+	if c.Relay.Files.HealthPath != "" && !strings.HasPrefix(c.Relay.Files.HealthPath, "/") {
+		c.Relay.Files.HealthPath = "/" + c.Relay.Files.HealthPath
+	}
 }
 
 // NormalizeSNI is the single SNI comparison rule: case-insensitive, trailing
@@ -209,23 +261,61 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("relay.id is required when discovery is enabled and the hostname is unavailable")
 		}
 	}
+	if err := validateFilesConfig(c.Relay.Files); err != nil {
+		return err
+	}
 	return nil
 }
 
-func validateTarget(field, target string) error {
-	if target == "" {
-		return fmt.Errorf("%s is required", field)
+// validateFilesConfig checks the opt-in HTTP file cache. A disabled cache
+// validates nothing: deployments may keep placeholder values around.
+func validateFilesConfig(files FilesConfig) error {
+	if !files.Enabled {
+		return nil
 	}
-	host, port, err := net.SplitHostPort(target)
-	if err != nil {
-		return fmt.Errorf("%s must be host:port: %w", field, err)
+	if files.Listen == "" {
+		return fmt.Errorf("relay.files.listen is required when files are enabled")
 	}
-	if host == "" {
-		return fmt.Errorf("%s must include a host", field)
+	if err := validateFilesURL("relay.files.publicBaseUrl", files.PublicBaseURL); err != nil {
+		return err
 	}
-	number, err := strconv.Atoi(port)
-	if err != nil || number < 1 || number > 65535 {
-		return fmt.Errorf("%s must include a port between 1 and 65535", field)
+	if err := validateFilesURL("relay.files.origin", files.Origin); err != nil {
+		return err
+	}
+	if files.CacheDir == "" {
+		return fmt.Errorf("relay.files.cacheDir is required when files are enabled")
+	}
+	if files.CacheMaxBytes <= 0 {
+		return fmt.Errorf("relay.files.cacheMaxBytes must be positive")
+	}
+	if files.CacheTTL <= 0 {
+		return fmt.Errorf("relay.files.cacheTtl must be positive")
+	}
+	if files.MaxObjectBytes <= 0 || files.MaxObjectBytes > files.CacheMaxBytes {
+		return fmt.Errorf("relay.files.maxObjectBytes must be positive and at most relay.files.cacheMaxBytes")
+	}
+	if files.RequestTimeout <= 0 {
+		return fmt.Errorf("relay.files.requestTimeout must be positive")
+	}
+	if files.HealthURL != "" {
+		if err := validateFilesURL("relay.files.healthUrl", files.HealthURL); err != nil {
+			return err
+		}
+	} else if !strings.HasPrefix(files.HealthPath, "/") {
+		return fmt.Errorf("relay.files.healthPath must start with /")
 	}
 	return nil
 }
+
+// validateFilesURL requires an absolute http(s) URL with a host and without a
+// query or fragment: the relay appends cache paths to it verbatim.
+func validateFilesURL(field, value string) error {
+	parsed, err := url.Parse(value)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("%s must be an absolute http(s) URL, got %q", field, value)
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("%s must not carry a query or fragment, got %q", field, value)
+	}
+	return nil
+ }

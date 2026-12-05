@@ -118,6 +118,60 @@ const router = createRouter({
       meta: { titleKey: 'app.titles.profile', modules: [MODULES.profiles] },
     },
     {
+      path: '/account/records',
+      name: 'account-records',
+      component: () => import('@/views/AccountRecordsView.vue'),
+      meta: { titleKey: 'app.titles.records', wide: true },
+    },
+    {
+      path: '/account/events',
+      name: 'account-events',
+      component: () => import('@/views/AccountEventsView.vue'),
+      meta: { titleKey: 'app.titles.events', wide: true, modules: [MODULES.accountEvents] },
+    },
+    {
+      path: '/account/tools',
+      name: 'account-tools',
+      component: () => import('@/views/AccountToolsView.vue'),
+      meta: { titleKey: 'app.titles.tools', wide: true },
+    },
+    {
+      path: '/wallet',
+      name: 'wallet',
+      component: () => import('@/views/wallet/WalletOverviewView.vue'),
+      meta: { titleKey: 'app.titles.wallet', wide: true, modules: [MODULES.wallet] },
+    },
+    {
+      path: '/wallet/subscriptions',
+      name: 'wallet-subscriptions',
+      component: () => import('@/views/wallet/WalletSubscriptionsView.vue'),
+      meta: { titleKey: 'app.titles.subscriptions', wide: true, modules: [MODULES.wallet] },
+    },
+    {
+      path: '/wallet/gifts',
+      name: 'wallet-gifts',
+      component: () => import('@/views/wallet/WalletGiftsView.vue'),
+      meta: { titleKey: 'app.titles.gifts', wide: true, modules: [MODULES.wallet] },
+    },
+    {
+      path: '/wallet/orders',
+      name: 'wallet-orders',
+      component: () => import('@/views/wallet/WalletOrdersView.vue'),
+      meta: { titleKey: 'app.titles.orders', wide: true, modules: [MODULES.wallet] },
+    },
+    {
+      path: '/wallet/funds',
+      name: 'wallet-funds',
+      component: () => import('@/views/wallet/WalletFundsView.vue'),
+      meta: { titleKey: 'app.titles.funds', wide: true, modules: [MODULES.wallet] },
+    },
+    {
+      path: '/realms',
+      name: 'realms',
+      component: () => import('@/views/RealmsView.vue'),
+      meta: { titleKey: 'app.titles.realms', wide: true, modules: [MODULES.realm] },
+    },
+    {
       // The social graph. The path matches the action URI Stargate attaches to
       // friend-request pushes and the deep link the fleet's app links declare,
       // so a notification opens this page rather than the not-found route.
@@ -180,6 +234,12 @@ const router = createRouter({
       name: 'preferences',
       component: () => import('@/views/security/PreferencesView.vue'),
       meta: { titleKey: 'app.titles.securityMode', modules: [MODULES.accounts] },
+    },
+    {
+      path: '/security/e2ee',
+      name: 'e2ee',
+      component: () => import('@/views/security/E2eeView.vue'),
+      meta: { titleKey: 'app.titles.e2ee', modules: [MODULES.e2ee] },
     },
     {
       path: '/activity',
@@ -386,6 +446,30 @@ const router = createRouter({
       component: () => import('@/views/admin/AdminWallet.vue'),
       meta: {
         titleKey: 'app.titles.wallet',
+        admin: true,
+        full: true,
+        fullBleed: true,
+        modules: [MODULES.admin],
+      },
+    },
+    {
+      path: '/admin/domain-trust',
+      name: 'admin-domain-trust',
+      component: () => import('@/views/admin/AdminDomainTrust.vue'),
+      meta: {
+        titleKey: 'app.titles.domainTrust',
+        admin: true,
+        full: true,
+        fullBleed: true,
+        modules: [MODULES.admin, MODULES.domainTrust],
+      },
+    },
+    {
+      path: '/admin/modules',
+      name: 'admin-modules',
+      component: () => import('@/views/admin/AdminModules.vue'),
+      meta: {
+        titleKey: 'app.titles.modules',
         admin: true,
         full: true,
         fullBleed: true,

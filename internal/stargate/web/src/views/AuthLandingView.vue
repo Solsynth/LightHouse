@@ -5,6 +5,7 @@ import { useRouter } from 'vue-router'
 
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
+import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 
 /**
  * The landing page for a social round-trip that named no return URL: Stargate
@@ -44,7 +45,7 @@ onMounted(async () => {
     </div>
 
     <p v-if="!problem" class="flex items-center gap-2 text-2xs text-faint">
-      <span class="dot animate-pulse bg-primary" aria-hidden="true" />
+      <ConfuseSpinner inline text="0.o o.0" font-size="0.75rem" class="text-primary" />
       {{ t('landing.waiting') }}
     </p>
 

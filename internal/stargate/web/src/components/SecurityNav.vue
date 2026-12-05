@@ -29,14 +29,20 @@ const allTabs = computed<Tab[]>(() => [
     to: '/security/preferences',
     label: t('securityNav.preferences'),
   },
+  {
+    key: '/security/e2ee',
+    to: '/security/e2ee',
+    label: t('securityNav.e2ee'),
+  },
 ])
 
-// The public-key page belongs to the optional keys module; a deployment
-// without it has no route and must not show the tab.
+// Optional security tabs disappear when their serving modules are not mounted.
 const tabs = computed<Tab[]>(() =>
-  modules.hasAll([MODULES.keys])
-    ? allTabs.value
-    : allTabs.value.filter((tab) => tab.key !== '/security/keys'),
+  allTabs.value.filter((tab) => {
+    if (tab.key === '/security/keys') return modules.hasAll([MODULES.keys])
+    if (tab.key === '/security/e2ee') return modules.hasAll([MODULES.e2ee])
+    return true
+  }),
 )
 </script>
 

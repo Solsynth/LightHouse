@@ -63,6 +63,39 @@ import type {
   WalletProductSummary,
   WellbeingActivity,
   WellbeingStats,
+  Wallet,
+  WalletTransaction,
+  WalletOverview,
+  WalletStats,
+  WalletExchangeOption,
+  WalletTransferRequest,
+  WalletFund,
+  Subscription,
+  SubscriptionDefinition,
+  BillingRecord,
+  SubscriptionGift,
+  GiftCheckResponse,
+  AccountStatus,
+  ExperienceRecord,
+  SocialCreditRecord,
+  ProgressionGrant,
+  CheckInStatus,
+  CalendarEvent,
+  NotableDay,
+  FortuneSaying,
+  RealmQuota,
+  RealmInvite,
+  RealmLabel,
+  NfcTag,
+  AffiliationSpell,
+  NameChangeCardStatus,
+  RewindEntry,
+  DomainBlock,
+  DomainValidationMetric,
+  IpCheckResponse,
+  GeoResponse,
+  MlsKeyPackageStatus,
+  MlsEnvelope,
 } from './types'
 
 export type { Page }
@@ -158,6 +191,8 @@ export const modulesApi = {
 
 export const authApi = {
   captchaConfig: () => request<CaptchaConfig>('/auth/captcha'),
+  verifyCaptcha: (token: string) =>
+    request<void>('/auth/captcha/verify', { method: 'POST', body: { token } }),
   /** The shared login page's hand-off policy (cookie hosts + https rule). */
   signInConfig: () => request<SignInConfig>('/auth/sign-in/config'),
   providers: () => request<string[]>('/auth/providers'),
@@ -947,7 +982,7 @@ export const adminApi = {
   testProgressionPacket: (body: Record<string, unknown> = {}) =>
     request<unknown>('/admin/progression/test-ws-packet', { method: 'POST', body }),
 
-  // ── Wallet products ──
+  // ── Wallet products, payments & subscriptions ──
 
   walletProduct: () =>
     request<WalletProductSummary>('/admin/wallet-products/golds-resupply-pack'),
@@ -956,4 +991,387 @@ export const adminApi = {
       `/admin/wallet-products/orders/${encodeURIComponent(orderId)}/apply`,
       { method: 'POST' },
     ),
+  paymentTransactions: (query: { take?: number; offset?: number; account_id?: string; wallet_id?: string; currency?: string; status?: number } = {}) =>
+    requestPage<WalletTransaction>('/admin/payments/transactions', query),
+  paymentOrders: (query: { take?: number; offset?: number; status?: number; currency?: string } = {}) =>
+    requestPage<WalletOrder>('/admin/payments/orders', query),
+  paymentInboundOrders: (query: { take?: number; offset?: number; provider?: string } = {}) =>
+    requestPage<BillingRecord>('/admin/payments/inbound-orders', query),
+  modifyWalletBalance: (body: {
+    amount: string | number
+    currency: string
+    account_id?: string
+    wallet_id?: string
+    remark?: string
+    force_operation?: boolean
+  }) => request<WalletTransaction>('/admin/payments/balance', { method: 'POST', body }),
+  subscriptions: (query: { take?: number; offset?: number; account_id?: string; identifier?: string; status?: number; is_active?: boolean; is_testing?: boolean } = {}) =>
+    requestPage<Subscription>('/admin/subscriptions', query),
+  subscriptionCatalog: () =>
+    request<SubscriptionDefinition[]>('/admin/subscriptions/catalog'),
+  upsertSubscriptionDefinition: (body: Record<string, unknown>) =>
+    request<SubscriptionDefinition>('/admin/subscriptions/catalog', { method: 'POST', body }),
+  deleteSubscriptionDefinition: (identifier: string) =>
+    request<void>(`/admin/subscriptions/catalog/${encodeURIComponent(identifier)}`, {
+      method: 'DELETE',
+    }),
+  runSubscriptionMaintenance: (
+    job: 'update-expired' | 'activate-pending' | 'cancel-unavailable-in-app-wallet',
+    batchSize = 100,
+  ) =>
+    request<{ affected_count: number }>(`/admin/subscriptions/maintenance/${job}`, {
+      method: 'POST',
+      body: { batch_size: batchSize },
+    }),
+
+  // ── Admin NFC, Presence Providers & Notable Days ──
+
+  nfcTags: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<NfcTag>('/admin/nfc/tags', query),
+  createAdminNfcTag: (body: Record<string, unknown>) =>
+    request<NfcTag>('/admin/nfc/tags', { method: 'POST', body }),
+  steamScanAll: () =>
+    request<unknown>('/admin/accounts/presences/steam/scan', { method: 'POST' }),
+  steamScanAccount: (name: string) =>
+    request<unknown>(
+      `/admin/accounts/presences/steam/scan/${encodeURIComponent(name)}`,
+      { method: 'POST' },
+    ),
+  createNotableDay: (body: Record<string, unknown>) =>
+    request<NotableDay>('/notable-days', { method: 'POST', body }),
+  updateNotableDay: (id: string, body: Record<string, unknown>) =>
+    request<NotableDay>(`/notable-days/${encodeURIComponent(id)}`, { method: 'PUT', body }),
+  deleteNotableDay: (id: string) =>
+    request<void>(`/notable-days/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
+
+// ── Wallet (app.solian.wallet) ──
+
+export const walletApi = {
+  primary: () => request<Wallet>('/wallets'),
+  all: () => request<Wallet[]>('/wallets/all'),
+  get: (id: string) => request<Wallet>(`/wallets/${encodeURIComponent(id)}`),
+  create: (body: { name?: string; realm_id?: string } = {}) =>
+    request<Wallet>('/wallets', { method: 'POST', body }),
+  setDefault: (id: string) =>
+    request<Wallet>(`/wallets/${encodeURIComponent(id)}/default`, { method: 'POST' }),
+  enablePublicId: (id: string) =>
+    request<Wallet>(`/wallets/${encodeURIComponent(id)}/public-id/enable`, { method: 'POST' }),
+  disablePublicId: (id: string) =>
+    request<Wallet>(`/wallets/${encodeURIComponent(id)}/public-id/disable`, { method: 'POST' }),
+  overview: (query: { start_date?: string; end_date?: string } = {}) =>
+    request<WalletOverview>('/wallets/overview', { query }),
+  stats: (query: { period?: string } = {}) =>
+    request<WalletStats>('/wallets/stats', { query }),
+  transactions: (query: { take?: number; offset?: number; wallet_id?: string; currency?: string } = {}) =>
+    requestPage<WalletTransaction>('/wallets/transactions', query),
+  pendingTransactions: () => request<WalletTransaction[]>('/wallets/transactions/pending'),
+  confirmTransaction: (id: string) =>
+    request<WalletTransaction>(`/wallets/transactions/${encodeURIComponent(id)}/confirm`, {
+      method: 'POST',
+    }),
+  rejectTransaction: (id: string) =>
+    request<WalletTransaction>(`/wallets/transactions/${encodeURIComponent(id)}/reject`, {
+      method: 'POST',
+    }),
+  orders: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<WalletOrder>('/wallets/orders', query),
+  exchangeOptions: () => request<WalletExchangeOption[]>('/wallets/exchange'),
+  exchange: (body: { amount: string | number; currency: string; wallet_id?: string; remark?: string }) =>
+    request<unknown>('/wallets/exchange', { method: 'POST', body }),
+  transfer: (body: {
+    amount: string | number
+    currency: string
+    remark?: string
+    payer_wallet_id?: string
+    payee_account_id?: string
+    payee_wallet_id?: string
+    payee_public_id?: string
+    pin_code?: string
+    freeze?: boolean
+    require_confirmation?: boolean
+  }) => request<WalletTransaction>('/wallets/transfer', { method: 'POST', body }),
+  createTransferRequest: (body: {
+    amount: string | number
+    currency: string
+    remark?: string
+    wallet_id?: string
+    expiration_hours?: number
+    freeze?: boolean
+    require_confirmation?: boolean
+  }) => request<WalletTransferRequest>('/wallets/transfer/requests', { method: 'POST', body }),
+  getTransferRequest: (id: string) =>
+    request<WalletTransferRequest>(`/wallets/transfer/requests/${encodeURIComponent(id)}`),
+  funds: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<WalletFund>('/wallets/funds', query),
+  getFund: (id: string) => request<WalletFund>(`/wallets/funds/${encodeURIComponent(id)}`),
+  createFund: (body: Record<string, unknown>) =>
+    request<WalletFund>('/wallets/funds', { method: 'POST', body }),
+  receiveFund: (id: string) =>
+    request<unknown>(`/wallets/funds/${encodeURIComponent(id)}/receive`, { method: 'POST' }),
+  contributeFund: (id: string, amount: string | number) =>
+    request<unknown>(`/wallets/funds/${encodeURIComponent(id)}/contribute`, {
+      method: 'POST',
+      body: { amount },
+    }),
+}
+
+// ── Subscriptions & Gifts (app.solian.wallet) ──
+
+export const subscriptionApi = {
+  catalog: () => request<SubscriptionDefinition[]>('/subscriptions/catalog'),
+  groups: () => request<unknown[]>('/subscriptions/groups'),
+  mine: () => request<Subscription[]>('/subscriptions'),
+  billing: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<BillingRecord>('/subscriptions/billing', query),
+  pendingActivations: () => request<Subscription[]>('/subscriptions/pending-activations'),
+  activateGroup: (groupIdentifier: string, subscriptionId?: string) =>
+    request<Subscription>(`/subscriptions/groups/${encodeURIComponent(groupIdentifier)}/activate`, {
+      method: 'POST',
+      body: subscriptionId ? { subscription_id: subscriptionId } : {},
+    }),
+  create: (body: {
+    identifier: string
+    payment_method: string
+    payment_details?: { currency: string; order_id?: string }
+    coupon?: string
+    cycle_duration_days?: number
+    is_free_trial?: boolean
+    is_auto_renewal?: boolean
+  }) => request<Subscription>('/subscriptions', { method: 'POST', body }),
+  cancel: (identifier: string) =>
+    request<Subscription>(`/subscriptions/${encodeURIComponent(identifier)}/cancel`, {
+      method: 'POST',
+    }),
+  checkoutPaddle: (identifier: string, providerReferenceId?: string) =>
+    request<{ checkout_url: string; transaction_id: string }>(
+      `/subscriptions/${encodeURIComponent(identifier)}/checkout/paddle`,
+      { method: 'POST', body: providerReferenceId ? { provider_reference_id: providerReferenceId } : {} },
+    ),
+  checkoutAfdian: (identifier: string, providerReferenceId?: string) =>
+    request<{ checkout_url: string; plan_id: string }>(
+      `/subscriptions/${encodeURIComponent(identifier)}/checkout/afdian`,
+      { method: 'POST', body: providerReferenceId ? { provider_reference_id: providerReferenceId } : {} },
+    ),
+  giftsSent: () => request<SubscriptionGift[]>('/subscriptions/gifts/sent'),
+  giftsReceived: () => request<SubscriptionGift[]>('/subscriptions/gifts/received'),
+  checkGift: (giftCode: string) =>
+    request<GiftCheckResponse>(`/subscriptions/gifts/check/${encodeURIComponent(giftCode)}`),
+  redeemGift: (giftCode: string) =>
+    request<{ gift: SubscriptionGift; subscription: Subscription }>('/subscriptions/gifts/redeem', {
+      method: 'POST',
+      body: { gift_code: giftCode },
+    }),
+  cancelGift: (giftId: string) =>
+    request<void>(`/subscriptions/gifts/${encodeURIComponent(giftId)}/cancel`, { method: 'POST' }),
+}
+
+export const walletProductApi = {
+  catalog: () => request<WalletProductSummary[]>('/wallet-products/catalog'),
+  checkoutPaddle: (providerReferenceId?: string) =>
+    request<{ checkout_url: string }>('/wallet-products/golds-resupply-pack/checkout/paddle', {
+      method: 'POST',
+      body: providerReferenceId ? { provider_reference_id: providerReferenceId } : {},
+    }),
+  checkoutAfdian: (providerReferenceId?: string) =>
+    request<{ checkout_url: string }>('/wallet-products/golds-resupply-pack/checkout/afdian', {
+      method: 'POST',
+      body: providerReferenceId ? { provider_reference_id: providerReferenceId } : {},
+    }),
+}
+
+export const orderApi = {
+  mine: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<WalletOrder>('/orders/mine', query),
+  getMine: (id: string) => request<WalletOrder>(`/orders/mine/${encodeURIComponent(id)}`),
+  pay: (id: string, body: { payer_wallet_id?: string; pin_code?: string } = {}) =>
+    request<WalletOrder>(`/orders/${encodeURIComponent(id)}/pay`, { method: 'POST', body }),
+}
+
+// ── Account Status (statusctl) ──
+
+export const statusApi = {
+  mine: () => request<AccountStatus | null>('/accounts/me/statuses'),
+  create: (body: Partial<AccountStatus>) =>
+    request<AccountStatus>('/accounts/me/statuses', { method: 'POST', body }),
+  update: (body: Partial<AccountStatus>) =>
+    request<AccountStatus>('/accounts/me/statuses', { method: 'PATCH', body }),
+  clear: () => request<void>('/accounts/me/statuses', { method: 'DELETE' }),
+  byName: (name: string) =>
+    request<AccountStatus | null>(`/accounts/${encodeURIComponent(name)}/statuses`),
+}
+
+// ── Account Records (app.solian.id.accountrecords) ──
+
+export const accountRecordsApi = {
+  badges: () => request<AdminBadge[]>('/accounts/me/badges'),
+  activateBadge: (id: string) =>
+    request<void>(`/accounts/me/badges/${encodeURIComponent(id)}/active`, { method: 'POST' }),
+  leveling: () => request<Record<string, unknown>>('/accounts/me/leveling'),
+  credits: () => request<Record<string, unknown>>('/accounts/me/credits'),
+  creditsHistory: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<SocialCreditRecord>('/accounts/me/credits/history', query),
+  experience: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<ExperienceRecord>('/accounts/me/actions', query),
+  board: () => request<AdminBoardItem[]>('/accounts/me/board'),
+  replaceBoard: (items: Array<Record<string, unknown>>) =>
+    request<AdminBoardItem[]>('/accounts/me/board', { method: 'PUT', body: items }),
+  publicBadges: (name: string) =>
+    request<AdminBadge[]>(`/accounts/${encodeURIComponent(name)}/badges`),
+  publicBoard: (name: string) =>
+    request<AdminBoardItem[]>(`/accounts/${encodeURIComponent(name)}/board`),
+  publicCredits: (name: string) =>
+    request<Record<string, unknown>>(`/accounts/${encodeURIComponent(name)}/credits`),
+}
+
+// ── Progression (app.solian.id.progression) ──
+
+export const progressionApi = {
+  achievements: () => request<Array<Record<string, unknown>>>('/accounts/me/progression/achievements'),
+  achievementStats: () => request<Record<string, unknown>>('/accounts/me/progression/achievements/stats'),
+  quests: () => request<Array<Record<string, unknown>>>('/accounts/me/progression/quests'),
+  grants: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<ProgressionGrant>('/accounts/me/progression/grants', query),
+}
+
+// ── Account Events (app.solian.id.accountevents) ──
+
+export const accountEventsApi = {
+  checkInStatus: () => request<CheckInStatus>('/accounts/me/check-in'),
+  doCheckIn: (body: { captcha_token?: string } = {}) =>
+    request<CheckInStatus>('/accounts/me/check-in', { method: 'POST', body }),
+  calendar: (query: { start?: string; end?: string } = {}) =>
+    request<Record<string, unknown>>('/accounts/me/calendar', { query }),
+  events: (query: { take?: number; offset?: number } = {}) =>
+    request<CalendarEvent[]>('/accounts/me/calendar/events', { query }),
+  createEvent: (body: Record<string, unknown>) =>
+    request<CalendarEvent>('/accounts/me/calendar/events', { method: 'POST', body }),
+  updateEvent: (id: string, body: Record<string, unknown>) =>
+    request<CalendarEvent>(`/accounts/me/calendar/events/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body,
+    }),
+  deleteEvent: (id: string) =>
+    request<void>(`/accounts/me/calendar/events/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  countdown: () => request<Array<Record<string, unknown>>>('/accounts/me/calendar/countdown'),
+  notableDays: () => request<NotableDay[]>('/notable-days'),
+  randomFortune: () => request<FortuneSaying>('/fortune/random'),
+}
+
+// ── Realms (app.solian.id.realm) ──
+
+export const realmApi = {
+  mine: () => request<AdminRealm[]>('/realms'),
+  publicList: (query: { take?: number; offset?: number; query?: string } = {}) =>
+    requestPage<AdminRealm>('/realms/public', query),
+  quota: () => request<RealmQuota>('/realms/quota'),
+  invites: () => request<RealmInvite[]>('/realms/invites'),
+  acceptInvite: (slug: string) =>
+    request<unknown>(`/realms/invites/${encodeURIComponent(slug)}/accept`, { method: 'POST' }),
+  declineInvite: (slug: string) =>
+    request<void>(`/realms/invites/${encodeURIComponent(slug)}/decline`, { method: 'POST' }),
+  get: (slug: string) => request<AdminRealm>(`/realms/${encodeURIComponent(slug)}`),
+  create: (body: { slug: string; name: string; description?: string; is_community?: boolean; is_public?: boolean }) =>
+    request<AdminRealm>('/realms', { method: 'POST', body }),
+  update: (slug: string, body: { name?: string; description?: string; is_community?: boolean; is_public?: boolean }) =>
+    request<AdminRealm>(`/realms/${encodeURIComponent(slug)}`, { method: 'PATCH', body }),
+  delete: (slug: string) =>
+    request<void>(`/realms/${encodeURIComponent(slug)}`, { method: 'DELETE' }),
+  join: (slug: string) =>
+    request<RealmMember>(`/realms/${encodeURIComponent(slug)}/members/me`, { method: 'POST' }),
+  leave: (slug: string) =>
+    request<void>(`/realms/${encodeURIComponent(slug)}/members/me`, { method: 'DELETE' }),
+  members: (slug: string, query: { take?: number; offset?: number } = {}) =>
+    requestPage<RealmMember>(`/realms/${encodeURIComponent(slug)}/members`, query),
+  labels: (slug: string) => request<RealmLabel[]>(`/realms/${encodeURIComponent(slug)}/labels`),
+  boosts: (slug: string) => request<Record<string, unknown>>(`/realms/${encodeURIComponent(slug)}/boosts`),
+}
+
+// ── NFC (app.solian.id.nfc) ──
+
+export const nfcApi = {
+  info: () => request<Record<string, unknown>>('/nfc'),
+  lookup: (uid: string) => request<NfcTag>('/nfc/lookup', { query: { uid } }),
+  tags: () => request<NfcTag[]>('/nfc/tags'),
+  claim: (body: { uid?: string; code?: string; label?: string }) =>
+    request<NfcTag>('/nfc/tags/claim', { method: 'POST', body }),
+  update: (tagId: string, body: { label?: string; action?: string; payload?: string }) =>
+    request<NfcTag>(`/nfc/tags/${encodeURIComponent(tagId)}`, { method: 'PATCH', body }),
+  lock: (tagId: string) =>
+    request<NfcTag>(`/nfc/tags/${encodeURIComponent(tagId)}/lock`, { method: 'POST' }),
+  delete: (tagId: string) =>
+    request<void>(`/nfc/tags/${encodeURIComponent(tagId)}`, { method: 'DELETE' }),
+}
+
+// ── Purchases (app.solian.id.purchases) ──
+
+export const purchasesApi = {
+  affiliations: () => request<AffiliationSpell[]>('/affiliations'),
+  createAffiliation: (body: { type?: number; expires_at?: string } = {}) =>
+    request<AffiliationSpell>('/affiliations', { method: 'POST', body }),
+  purchaseAffiliation: (body: Record<string, unknown> = {}) =>
+    request<unknown>('/affiliations/purchase', { method: 'POST', body }),
+  deleteAffiliation: (id: string) =>
+    request<void>(`/affiliations/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+  nameChangeCard: () => request<NameChangeCardStatus>('/accounts/me/name-change-card'),
+  orderNameChangeCard: () =>
+    request<WalletOrder>('/accounts/me/name-change-card/order', { method: 'POST' }),
+  useNameChangeCard: (newName: string) =>
+    request<Account>('/accounts/me/name-change-card/use', {
+      method: 'POST',
+      body: { name: newName },
+    }),
+}
+
+// ── Rewind (app.solian.id.rewind) ──
+
+export const rewindApi = {
+  mine: () => request<RewindEntry[]>('/rewind/me'),
+  byCode: (code: string) => request<RewindEntry>(`/rewind/${encodeURIComponent(code)}`),
+  setPublic: (year: number) =>
+    request<RewindEntry>(`/rewind/me/${year}/public`, { method: 'POST' }),
+  setPrivate: (year: number) =>
+    request<RewindEntry>(`/rewind/me/${year}/private`, { method: 'POST' }),
+}
+
+// ── Domain Trust (app.solian.id.domaintrust) ──
+
+export const domainTrustApi = {
+  list: (query: { take?: number; offset?: number; query?: string } = {}) =>
+    requestPage<DomainBlock>('/domain-blocks', query),
+  metrics: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<DomainValidationMetric>('/domain-blocks/metrics', query),
+  check: (domain: string) =>
+    request<Record<string, unknown>>('/domain-blocks/check', { query: { domain } }),
+  validate: (url: string) =>
+    request<Record<string, unknown>>('/domain-blocks/validate', { method: 'POST', body: { url } }),
+  create: (body: { domain: string; reason?: string; severity?: number; is_active?: boolean }) =>
+    request<DomainBlock>('/domain-blocks', { method: 'POST', body }),
+  update: (id: string, body: { domain?: string; reason?: string; severity?: number; is_active?: boolean }) =>
+    request<DomainBlock>(`/domain-blocks/${encodeURIComponent(id)}`, { method: 'PATCH', body }),
+  delete: (id: string) =>
+    request<void>(`/domain-blocks/${encodeURIComponent(id)}`, { method: 'DELETE' }),
+}
+
+// ── IP Check (app.solian.id.ipcheck) ──
+
+export const ipCheckApi = {
+  check: () => request<IpCheckResponse>('/ip-check'),
+  geo: () => request<GeoResponse>('/ip-check/geo'),
+}
+
+// ── E2EE / MLS (app.solian.e2ee) ──
+
+export const e2eeApi = {
+  kpStatus: () => request<MlsKeyPackageStatus>('/e2ee/mls/kp/status'),
+  pendingEnvelopes: () => request<MlsEnvelope[]>('/e2ee/mls/envelopes/pending'),
+  reshareRequired: () => request<Array<Record<string, unknown>>>('/e2ee/mls/devices/me/reshare-required'),
+  revokeDevice: (deviceId: string) =>
+    request<void>(`/e2ee/mls/devices/${encodeURIComponent(deviceId)}/revoke`, { method: 'POST' }),
+}
+
+// ── Well-known (app.solian.wellknown) ──
+
+export const wellknownApi = {
+  landing: () => request<Record<string, unknown>>('/landing'),
 }

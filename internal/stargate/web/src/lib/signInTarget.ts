@@ -96,6 +96,29 @@ export function isAllowedRedirect(raw: string, config: SignInConfig): boolean {
 }
 
 /**
+ * Custom URL schemes permitted as captcha return targets (e.g. Solian's native
+ * InAppWebView opens `/auth/captcha?redirect_uri=solian://captcha` and reads
+ * `captcha_tk` from the intercepted navigation).
+ */
+const CAPTCHA_NATIVE_SCHEMES = new Set(['solian:'])
+
+/**
+ * True when a hosted captcha page may redirect its token to `raw`: either an
+ * allowed web origin, a same-origin path, or a trusted native app deep link.
+ */
+export function isAllowedCaptchaRedirect(raw: string, config: SignInConfig): boolean {
+  if (!raw || /[\r\n\t]/.test(raw)) return false
+  if (isSameOriginPath(raw)) return true
+  if (isAllowedRedirect(raw, config)) return true
+  try {
+    const url = new URL(raw)
+    return CAPTCHA_NATIVE_SCHEMES.has(url.protocol)
+  } catch {
+    return false
+  }
+}
+
+/**
  * True when the target shares the session cookie, so a plain navigation lands
  * there signed in. Asking the issuer for a hand-off code instead would be
  * refused — no client is registered for a host the cookie already reaches — so

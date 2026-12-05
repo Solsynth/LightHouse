@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 import {
+  isAllowedCaptchaRedirect,
   isAllowedRedirect,
   isCookieHostRedirect,
   isSameOriginPath,
@@ -208,5 +209,27 @@ describe('handoffTargetUrl', () => {
     )
     const { handoffTargetUrl } = await import('@/lib/signInTarget')
     await expect(handoffTargetUrl('https://evil.example/')).rejects.toThrow('The request failed.')
+  })
+})
+
+describe('isAllowedCaptchaRedirect', () => {
+  const policy = {
+    cookie_hosts: ['solian.app'],
+    handoff_hosts: ['solsynth.dev'],
+    require_https: true,
+  }
+
+  it('allows trusted native app deep links such as solian://captcha', () => {
+    expect(isAllowedCaptchaRedirect('solian://captcha', policy)).toBe(true)
+  })
+
+  it('allows same-origin paths and configured web hosts', () => {
+    expect(isAllowedCaptchaRedirect('/create-account', policy)).toBe(true)
+    expect(isAllowedCaptchaRedirect('https://web.solian.app/auth', policy)).toBe(true)
+  })
+
+  it('rejects untrusted schemes and external hosts', () => {
+    expect(isAllowedCaptchaRedirect('javascript:alert(1)', policy)).toBe(false)
+    expect(isAllowedCaptchaRedirect('https://evil.example/cb', policy)).toBe(false)
   })
 })

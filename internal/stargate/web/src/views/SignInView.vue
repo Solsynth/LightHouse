@@ -29,6 +29,7 @@ import ProviderMark from '@/components/ProviderMark.vue'
 import { providerLabel } from '@/lib/providers'
 import FactorRow from '@/components/FactorRow.vue'
 import QrLoginPanel from '@/components/QrLoginPanel.vue'
+import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 import TextField from '@/components/TextField.vue'
 
 const { t } = useI18n()
@@ -524,7 +525,7 @@ onBeforeUnmount(stopPolling)
       role="status"
       aria-live="polite"
     >
-      <span class="dot animate-pulse bg-primary" aria-hidden="true" />
+      <ConfuseSpinner text="0.o o.0" class="text-primary" />
       <p class="voice mt-3">{{ leaving ? t('signIn.handingOff') : t('signIn.completing') }}</p>
     </div>
 
@@ -552,6 +553,7 @@ onBeforeUnmount(stopPolling)
           class="btn btn-primary mt-4 w-full"
           :disabled="busy || !account.trim()"
         >
+          <ConfuseSpinner v-if="busy" inline text="0.o o.0" font-size="0.8125rem" />
           {{ busy ? t('signIn.checking') : t('common.continue') }}
         </button>
 
@@ -689,7 +691,7 @@ onBeforeUnmount(stopPolling)
       v-if="started && !selectedFactor && !finishing && !expired"
       class="mt-4 flex items-center gap-2 text-2xs text-faint"
     >
-      <span class="dot animate-pulse bg-primary" aria-hidden="true" />
+      <ConfuseSpinner inline text="0.o o.0" font-size="0.75rem" class="text-primary" />
       <span>{{ t('signIn.watching') }}</span>
     </div>
 

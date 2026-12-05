@@ -6,13 +6,14 @@ import { useRouter } from 'vue-router'
 
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
-import { accountApi } from '@/lib/api'
+import { accountApi, statusApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { Profile } from '@/lib/api/types'
+import type { AccountStatus, Profile } from '@/lib/api/types'
 import { age, utcStamp } from '@/lib/format'
 import { installMediaElements } from '@/lib/media'
 import { pickImage } from '@/lib/picker'
 import PageHeader from '@/components/PageHeader.vue'
+import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -41,6 +42,57 @@ const deleteConfirm = ref('')
 const deleting = ref(false)
 const deleteError = ref('')
 const router = useRouter()
+
+const currentStatus = ref<AccountStatus | null>(null)
+const statusLabel = ref('')
+const statusSymbol = ref('')
+const statusBusy = ref(false)
+
+async function loadStatus() {
+  try {
+    currentStatus.value = await statusApi.mine()
+    statusLabel.value = currentStatus.value?.label ?? ''
+    statusSymbol.value = currentStatus.value?.symbol ?? ''
+  } catch {
+    currentStatus.value = null
+  }
+}
+
+async function saveStatus() {
+  statusBusy.value = true
+  try {
+    const payload = {
+      attitude: currentStatus.value?.attitude ?? 0,
+      type: currentStatus.value?.type ?? 0,
+      is_automated: false,
+      label: statusLabel.value.trim() || null,
+      symbol: statusSymbol.value.trim() || null,
+    }
+    currentStatus.value = currentStatus.value
+      ? await statusApi.update(payload)
+      : await statusApi.create(payload)
+    notice.ok(t('account.noticeStatusSaved'))
+  } catch (caught) {
+    notice.fail(caught instanceof Error ? caught.message : t('errors.requestFailed'))
+  } finally {
+    statusBusy.value = false
+  }
+}
+
+async function clearStatus() {
+  statusBusy.value = true
+  try {
+    await statusApi.clear()
+    currentStatus.value = null
+    statusLabel.value = ''
+    statusSymbol.value = ''
+    notice.ok(t('account.noticeStatusCleared'))
+  } catch (caught) {
+    notice.fail(caught instanceof Error ? caught.message : t('errors.requestFailed'))
+  } finally {
+    statusBusy.value = false
+  }
+}
 
 const profile = computed<Profile | undefined>(() => session.account?.profile)
 
@@ -173,7 +225,10 @@ async function deleteAccount() {
   }
 }
 
-onMounted(loadForm)
+onMounted(() => {
+  loadForm()
+  void loadStatus()
+})
 </script>
 
 <template>
@@ -191,8 +246,43 @@ onMounted(loadForm)
       </template>
     </PageHeader>
 
+    <AccountNav />
+
     <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <div class="space-y-6">
+        <ConsolePanel :title="t('account.liveStatus')">
+          <form class="flex flex-wrap items-end gap-3" @submit.prevent="saveStatus">
+            <TextField
+              id="status-symbol"
+              v-model="statusSymbol"
+              root-class="w-24"
+              :label="t('account.statusSymbol')"
+              placeholder="✨"
+            />
+            <TextField
+              id="status-label"
+              v-model="statusLabel"
+              root-class="min-w-[200px] flex-1"
+              :label="t('account.statusLabel')"
+              :placeholder="t('account.statusPlaceholder')"
+            />
+            <div class="flex items-center gap-2">
+              <button type="submit" class="btn btn-primary btn-field" :disabled="statusBusy">
+                {{ t('common.save') }}
+              </button>
+              <button
+                v-if="currentStatus"
+                type="button"
+                class="btn btn-ghost btn-field text-error"
+                :disabled="statusBusy"
+                @click="clearStatus"
+              >
+                {{ t('common.clear') }}
+              </button>
+            </div>
+          </form>
+        </ConsolePanel>
+
         <!-- Profile art is a Drive reference: the picker chooses the file,
              the profile patch stores its id. -->
         <ConsolePanel :title="t('account.art')">

@@ -86,6 +86,8 @@ export default {
     title: '验证你是人类',
     intro: '完成验证以继续。结果将返回给发起请求的页面。',
     verified: '验证完成。请返回发起请求的表单。',
+    verifyServer: '服务端校验',
+    serverVerified: '服务端已验证此验证码令牌有效。',
     tokenNote: '从需要验证的表单打开时，本页会自动继续。',
     errorInvalidRedirect: '重定向地址无效。',
   },

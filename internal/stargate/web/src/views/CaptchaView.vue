@@ -1,21 +1,49 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import CaptchaWidget from '@/components/CaptchaWidget.vue'
-import { isAllowedRedirect, signInConfig } from '@/lib/signInTarget'
+import CopyButton from '@/components/CopyButton.vue'
+import { authApi } from '@/lib/api'
+import { StargateError } from '@/lib/api/client'
+import { isAllowedCaptchaRedirect, signInConfig } from '@/lib/signInTarget'
 
 const { t } = useI18n()
 const route = useRoute()
+const widget = ref<InstanceType<typeof CaptchaWidget> | null>(null)
 const error = ref('')
 const verified = ref(false)
+const tokenValue = ref('')
+const verifying = ref(false)
+const serverVerified = ref<boolean | null>(null)
 
-const redirectUri = typeof route.query.redirect_uri === 'string' ? route.query.redirect_uri : ''
+const redirectUri = computed(() =>
+  typeof route.query.redirect_uri === 'string' ? route.query.redirect_uri : '',
+)
+const providerOverride = computed(() =>
+  typeof route.query.provider === 'string' ? route.query.provider : undefined,
+)
+const apiKeyOverride = computed(() =>
+  typeof route.query.apiKey === 'string'
+    ? route.query.apiKey
+    : typeof route.query.sitekey === 'string'
+      ? route.query.sitekey
+      : undefined,
+)
+const embedded = computed(
+  () =>
+    route.query.embed === '1' ||
+    (typeof window !== 'undefined' && window.parent !== window),
+)
 
 async function accept(token: string) {
   const value = token.trim()
   if (!value) return
+
+  error.value = ''
+  tokenValue.value = value
+  serverVerified.value = null
 
   // Other origins embed this page in an iframe and read the token from the
   // message channel; direct visitors continue to the redirect target instead.
@@ -23,44 +51,106 @@ async function accept(token: string) {
     window.parent.postMessage(`captcha_tk=${value}`, '*')
   }
 
-  if (redirectUri) {
+  if (redirectUri.value) {
     // The redirect target comes from the address bar. Only the deployment's
-    // own sites and registered hand-off hosts may receive the token:
-    // `new URL()` alone would accept `javascript:` and any attacker host.
+    // own sites, registered hand-off hosts, or trusted native app schemes
+    // (such as `solian://captcha`) may receive the token.
     const config = await signInConfig()
-    if (!isAllowedRedirect(redirectUri, config)) {
+    if (!isAllowedCaptchaRedirect(redirectUri.value, config)) {
       error.value = t('captcha.errorInvalidRedirect')
       return
     }
     try {
-      const url = new URL(redirectUri)
+      const url = new URL(redirectUri.value, window.location.origin)
       url.searchParams.set('captcha_tk', value)
       window.location.assign(url.toString())
     } catch {
       error.value = t('captcha.errorInvalidRedirect')
     }
+    return
   }
-  if (!redirectUri && window.parent === window) {
+
+  if (window.parent === window) {
     verified.value = true
   }
+}
+
+async function verifyWithServer() {
+  if (!tokenValue.value || verifying.value) return
+  verifying.value = true
+  error.value = ''
+  try {
+    await authApi.verifyCaptcha(tokenValue.value)
+    serverVerified.value = true
+  } catch (caught) {
+    serverVerified.value = false
+    error.value =
+      caught instanceof StargateError ? caught.message : t('captchaWidget.challengeFailed')
+  } finally {
+    verifying.value = false
+  }
+}
+
+function resetChallenge() {
+  verified.value = false
+  tokenValue.value = ''
+  serverVerified.value = null
+  error.value = ''
+  widget.value?.reset()
 }
 </script>
 
 <template>
-  <div>
-    <h1 class="title mt-2 text-2xl text-base-content">{{ t('captcha.title') }}</h1>
-    <p class="voice mt-2">
-      {{ t('captcha.intro') }}
-    </p>
+  <div :class="embedded ? 'flex min-h-[160px] flex-col items-center justify-center' : ''">
+    <template v-if="!embedded">
+      <h1 class="title mt-2 text-2xl text-base-content">{{ t('captcha.title') }}</h1>
+      <p class="voice mt-2">
+        {{ t('captcha.intro') }}
+      </p>
+    </template>
 
-    <div class="well mt-6 flex justify-center px-4 py-5">
-      <CaptchaWidget @verified="accept" />
+    <div
+      class="well flex w-full justify-center px-4 py-5"
+      :class="embedded ? '' : 'mt-6'"
+    >
+      <CaptchaWidget
+        ref="widget"
+        :provider="providerOverride"
+        :api-key="apiKeyOverride"
+        @verified="accept"
+      />
     </div>
 
-    <p v-if="verified" class="note note-success mt-4">
-      {{ t('captcha.verified') }}
-    </p>
-    <p v-if="!redirectUri" class="voice mt-4 text-[12px]">
+    <div v-if="verified && !embedded" class="mt-4 space-y-3">
+      <p class="note note-success">
+        {{ t('captcha.verified') }}
+      </p>
+      <div class="rounded-chip bg-raised px-3.5 py-2.5">
+        <div class="flex items-center justify-between gap-2">
+          <span class="text-2xs text-faint">captcha_tk</span>
+          <div class="flex items-center gap-1.5">
+            <CopyButton :value="tokenValue" />
+            <button
+              type="button"
+              class="btn btn-ghost btn-xs"
+              :disabled="verifying"
+              @click="verifyWithServer"
+            >
+              {{ verifying ? t('common.loading') : t('captcha.verifyServer') }}
+            </button>
+            <button type="button" class="btn btn-ghost btn-xs" @click="resetChallenge">
+              {{ t('common.retry') }}
+            </button>
+          </div>
+        </div>
+        <p class="mt-1.5 truncate font-mono text-2xs text-dim">{{ tokenValue }}</p>
+      </div>
+      <p v-if="serverVerified === true" class="note note-success">
+        {{ t('captcha.serverVerified') }}
+      </p>
+    </div>
+
+    <p v-if="!redirectUri && !embedded" class="voice mt-4 text-[12px]">
       {{ t('captcha.tokenNote') }}
     </p>
     <p v-if="error" class="note note-error mt-4">{{ error }}</p>

@@ -3,6 +3,8 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
+import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
+
 const { t } = useI18n()
 const route = useRoute()
 const failed = ref(false)
@@ -38,9 +40,12 @@ onMounted(() => {
       {{ t('callback.missingProvider') }}
     </p>
 
-    <a v-if="!failed" :href="target" class="link-quiet mt-6 inline-block text-xs">
-      {{ t('callback.continueManual') }}
-    </a>
+    <div v-if="!failed" class="mt-6 flex items-center gap-2.5 text-2xs text-faint">
+      <ConfuseSpinner inline text="0.o o.0" font-size="0.875rem" class="text-primary" />
+      <a :href="target" class="link-quiet text-xs">
+        {{ t('callback.continueManual') }}
+      </a>
+    </div>
     <RouterLink v-else to="/sign-in" class="link-quiet mt-6 inline-block text-xs">
       {{ t('callback.backToSignIn') }}
     </RouterLink>

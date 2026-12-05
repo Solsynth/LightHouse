@@ -913,3 +913,469 @@ export interface AccountKeys {
   ssh: SSHKey[]
   pgp: PGPKey[]
 }
+
+// ── Wallet, Subscriptions & Payments (app.solian.wallet) ──
+
+export interface WalletPocket {
+  id: string
+  currency: string
+  amount: number | string
+  held_amount: number | string
+  available_amount: number | string
+  wallet_id: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface Wallet {
+  id: string
+  name: string
+  account_id?: string | null
+  realm_id?: string | null
+  is_primary: boolean
+  is_default: boolean
+  public_id?: string | null
+  pockets: WalletPocket[]
+  created_at?: string
+  updated_at?: string
+}
+
+export interface WalletTransaction {
+  id: string
+  currency: string
+  amount: number | string
+  remarks?: string | null
+  type: number
+  status: number
+  is_frozen: boolean
+  require_confirmation: boolean
+  frozen_at?: string | null
+  expires_at?: string | null
+  confirmed_at?: string | null
+  payer_wallet_id?: string | null
+  payer_wallet?: Wallet | null
+  payee_wallet_id?: string | null
+  payee_wallet?: Wallet | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface WalletCurrencySummary {
+  currency: string
+  income: number | string
+  spending: number | string
+  net: number | string
+}
+
+export interface WalletTransactionSummary {
+  type: string
+  currencies: Record<string, WalletCurrencySummary>
+}
+
+export interface WalletOverview {
+  account_id: string
+  start_date?: string | null
+  end_date?: string | null
+  summary: Record<string, WalletTransactionSummary>
+  total_income: number | string
+  total_spending: number | string
+  net_total: number | string
+}
+
+export interface WalletStats {
+  period_begin?: string | null
+  period_end?: string | null
+  total_transactions: number
+  total_orders: number
+  income_categories: Record<string, number | string>
+  outgoing_categories: Record<string, number | string>
+  total_income: number | string
+  total_outgoing: number | string
+  sum: number | string
+}
+
+export interface WalletExchangeOption {
+  source_currency: string
+  source_amount: number | string
+  target_currency: string
+  target_amount: number | string
+}
+
+export interface WalletTransferRequest {
+  id: string
+  status: number
+  currency: string
+  amount: number | string
+  remark?: string | null
+  freeze: boolean
+  require_confirmation: boolean
+  expires_at?: string | null
+  fulfilled_at?: string | null
+  payee_wallet_id: string
+  payee_public_id?: string | null
+  transaction_id?: string | null
+}
+
+export interface WalletFund {
+  id: string
+  currency: string
+  total_amount: number | string
+  remaining_amount?: number | string
+  target_amount?: number | string
+  collected_amount?: number | string
+  amount_of_splits: number
+  split_type: number
+  status?: number
+  is_raising: boolean
+  is_open?: boolean
+  message?: string | null
+  expires_at?: string | null
+  deadline_at?: string | null
+  creator_id?: string
+  created_at?: string
+  updated_at?: string
+}
+
+export interface SubscriptionDefinition {
+  id?: string
+  identifier: string
+  group_identifier?: string | null
+  display_name: string
+  currency: string
+  base_price: number | string
+  perk_level: number
+  minimum_account_level?: number | null
+  experience_multiplier?: number | string | null
+  golden_point_reward?: number | null
+  provider_mappings?: Record<string, string[]>
+  app_identifier?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface Subscription {
+  id: string
+  identifier: string
+  group_identifier?: string | null
+  account_id?: string
+  is_active: boolean
+  is_free_trial: boolean
+  is_auto_renewal?: boolean
+  is_testing?: boolean
+  status: number
+  payment_method: string
+  base_price: number | string
+  begun_at?: string | null
+  ended_at?: string | null
+  renewal_at?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface BillingRecord {
+  id: string
+  provider: string
+  external_id: string
+  correlation_id?: string | null
+  provider_reference_id?: string | null
+  product_identifier?: string | null
+  account_identifier?: string | null
+  begun_at?: string | null
+  duration: string
+  is_testing: boolean
+  created_at?: string
+  updated_at?: string
+  orders?: WalletOrder[]
+  subscriptions?: Subscription[]
+}
+
+export interface SubscriptionGift {
+  id: string
+  gift_code: string
+  subscription_identifier: string
+  status: number
+  message?: string | null
+  sender_id?: string
+  recipient_id?: string | null
+  redeemed_by_id?: string | null
+  redeemed_at?: string | null
+  expires_at?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface GiftCheckResponse {
+  gift_code: string
+  subscription_identifier: string
+  can_redeem: boolean
+  error: string
+  message?: string | null
+}
+
+// ── Account Status (statusctl) ──
+
+export interface AccountStatus {
+  id?: string
+  attitude: number
+  type: number
+  is_automated: boolean
+  label?: string | null
+  symbol?: string | null
+  app_identifier?: string | null
+  icon_id?: string | null
+  background_id?: string | null
+  meta?: Record<string, unknown>
+  cleared_at?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+// ── Account Records & Progression (app.solian.id.accountrecords / progression) ──
+
+export interface ExperienceRecord {
+  id: string
+  reason_type: string
+  reason: string
+  delta: number
+  bonus_multiplier: number
+  account_id: string
+  created_at?: string
+}
+
+export interface SocialCreditRecord {
+  id: string
+  reason_type: string
+  reason: string
+  delta: number
+  status: number
+  expired_at?: string | null
+  account_id: string
+  created_at?: string
+}
+
+export interface ProgressionGrant {
+  id: string
+  account_id: string
+  definition_type: string
+  definition_identifier: string
+  definition_title: string
+  reward_token: string
+  period_key?: string | null
+  reward: {
+    experience: number
+    source_points: number
+    source_points_currency?: string
+  }
+  created_at?: string
+}
+
+export interface UserProgressionItem {
+  definition: ProgressionDefinition
+  progress?: number
+  completed?: boolean
+  completed_at?: string | null
+}
+
+// ── Account Events (app.solian.id.accountevents) ──
+
+export interface CheckInStatus {
+  checked_in_today?: boolean
+  checked_in?: boolean
+  streak?: number
+  current_streak?: number
+  longest_streak?: number
+  total_check_ins?: number
+  last_check_in_at?: string | null
+  [key: string]: unknown
+}
+
+export interface CalendarEvent {
+  id: string
+  title: string
+  description?: string | null
+  start_at?: string
+  end_at?: string | null
+  all_day?: boolean
+  tags?: string[]
+  visibility?: number
+  color?: string | null
+  created_at?: string
+  updated_at?: string
+  [key: string]: unknown
+}
+
+export interface NotableDay {
+  id: string
+  title?: string
+  name?: string
+  description?: string | null
+  date?: string
+  month?: number
+  day?: number
+  category?: string
+  created_at?: string
+  updated_at?: string
+  [key: string]: unknown
+}
+
+export interface FortuneSaying {
+  content: string
+  source: string
+  language: string
+}
+
+// ── Realms (app.solian.id.realm) ──
+
+export interface RealmQuota {
+  owned?: number
+  limit?: number
+  max?: number
+  can_create?: boolean
+  [key: string]: unknown
+}
+
+export interface RealmInvite {
+  id?: string
+  slug?: string
+  realm_id?: string
+  realm?: AdminRealm
+  inviter?: Account
+  created_at?: string
+  [key: string]: unknown
+}
+
+export interface RealmLabel {
+  id: string
+  name: string
+  color?: string | null
+  description?: string | null
+  created_at?: string
+}
+
+// ── NFC (app.solian.id.nfc) ──
+
+export interface NfcTag {
+  id: string
+  uid?: string
+  tag_uid?: string
+  label?: string | null
+  name?: string | null
+  action?: string | null
+  payload?: string | null
+  is_locked?: boolean
+  locked?: boolean
+  account_id?: string | null
+  created_at?: string
+  updated_at?: string
+  [key: string]: unknown
+}
+
+// ── Purchases (app.solian.id.purchases) ──
+
+export interface AffiliationSpell {
+  id: string
+  spell: string
+  type: number
+  expires_at?: string | null
+  affected_at?: string | null
+  meta?: Record<string, unknown>
+  account_id?: string | null
+  created_at?: string
+  updated_at?: string
+}
+
+export interface NameChangeCardStatus {
+  available?: number
+  count?: number
+  cards?: Array<Record<string, unknown>>
+  [key: string]: unknown
+}
+
+// ── Rewind (app.solian.id.rewind) ──
+
+export interface RewindEntry {
+  id?: string
+  year: number
+  code?: string
+  is_public?: boolean
+  summary?: Record<string, unknown>
+  created_at?: string
+  [key: string]: unknown
+}
+
+// ── Domain Trust (app.solian.id.domaintrust) ──
+
+export interface DomainBlock {
+  id: string
+  domain: string
+  pattern?: string
+  reason?: string | null
+  severity?: number
+  action?: string | number
+  is_active?: boolean
+  expires_at?: string | null
+  created_at?: string
+  updated_at?: string
+  [key: string]: unknown
+}
+
+export interface DomainValidationMetric {
+  id?: string
+  domain: string
+  total_checks?: number
+  blocked_count?: number
+  allowed_count?: number
+  last_checked_at?: string | null
+  [key: string]: unknown
+}
+
+// ── IP Check (app.solian.id.ipcheck) ──
+
+export interface GeoResponse {
+  city?: string | null
+  country?: string | null
+  country_code?: string | null
+  subdivision?: string | null
+  subdivision_code?: string | null
+  continent_code?: string | null
+  time_zone?: string | null
+  latitude?: number | null
+  longitude?: number | null
+}
+
+export interface IpCheckResponse {
+  client_ip?: string | null
+  remote_ip?: string | null
+  x_forwarded_for?: string | null
+  x_forwarded_proto?: string | null
+  x_forwarded_host?: string | null
+  x_real_ip?: string | null
+  cf_connecting_ip?: string | null
+  geo?: GeoResponse | null
+  headers?: string | null
+}
+
+// ── E2EE / MLS (app.solian.e2ee) ──
+
+export interface MlsDeviceKpStatus {
+  device_id: string
+  device_label?: string | null
+  available_count: number
+}
+
+export interface MlsKeyPackageStatus {
+  needs_more_kps: boolean
+  devices_needing_kps: MlsDeviceKpStatus[]
+}
+
+export interface MlsEnvelope {
+  id: string
+  sender_id: string
+  sender_device_id?: string | null
+  recipient_account_id: string
+  recipient_device_id?: string | null
+  type: number
+  group_id?: string | null
+  sequence: number
+  created_at?: string
+}

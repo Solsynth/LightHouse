@@ -4,6 +4,7 @@ import type { Component } from 'vue'
 import {
   Activity16,
   Friendship16,
+  Group16,
   HelpDesk16,
   Moon16,
   SettingsAdjust16,
@@ -11,6 +12,7 @@ import {
   Tools16,
   User16,
   UserAvatar16,
+  Wallet16,
 } from '@carbon/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
@@ -24,8 +26,7 @@ import { applyRouteTitle } from '@/router'
 import type { Locale } from '@/lib/prefs'
 import ElevationSheet from '@/components/ElevationSheet.vue'
 import PendingLoginPrompt from '@/components/PendingLoginPrompt.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import { SkeletonBox } from 'skullet/vue'
+import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 import TextField from '@/components/TextField.vue'
 import StatusNotice from '@/components/StatusNotice.vue'
 
@@ -63,6 +64,22 @@ const nav: NavItem[] = [
     scope: 'account',
     match: '/account/relationships',
     modules: [MODULES.relationships],
+  },
+  {
+    to: '/wallet',
+    labelKey: 'app.nav.wallet',
+    icon: Wallet16,
+    scope: 'account',
+    match: '/wallet',
+    modules: [MODULES.wallet],
+  },
+  {
+    to: '/realms',
+    labelKey: 'app.nav.realms',
+    icon: Group16,
+    scope: 'account',
+    match: '/realms',
+    modules: [MODULES.realm],
   },
   {
     to: '/security/sessions',
@@ -112,6 +129,8 @@ const visibleNav = computed(() =>
 const activeSection = computed(() => {
   const path = route.path
   if (path.startsWith('/account/relationships')) return '/account/relationships'
+  if (path.startsWith('/wallet')) return '/wallet'
+  if (path.startsWith('/realms')) return '/realms'
   if (path.startsWith('/admin')) return '/admin'
   if (path.startsWith('/support')) return '/support'
   if (path.startsWith('/activity')) return '/activity'
@@ -173,6 +192,11 @@ const menuOpen = ref(false)
 const menuRoot = ref<HTMLElement | null>(null)
 const fullBleed = computed(() => Boolean(route.meta.fullBleed))
 const edgeToEdge = computed(() => Boolean(route.meta.edgeToEdge))
+const embedChrome = computed(
+  () =>
+    route.name === 'captcha' &&
+    (route.query.embed === '1' || (typeof window !== 'undefined' && window.parent !== window)),
+)
 
 function closeMenuOutside(event: MouseEvent) {
   if (!menuRoot.value?.contains(event.target as Node)) menuOpen.value = false
@@ -330,6 +354,7 @@ function changeLocale(event: Event) {
           "
         >
           <div
+            v-if="!embedChrome"
             class="flex items-center justify-between gap-4 py-3.5"
             :class="fullBleed ? 'px-shell sm:px-shell-wide' : 'px-shell'"
           >
@@ -421,20 +446,14 @@ function changeLocale(event: Event) {
           </nav>
 
           <div ref="region" class="page-region">
-            <div v-if="booting" class="px-shell py-7 sm:px-shell-wide sm:py-9">
-              <div class="mb-8 space-y-3" aria-hidden="true">
-                <SkeletonBox height="1.5rem" width="10rem" />
-                <SkeletonBox height="0.625rem" width="16rem" class="max-w-full" />
-              </div>
-              <section class="overflow-hidden rounded-card bg-base-200/50" aria-hidden="true">
-                <div class="px-6 pb-1.5 pt-5">
-                  <SkeletonBox height="0.5rem" width="6rem" />
-                </div>
-                <div class="px-6 py-5">
-                  <LoadingSkeleton :rows="4" :columns="[3, 2]" header />
-                </div>
-              </section>
-              <p class="sr-only" role="status">{{ t('common.loading') }}</p>
+            <div
+              v-if="booting"
+              class="flex min-h-[260px] flex-col items-center justify-center px-shell py-14 text-center sm:px-shell-wide"
+              role="status"
+              aria-live="polite"
+            >
+              <ConfuseSpinner text="0.o o.0" size="3.5rem" font-size="1.5rem" class="text-primary" />
+              <p class="mt-3 text-2xs tracking-[0.06em] text-faint">{{ t('common.loading') }}</p>
             </div>
             <div v-else ref="regionInner">
               <div :class="edgeToEdge ? '' : 'px-shell py-7 sm:px-shell-wide sm:py-9'">
@@ -449,6 +468,7 @@ function changeLocale(event: Event) {
     </div>
 
     <footer
+      v-if="!embedChrome"
       class="relative z-10 flex w-full flex-wrap items-center justify-between gap-x-4 gap-y-2 text-2xs text-faint"
       :class="
         fullBleed
