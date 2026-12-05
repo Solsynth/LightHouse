@@ -1,7 +1,7 @@
 BINARY := stargate
 CONFIG ?= config.toml
 
-.PHONY: build run start dev web web-dev web-test web-check test lint tidy migrate hash-password module-import
+.PHONY: build run start dev web web-dev web-test web-check portal portal-dev portal-test test lint tidy migrate hash-password module-import
 
 build:
 	go build -o bin/$(BINARY) ./cmd/stargate
@@ -18,6 +18,16 @@ web-dev:
 
 web-test:
 	cd web && bun run test:unit --run
+
+# Build the standalone Portal (Admin Console) SPA for Cloudflare Pages into portal/dist.
+portal:
+	cd portal && bun install --frozen-lockfile && bun run build
+
+portal-dev:
+	cd portal && bun run dev
+
+portal-test:
+	cd portal && bun run test:unit --run
 
 run:
 	CONFIG_PATH=$(CONFIG) go run ./cmd/stargate

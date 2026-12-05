@@ -1,0 +1,1160 @@
+@import 'tailwindcss';
+
+@plugin 'daisyui' {
+  themes: false;
+}
+
+/* Solarpass console — Solian's own neutral ramp, so the two surfaces of the
+   product read as one. The tones are the ones Solian derives from its default
+   indigo seed (`_seedPaper` in Solian's `core/theme.dart`): a near-neutral
+   lavender-gray at chroma ~3.5, not blue-gray and not warm. Indigo is the
+   signal the interface spends by default; semantic color appears only when
+   state needs it. */
+@plugin 'daisyui/theme' {
+  name: 'stargate';
+  default: true;
+  color-scheme: dark;
+
+  --color-base-100: #171618;
+  --color-base-200: #1d1d20;
+  --color-base-300: #2e2e31;
+  --color-base-content: #edeaee;
+
+  --console-line: #4b4b4f;
+  --console-line-soft: #2a2a2d;
+  --console-faint: #97959b;
+  --console-dim: #c8c5ca;
+
+  --color-primary: #bac3ff;
+  --color-primary-content: #222c61;
+  --color-secondary: #c3c5dd;
+  --color-secondary-content: #2d2f42;
+  --color-accent: #d9bfcf;
+  --color-accent-content: #3a2b35;
+  --color-neutral: #242326;
+  --color-neutral-content: #c8c5ca;
+
+  --color-info: #a1cce8;
+  --color-info-content: #171618;
+  --color-success: #a8d1a8;
+  --color-success-content: #171618;
+  --color-warning: #fdba55;
+  --color-warning-content: #171618;
+  --color-error: #ffb4ab;
+  --color-error-content: #171618;
+
+  --radius-selector: 12px;
+  --radius-field: 16px;
+  --radius-box: 20px;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 0;
+  --depth: 0;
+  --noise: 0;
+
+  /* Field tones. A field is a tonal well, not an outlined box: the fill alone
+     defines it at rest, the tone steps up under the pointer, and focus is a
+     ring rather than a line. Three explicit steps beat one color with alpha,
+     because a field sits on the page, a plate and a well alike. */
+  --field-fill: #232326;
+  --field-fill-hover: #28282c;
+  --field-fill-focus: #2d2d32;
+  --field-line: #3c3c40;
+
+  /* ── Cards ───────────────────────────────────────────────────────────
+     The card system is the neutral ramp plus the brand accent, nothing else.
+     A card is a sheet one step above the ground so it reads as an object
+     without an outline; `tint` is the brand hue mixed into that sheet, used
+     only where something is asking to be noticed. */
+  --surface-raised: #232326;
+  --surface-raised-hover: #2a2a2e;
+  --surface-tint: #262833;
+}
+
+/* Daylight console: the same ramp read at the light end. Solian derives the
+   light field from the same indigo seed rather than inverting the dark one,
+   so the two themes stay one family. */
+@plugin 'daisyui/theme' {
+  name: 'stargate-light';
+  default: false;
+  color-scheme: light;
+
+  --color-base-100: #faf7f9;
+  --color-base-200: #f6f2f6;
+  --color-base-300: #e4e1e5;
+  --color-base-content: #1f1f22;
+
+  --console-line: #d3d1d5;
+  --console-line-soft: #e9e6ea;
+  --console-faint: #636367;
+  --console-dim: #4b4b4f;
+
+  --color-primary: #515b92;
+  --color-primary-content: #ffffff;
+  --color-secondary: #5b5d72;
+  --color-secondary-content: #ffffff;
+  --color-accent: #6d5966;
+  --color-accent-content: #ffffff;
+  --color-neutral: #e4e1e5;
+  --color-neutral-content: #2a2a2d;
+
+  --color-info: #2d5f79;
+  --color-info-content: #ffffff;
+  --color-success: #315936;
+  --color-success-content: #ffffff;
+  --color-warning: #6f4800;
+  --color-warning-content: #ffffff;
+  --color-error: #9f352d;
+  --color-error-content: #ffffff;
+
+  --radius-selector: 12px;
+  --radius-field: 16px;
+  --radius-box: 20px;
+  --size-selector: 0.25rem;
+  --size-field: 0.25rem;
+  --border: 0;
+  --depth: 0;
+  --noise: 0;
+
+  /* A card is a step *down* in the light theme — tinted stock on near-white
+     paper reads as an object, whereas a lighter fill would read as a hole.
+     `raised` is the neutral card, `tint` the brand-tinted one. */
+  --surface-raised: #efebf0;
+  --surface-raised-hover: #e9e4eb;
+  --surface-tint: #e8e9f5;
+
+  --field-fill: #efeaf0;
+  --field-fill-hover: #eae4eb;
+  --field-fill-focus: #e4dee6;
+  --field-line: #cbc5cc;
+}
+
+@theme {
+  /* Nunito is Solian's default face (`inUseFonts` falls back to it), so the
+     console speaks in the same voice as the app. Mono is no longer the body
+     default: it is kept for machine-printed data only — secrets, slugs,
+     tokens, one-time codes — where a fixed-width glyph is what makes the
+     string checkable by eye. */
+  --font-sans: 'Nunito', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Console chrome colors resolve through the active daisyUI theme, so a
+     theme swap repaints borders and secondary text without duplicating
+     utilities. */
+  --color-line: var(--console-line);
+  --color-line-soft: var(--console-line-soft);
+  --color-faint: var(--console-faint);
+  --color-dim: var(--console-dim);
+  --text-2xs: 0.6875rem;
+
+  /* Corner radius: Solian's full scale. The family is one shape at every
+     size — card 20, field 16, chip 12, sheet 28 — because a card is the
+     primary object of the interface and its corner is the dominant visual
+     signal. Controls keep a 16 px rectangle rather than a capsule: at 48
+     px tall a capsule removes the corner entirely and the button stops
+     reading as a surface. */
+  --radius-mark: 8px;
+  --radius-chip: 12px;
+  --radius-input: 16px;
+  --radius-control: 16px;
+  --radius-card: 20px;
+  --radius-sheet: 28px;
+
+  /* The card scale. Three tones of the same paper: the page ground, a raised
+     sheet, and one brand-tinted sheet for the rare thing that should be
+     noticed. Hue is the accent's, never a second palette. */
+  --color-raised: var(--surface-raised);
+  --color-raised-hover: var(--surface-raised-hover);
+  --color-tint: var(--surface-tint);
+
+  /* Motion. Solian lives on easeOutCubic; it is the curve every transition
+     borrows, at 180 ms — the default a control keeps unless it needs more.
+     A scale entrance gets easeOutBack so a thing arriving overshoots home. */
+  --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
+  --ease-in: cubic-bezier(0.32, 0, 0.67, 0);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --duration-fast: 120ms;
+  --duration-base: 180ms;
+  --duration-slow: 260ms;
+
+  /* Spacing. One 4 px unit, with the named steps the layout actually uses.
+     Solian's scale (`SolSpace`) stops at 40; the console adds `section` for
+     the gap between major regions and `page` for the content gutter. */
+  --spacing-page: 1.25rem;
+  --spacing-page-wide: 2rem;
+  --spacing-section: 1.5rem;
+  --spacing-card: 1.25rem;
+  --spacing-field: 0.75rem;
+}
+
+/* ── Safe areas ──────────────────────────────────────────────────────────
+   Below `sm` the card *is* the screen: its fill runs to the physical edge,
+   under the notch and the home indicator, while the chrome starts past the
+   unsafe insets. A gutter is therefore the larger of the page step and the
+   inset, never the inset alone — on hardware without a cutout the layout
+   keeps its normal rhythm. */
+@utility px-shell {
+  padding-inline: max(var(--spacing-page), env(safe-area-inset-left, 0px))
+    max(var(--spacing-page), env(safe-area-inset-right, 0px));
+}
+
+@utility px-shell-wide {
+  padding-inline: max(var(--spacing-page-wide), env(safe-area-inset-left, 0px))
+    max(var(--spacing-page-wide), env(safe-area-inset-right, 0px));
+}
+
+/* The status bar overlays the card's top edge; the fill stays behind it. */
+@utility pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+/* The home indicator overlays the footer's bottom edge. Its own 14 px step is
+   the floor, so devices without an inset keep the bar's height. */
+@utility pb-safe {
+  padding-bottom: max(0.875rem, env(safe-area-inset-bottom, 0px));
+}
+
+/* ── Buttons that must outrank daisyUI ───────────────────────────────────
+   daisyUI's component rules sit in a sublayer of `utilities`, so a rule in
+   `@layer components` loses to them no matter how late it appears. These two
+   are declarations about a daisyUI class's shape, so they are utilities. */
+
+/* The outline is the one control that keeps a line, because the line is the
+   whole point of the variant. The theme zeroes `--border`, which leaves
+   `btn-outline` invisible; restore a deliberate edge instead. */
+@utility btn-outline {
+  border-width: 2px;
+  border-color: var(--console-line);
+}
+
+/* An action sharing a row with a field takes the field's height (`.field-sm`,
+   the default tier) rather than daisyUI's 40 px, so the input and its button
+   read as one control line instead of a short chip beside a well. */
+@utility btn-field {
+  height: 3rem;
+}
+
+@layer base {
+  html {
+    color-scheme: dark;
+    background: var(--color-base-100);
+
+    /* Skullet draws every loading placeholder. Its fill and highlight resolve
+       through the active daisyUI theme, its radius is the chip corner, and the
+       pulse keeps the old breathing rhythm. The library's stylesheet also
+       holds still under reduced motion. */
+    --skullet-base: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    --skullet-highlight: color-mix(in oklab, var(--color-base-100) 60%, transparent);
+    --skullet-radius: var(--radius-chip);
+    --skullet-animation: pulse;
+    --skullet-speed: fast;
+  }
+
+  html[data-theme='stargate-light'] {
+    color-scheme: light;
+  }
+
+  /* Solian sets body at 1.45–1.5 leading; Nunito's rounded bowls sit a touch
+     smaller than the mono face this replaced, so the console gains half a
+     point and a little leading to keep the same optical size. */
+  body {
+    @apply bg-base-100 font-sans text-[13.5px] leading-[1.55] text-base-content antialiased;
+    font-feature-settings: 'tnum' 1;
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+    color: var(--color-base-content);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-primary);
+    outline-offset: 2px;
+  }
+
+  a {
+    text-underline-offset: 3px;
+  }
+
+  ::-webkit-scrollbar {
+    width: 10px;
+    height: 10px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: var(--color-line);
+    border: 3px solid var(--color-base-100);
+    border-radius: 99px;
+  }
+}
+
+@layer components {
+  .eyebrow {
+    @apply text-2xs uppercase tracking-[0.14em] text-faint;
+  }
+
+  /* A caption above a group of fields or alternative actions. It speaks in the
+     eyebrow's voice, and carries the gap to what follows so the controls below
+     never crowd it. */
+  .field-label {
+    @apply mb-2.5 text-2xs uppercase tracking-[0.14em] text-faint;
+  }
+
+  /* Human voice: guidance and empty states. Sans is the default face now, so
+     this only marks a passage as explanation — one step dimmer and larger
+     than the interface text around it. */
+  .voice {
+    @apply font-sans text-[14px] leading-relaxed text-dim;
+  }
+
+  .hairline {
+    @apply border-line;
+  }
+
+  /* Terminal listing: no zebra and no rules. A row is a tinted bar with its own corner,
+     separated by a 2 px well of space. */
+  .ledger {
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0 2px;
+    text-align: left;
+  }
+
+  .ledger th {
+    padding: 0 14px 8px 0;
+    color: var(--color-faint);
+    font-size: 10.5px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    border: 0;
+  }
+
+  .ledger td {
+    padding: 11px 14px;
+    vertical-align: middle;
+    background-color: color-mix(in oklab, var(--color-base-200) 45%, transparent);
+    font-variant-numeric: tabular-nums;
+    transition: background-color var(--duration-fast) var(--ease-out);
+    border: 0;
+  }
+
+  .ledger td:first-child {
+    border-radius: var(--radius-chip) 0 0 var(--radius-chip);
+    padding-left: 12px;
+  }
+
+  .ledger td:last-child {
+    border-radius: 0 var(--radius-chip) var(--radius-chip) 0;
+    text-align: right;
+  }
+
+  .ledger td:only-child {
+    border-radius: var(--radius-chip);
+  }
+
+  /* Figures that are read as a column line up when they share a width; the
+     proportional figures Nunito ships suit prose better, so tabular is opt-in
+     rather than the body default. */
+  .numeric {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .ledger tbody tr:hover td {
+    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+  }
+
+  /* Full-bleed ledger: cancels the panel body's horizontal padding so the row
+     bars meet the card edge, while cell text keeps the panel rhythm. */
+  .table-bleed {
+    margin-inline: -1.5rem;
+  }
+
+  .table-bleed .ledger th:first-child {
+    padding-left: 1.5rem;
+  }
+
+  .table-bleed .ledger th:last-child {
+    padding-right: 1.5rem;
+  }
+
+  .table-bleed .ledger td:first-child {
+    padding-left: 1.5rem;
+    border-radius: 0;
+  }
+
+  .table-bleed .ledger td:last-child {
+    padding-right: 1.5rem;
+    border-radius: 0;
+  }
+
+  /* ── Fields ────────────────────────────────────────────────────────────
+     One shape for every control, matching Solian's input theme: a filled,
+     fully rounded outline. The outline is the whole edge — there is no
+     underline and no accent bar — so focus is read as the border thickening
+     to 2 px and taking the signal colour, and an error keeps that same edge
+     in the error tone.
+
+     The radius is 10 px (`--radius-input`), matching the console's rounded
+     rectangle scale. The field is an outlined filled shape with an animated
+     caption that floats inside the control above the value line.
+
+     The label is animated rather than static: at rest it sits centered on the
+     value line. On focus or with a value, it rises into a compact caption inside
+     the top of the box, with generous height so the value text is never cramped.
+     A control with no caption centers its value vertically.
+
+     Sizes:
+       md 52 px   sm 48 px (default)   xs 36 px */
+  .field {
+    display: block;
+    min-inline-size: 0;
+  }
+
+  /* The box is the positioned ancestor and carries the filled surface. */
+  .field-box {
+    position: relative;
+    border: 0;
+    border-radius: var(--radius-input);
+    background-color: var(--field-fill);
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+
+  .field-box:hover:not(.is-disabled) {
+    background-color: var(--field-fill-hover);
+  }
+
+  /* Focus is an inset ring in the signal colour so the control does not move by a pixel. */
+  .field-box:focus-within:not(.is-disabled) {
+    box-shadow: inset 0 0 0 2px var(--color-primary);
+    background-color: var(--field-fill-focus);
+  }
+
+  /* Invalid fields keep the error ring whether or not they hold focus. */
+  .field.is-invalid .field-box {
+    box-shadow: inset 0 0 0 1.5px var(--color-error);
+  }
+
+  .field.is-invalid .field-box:focus-within {
+    box-shadow: inset 0 0 0 2px var(--color-error);
+  }
+
+  .field.is-disabled .field-box {
+    cursor: not-allowed;
+    background-color: color-mix(in oklab, var(--field-fill) 60%, var(--color-base-100));
+  }
+
+  .field-control {
+    display: block;
+    position: relative;
+    z-index: 1;
+    inline-size: 100%;
+    width: 100%;
+    block-size: var(--field-height);
+    min-block-size: var(--field-height);
+    padding: 0 var(--field-inset);
+    border: none;
+    border-radius: var(--radius-input);
+    outline: none;
+    background: transparent;
+    color: var(--color-base-content);
+    font-family: var(--font-sans);
+    font-size: 13.5px;
+    line-height: 1.4;
+    caret-color: var(--color-primary);
+    transition: color 150ms ease;
+  }
+
+  /* When the field has a caption, reserve room for the risen label inside the top. */
+  .field:not(.field-bare) .field-control {
+    padding: var(--field-text-top) var(--field-inset) var(--field-text-bottom);
+  }
+
+  .field.has-suffix .field-control,
+  .field:has(.field-action) .field-control {
+    padding-inline-end: calc(var(--field-inset) + 28px);
+  }
+
+  .field-control:disabled {
+    cursor: not-allowed;
+    color: color-mix(in oklab, var(--color-base-content) 45%, transparent);
+  }
+
+  .field-control::placeholder {
+    color: transparent;
+  }
+
+  .field:focus-within .field-control::placeholder,
+  .field-bare .field-control::placeholder {
+    color: color-mix(in oklab, var(--color-faint) 80%, transparent);
+  }
+
+  /* Sizes: increased heights with spacious insets and label positions. */
+  .field-md {
+    --field-height: 52px;
+    --field-inset: 16px;
+    --field-label-rest: 14px;
+    --field-label-float: 10.5px;
+    --field-label-top: 7px;
+    --field-text-top: 21px;
+    --field-text-bottom: 7px;
+  }
+
+  .field-sm {
+    --field-height: 48px;
+    --field-inset: 14px;
+    --field-label-rest: 13.5px;
+    --field-label-float: 10px;
+    --field-label-top: 6px;
+    --field-text-top: 19px;
+    --field-text-bottom: 5px;
+  }
+
+  .field-xs {
+    --field-height: 36px;
+    --field-inset: 11px;
+    --field-label-rest: 12px;
+    --field-label-float: 9px;
+    --field-label-top: 4px;
+    --field-text-top: 14px;
+    --field-text-bottom: 3px;
+  }
+
+  .field textarea.field-control {
+    block-size: auto;
+    min-block-size: calc(var(--field-height) * 2);
+    padding-block: var(--field-text-top) 10px;
+    line-height: 1.5;
+    resize: vertical;
+  }
+
+  /* A select keeps its own arrow, drawn here because the native control is
+     reset. The extra right inset keeps the text clear of it. */
+  .field select.field-control {
+    appearance: none;
+    padding-inline-end: calc(var(--field-inset) + 20px);
+    background-image:
+      linear-gradient(45deg, transparent 50%, currentColor 50%),
+      linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position:
+      calc(100% - 15px) calc(50% + 1px),
+      calc(100% - 10px) calc(50% + 1px);
+    background-size:
+      5px 5px,
+      5px 5px;
+    background-repeat: no-repeat;
+  }
+
+  .field.has-suffix select.field-control,
+  .field:has(.field-action) select.field-control {
+    padding-inline-end: calc(var(--field-inset) + 36px);
+  }
+
+  .field-label-float {
+    position: absolute;
+    z-index: 2;
+    inset-inline-start: var(--field-inset);
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    color: var(--color-faint);
+    font-size: var(--field-label-rest);
+    font-weight: 500;
+    line-height: 1.2;
+    pointer-events: none;
+    transform-origin: left center;
+    transition:
+      inset-block-start 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      translate 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      font-size 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
+      letter-spacing 160ms ease,
+      color 160ms ease;
+  }
+
+  /* The caption rises inside the top of the field for a value or focus. */
+  .field.is-floated .field-label-float,
+  .field:focus-within .field-label-float {
+    inset-block-start: var(--field-label-top);
+    translate: 0 0;
+    font-size: var(--field-label-float);
+    font-weight: 600;
+    letter-spacing: 0.03em;
+  }
+
+  .field:focus-within:not(.is-disabled) .field-label-float {
+    color: var(--color-primary);
+  }
+
+  .field.is-invalid .field-label-float,
+  .field.is-invalid:focus-within .field-label-float {
+    color: var(--color-error);
+  }
+
+  .field.is-disabled .field-label-float {
+    color: color-mix(in oklab, var(--color-faint) 60%, transparent);
+  }
+
+  .field-hint {
+    margin-block-start: 6px;
+    font-size: 11px;
+    line-height: 1.4;
+    color: var(--color-faint);
+  }
+
+  .field-hint-error {
+    color: var(--color-error);
+  }
+
+  .field-hint-warning {
+    color: var(--color-warning);
+  }
+
+  /* Suffix icon */
+  .field-suffix {
+    position: absolute;
+    z-index: 2;
+    inset-inline-end: 12px;
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--color-faint);
+    pointer-events: none;
+    transition: color 150ms ease;
+  }
+
+  .field:focus-within:not(.is-disabled) .field-suffix {
+    color: var(--color-base-content);
+  }
+
+  /* A trailing control inside the field, e.g. the password reveal. */
+  .field-action {
+    position: absolute;
+    z-index: 2;
+    inset-inline-end: 8px;
+    inset-block-start: 50%;
+    translate: 0 -50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    block-size: 32px;
+    inline-size: 32px;
+    border-radius: var(--radius-chip);
+    color: var(--color-faint);
+    transition:
+      color 150ms ease,
+      background-color 150ms ease;
+  }
+
+  .field-action:hover {
+    color: var(--color-base-content);
+    background-color: color-mix(in oklab, var(--color-base-content) 8%, transparent);
+  }
+
+  /* Checks are tonal switches, not outlined boxes. */
+  .checkbox,
+  .radio {
+    border: 0;
+    background-color: var(--field-fill);
+  }
+
+  .checkbox:checked,
+  .radio:checked {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  .toggle {
+    border: 0;
+    background-color: var(--field-fill);
+  }
+
+  .toggle:checked {
+    background-color: var(--color-primary);
+    color: var(--color-primary-content);
+  }
+
+  /* Display: page titles only. Nunito's bold is heavy enough to carry a
+     headline without a second family, and the negative tracking keeps a
+     rounded face from looking soft at 24 px. */
+  .title {
+    @apply font-sans font-bold tracking-[-0.01em];
+  }
+
+  /* The brand mark is masked rather than drawn, so it takes the theme's text
+     color: a white glyph would vanish on the light field. */
+  .brand-mark {
+    background-color: currentColor;
+    -webkit-mask: url('/icon-outline.svg') center / contain no-repeat;
+    mask: url('/icon-outline.svg') center / contain no-repeat;
+  }
+
+  /* ── Buttons ────────────────────────────────────────────────────────── */
+
+  /* A button is a tonal rectangle: fill defines it, the corner is the only
+     edge, and nothing is outlined at rest. Solian's own `FilledButton` sits at
+     16 px with no border, and its press is 180 ms of easeOutCubic. */
+  .btn {
+    @apply font-sans text-[13px] font-semibold tracking-[0.005em];
+    border-width: 0;
+    border-radius: var(--radius-control);
+    box-shadow: none;
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
+  }
+
+  /* A press sinks the control 1 px and tightens it a hair. Small enough to be
+     felt rather than seen; it is the one motion every button shares. */
+  .btn:not(:disabled):active {
+    transform: translateY(1px) scale(0.985);
+  }
+
+  /* Square buttons follow the same corner rather than becoming circles: a
+     circle is a different shape language, and the icon tiles read as part of
+     the same family as the fields. */
+  .btn-square,
+  .btn-circle {
+    border-radius: var(--radius-control);
+  }
+
+  .btn-ghost {
+    @apply text-dim;
+  }
+
+  .btn-ghost:hover {
+    @apply bg-base-300 text-base-content;
+  }
+
+  /* A quiet action for row headers and filters: no fill at rest, a tonal step
+     under the pointer. */
+  .btn-quiet {
+    @apply bg-transparent text-dim;
+  }
+
+  .btn-quiet:hover {
+    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    @apply text-base-content;
+  }
+
+  .btn-primary {
+    @apply bg-primary text-primary-content;
+  }
+
+  .btn-error {
+    @apply bg-error/15 text-error;
+  }
+  .btn-error:hover {
+    @apply bg-error/25;
+  }
+
+  .link-quiet {
+    @apply text-dim underline decoration-line underline-offset-4 transition-colors;
+  }
+  .link-quiet:hover {
+    @apply text-base-content decoration-faint;
+  }
+
+  /* ── Chips ──────────────────────────────────────────────────────────── */
+
+  /* The one inline token: a tag, a category, an action filter. A tonal
+     rectangle without an outline, so it sits beside a field without competing
+     with a button. Selection lights it rather than outlining it. */
+  .chip {
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-200/70 px-2 py-0.5 text-2xs text-dim;
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
+  }
+
+  a.chip:hover,
+  button.chip:hover {
+    @apply bg-base-300 text-base-content;
+  }
+
+  .chip-active {
+    @apply bg-primary/15 font-semibold text-primary;
+  }
+
+  .chip-count {
+    @apply font-mono text-[10.5px] text-faint;
+  }
+
+  /* ── Status notes ───────────────────────────────────────────────────── */
+
+  /* The one shape for an inline error, confirmation, or warning. A tinted
+     block carries the tone, so a message reads as an object rather than as a
+     stray sentence with a bar beside it. */
+  .note {
+    @apply rounded-chip px-3.5 py-2.5 text-xs leading-relaxed;
+  }
+
+  .note-error {
+    @apply bg-error/12 text-error;
+  }
+
+  .note-success {
+    @apply bg-success/12 text-success;
+  }
+
+  .note-warning {
+    @apply bg-warning/12 text-warning;
+  }
+
+  /* daisyUI's alert, collapsed onto the same block. */
+  .alert {
+    border-radius: var(--radius-chip);
+    border-width: 0;
+    font-size: 12px;
+    line-height: 1.6;
+  }
+
+  /* daisyUI surfaces realigned to the console ramp. `card` is a tonal plate,
+     because separation in this system comes from the surface tone and the
+     space around it, never from a border or a drop shadow. */
+  .card {
+    border-radius: var(--radius-card);
+    background-color: color-mix(in oklab, var(--color-base-200) 50%, transparent);
+    border: 0;
+    box-shadow: none;
+  }
+
+  .modal-box {
+    border-radius: var(--radius-sheet);
+    border: 0;
+    background-color: var(--color-base-100);
+    box-shadow: 0 30px 80px -40px rgb(0 0 0 / 0.7);
+  }
+
+  /* Grouping surface: the page card sits on `base-100`, and every region
+     inside it is a raised sheet. A plate carries no border: separation is the fill and
+     the space around it. */
+  .plate {
+    @apply rounded-card bg-raised;
+  }
+
+  /* A field or option block nested inside a plate, one step tighter. */
+  .well {
+    @apply rounded-card bg-base-200;
+  }
+
+  /* A card is a sheet of the same paper, one step above the ground. `raised`
+     is neutral stock, `tint` is the brand accent mixed into it. */
+  .card-raised {
+    @apply rounded-card bg-raised;
+  }
+
+  .card-tint {
+    @apply rounded-card bg-tint;
+  }
+
+  .dropdown-content,
+  .menu {
+    border-radius: var(--radius-card);
+    background-color: var(--color-base-200);
+    border: 0;
+  }
+
+  .dot {
+    @apply inline-block size-[6px] shrink-0 rounded-full;
+  }
+
+  /* daisyUI badges as the chip's smaller sibling. */
+  .badge {
+    border-radius: var(--radius-chip);
+    border-width: 0;
+    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    font-weight: 600;
+    letter-spacing: 0.01em;
+  }
+
+  /* ── Shell & Navigation ─────────────────────────────────────────────── */
+
+  .app-bar {
+    position: sticky;
+    top: 0;
+    z-index: 40;
+    isolation: isolate;
+  }
+
+  .app-bar::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-color: color-mix(in oklab, var(--color-base-100) 82%, transparent);
+    backdrop-filter: blur(14px) saturate(1.4);
+    opacity: 0;
+    box-shadow: 0 1px 0 0 rgb(0 0 0 / 0);
+    transition:
+      opacity var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+
+  .app-bar.is-claimed::before {
+    opacity: 1;
+    box-shadow: 0 10px 30px -22px rgb(0 0 0 / 0.5);
+  }
+
+  .nav-tab {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 0.375rem;
+    border-radius: var(--radius-control);
+    padding: 0.375rem 0.625rem;
+    font-size: var(--text-2xs);
+    letter-spacing: 0.02em;
+    color: var(--color-faint);
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
+  }
+
+  .nav-tab:hover {
+    background-color: color-mix(in oklab, var(--color-base-200) 70%, transparent);
+    color: var(--color-dim);
+  }
+
+  .nav-tab-active {
+    background-color: color-mix(in oklab, var(--color-base-300) 80%, transparent);
+    color: var(--color-base-content);
+  }
+
+  .menu-plate {
+    border-radius: var(--radius-card);
+    background-color: var(--color-base-200);
+    box-shadow: 0 24px 50px -28px rgb(0 0 0 / 0.55);
+    transform-origin: top right;
+    animation: menu-pop var(--duration-base) var(--ease-back) both;
+  }
+
+  @keyframes menu-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.94) translateY(-4px);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1) translateY(0);
+    }
+  }
+
+  .post-menu-row {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 0.5rem;
+    border-radius: var(--radius-control);
+    padding: 0.375rem 0.625rem;
+    text-align: left;
+    color: var(--color-dim);
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+
+  .post-menu-row:hover {
+    background-color: var(--color-base-300);
+    color: var(--color-base-content);
+  }
+
+  .menu-sep {
+    height: 0.375rem;
+  }
+
+  .page-measure {
+    margin-inline: auto;
+    width: 100%;
+    max-width: 46rem;
+  }
+
+  .brand-mark-live {
+    transition: transform 700ms var(--ease-out);
+  }
+
+  .group:hover .brand-mark-live {
+    transform: rotate(180deg);
+  }
+
+  @keyframes rise-in {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  .rise {
+    animation: rise-in var(--duration-slow) var(--ease-out) both;
+  }
+
+  .stagger > * {
+    animation: rise-in var(--duration-slow) var(--ease-out) both;
+  }
+
+  .stagger > :nth-child(1) {
+    animation-delay: 0ms;
+  }
+  .stagger > :nth-child(2) {
+    animation-delay: 30ms;
+  }
+  .stagger > :nth-child(3) {
+    animation-delay: 60ms;
+  }
+  .stagger > :nth-child(4) {
+    animation-delay: 90ms;
+  }
+  .stagger > :nth-child(5) {
+    animation-delay: 120ms;
+  }
+  .stagger > :nth-child(6) {
+    animation-delay: 150ms;
+  }
+  .stagger > :nth-child(7) {
+    animation-delay: 180ms;
+  }
+  .stagger > :nth-child(n + 8) {
+    animation-delay: 210ms;
+  }
+
+  @keyframes pulse-dot {
+    0%,
+    100% {
+      opacity: 1;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.55;
+      transform: scale(0.82);
+    }
+  }
+
+  .dot-live {
+    animation: pulse-dot 2.4s var(--ease-in-out) infinite;
+  }
+
+  .lift {
+    transition:
+      transform var(--duration-base) var(--ease-out),
+      background-color var(--duration-base) var(--ease-out);
+  }
+
+  .lift:hover {
+    transform: translateY(-2px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+@layer components {
+  /* Motion is short and only explains a change: a step swapping in, a row
+     resolving, a notice appearing, or the card growing to hold new content. */
+  .page-region {
+    overflow: hidden;
+    transition: height 220ms cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+
+  .step-enter-active,
+  .step-leave-active,
+  .row-enter-active,
+  .row-leave-active,
+  .notice-enter-active,
+  .notice-leave-active {
+    transition:
+      opacity 160ms ease,
+      transform 160ms ease;
+  }
+
+  .step-enter-from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+
+  .step-leave-to {
+    opacity: 0;
+    transform: translateY(-4px);
+  }
+
+  .row-enter-from,
+  .row-leave-to {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+
+  .row-leave-active {
+    position: absolute;
+    width: 100%;
+  }
+
+  .notice-enter-from,
+  .notice-leave-to {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+
+  .text-error {
+    animation: note-in 160ms ease-out;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-region {
+      transition: none;
+    }
+
+    .step-enter-active,
+    .step-leave-active,
+    .row-enter-active,
+    .row-leave-active,
+    .notice-enter-active,
+    .notice-leave-active {
+      transition: none;
+    }
+
+    .text-error {
+      animation: none;
+    }
+  }
+}
+
+@keyframes note-in {
+  from {
+    opacity: 0;
+    transform: translateY(-3px);
+  }
+}
+
+/* The footer language picker is inline, not a full-width form field, and it
+   is the one field that sits in the page chrome rather than a form. */
+.footer-locale {
+  inline-size: auto;
+  width: auto;
+}
+
+.footer-locale .field-control {
+  block-size: 1.75rem;
+  min-block-size: 1.75rem;
+  padding: 0 1.5rem 0 0.5rem;
+  font-size: 0.6875rem;
+  background-position:
+    calc(100% - 11px) calc(50% + 1px),
+    calc(100% - 7px) calc(50% + 1px);
+}

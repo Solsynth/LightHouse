@@ -9,7 +9,6 @@ import {
   Moon16,
   SettingsAdjust16,
   Sun16,
-  Tools16,
   User16,
   UserAvatar16,
   Wallet16,
@@ -42,7 +41,7 @@ interface NavItem {
   to: string
   labelKey: string
   icon: Component
-  scope: 'account' | 'security' | 'admin'
+  scope: 'account' | 'security'
   match: string
   /** Module IDs that must be mounted for this entry's routes to exist. */
   modules?: string[]
@@ -105,25 +104,13 @@ const nav: NavItem[] = [
     match: '/support',
     modules: [MODULES.tickets],
   },
-  {
-    to: '/admin',
-    labelKey: 'app.nav.admin',
-    icon: Tools16,
-    scope: 'admin',
-    match: '/admin',
-    modules: [MODULES.admin],
-  },
 ]
-
-const showAdmin = computed(() => session.account?.is_superuser === true)
 
 // A nav entry disappears when the module serving its routes is not mounted:
 // the router redirects those routes anyway, and a tab that always lands on the
 // fallback is worse than no tab.
 const visibleNav = computed(() =>
-  nav.filter(
-    (item) => (item.scope !== 'admin' || showAdmin.value) && modules.hasAll(item.modules ?? []),
-  ),
+  nav.filter((item) => modules.hasAll(item.modules ?? [])),
 )
 
 const activeSection = computed(() => {
@@ -131,7 +118,6 @@ const activeSection = computed(() => {
   if (path.startsWith('/account/relationships')) return '/account/relationships'
   if (path.startsWith('/wallet')) return '/wallet'
   if (path.startsWith('/realms')) return '/realms'
-  if (path.startsWith('/admin')) return '/admin'
   if (path.startsWith('/support')) return '/support'
   if (path.startsWith('/activity')) return '/activity'
   if (path.startsWith('/security')) return '/security'
