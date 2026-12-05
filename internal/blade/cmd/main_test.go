@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -125,6 +126,21 @@ func newRelayTestCatalog(t *testing.T) *discovery.Catalog {
 	}, time.Minute, true); err != nil {
 		t.Fatalf("RegisterSelfReported() error = %v", err)
 	}
+	if _, _, err := registry.RegisterSelfReported(t.Context(), &gen.DyServiceInstance{
+		Service:    "relay",
+		InstanceId: "cdn-01",
+		Weight:     1,
+		Endpoints:  map[string]string{"files": "https://cdn-jp.solian.app"},
+		Metadata: map[string]string{
+			"api_enabled":    "false",
+			"region":         "jp",
+			"files_enabled":  "true",
+			"files_base_url": "https://cdn-jp.solian.app",
+			"files_healthy":  "true",
+		},
+	}, time.Minute, true); err != nil {
+		t.Fatalf("RegisterSelfReported(file-only) error = %v", err)
+	}
 	return discovery.NewCatalog(registry, "relay")
 }
 
@@ -175,5 +191,51 @@ func TestRelayControlPlaneRejectsAnonymousCallers(t *testing.T) {
 	}
 	if len(instances) != 0 {
 		t.Fatalf("instances = %d, want none after rejected anonymous writes", len(instances))
+	}
+}
+
+func TestRelayFilesEndpointPublishesFileOnlyNodes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+
+	router := gin.New()
+	registerRelaysRoute(router, newRelayTestCatalog(t))
+
+	recorder := httptest.NewRecorder()
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/relay-files", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	var payload struct {
+		Relays []struct {
+			ID       string `json:"id"`
+			Endpoint string `json:"endpoint"`
+			API      bool   `json:"api"`
+			Files    *struct {
+				Enabled bool `json:"enabled"`
+			} `json:"files"`
+		} `json:"relays"`
+	}
+	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
+		t.Fatalf("decode relay files: %v", err)
+	}
+	var found bool
+	for _, relay := range payload.Relays {
+		if relay.ID != "cdn-01" {
+			continue
+		}
+		found = true
+		if relay.API || relay.Endpoint != "" || relay.Files == nil || !relay.Files.Enabled {
+			t.Fatalf("file-only relay = %+v", relay)
+		}
+	}
+	if !found {
+		t.Fatalf("relay files = %+v, want the file-only node", payload.Relays)
+	}
+
+	apiRecorder := httptest.NewRecorder()
+	router.ServeHTTP(apiRecorder, httptest.NewRequest(http.MethodGet, "/relays", nil))
+	if strings.Contains(apiRecorder.Body.String(), `"id":"cdn-01"`) {
+		t.Fatalf("/relays body = %s, must not include a file-only relay", apiRecorder.Body.String())
 	}
 }

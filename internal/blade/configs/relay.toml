@@ -10,6 +10,7 @@
 
 [relay]
 listen = ":443"
+# apiEnabled = true        # false = file-only node: no L4 listener; needs [relay.files]
 # Instance id in the catalog; must be unique per relay service.
 id = "jp-01"
 # Address clients dial and the catalog publishes.

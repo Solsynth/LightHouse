@@ -116,7 +116,7 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 			"tcp": net.JoinHostPort(strings.TrimSpace(body.Endpoint), strconv.Itoa(body.Port)),
 		}
 	}
-	metadata := make(map[string]string, 5)
+	metadata := make(map[string]string, 6)
 	metadata[metadataAPIEnabled] = strconv.FormatBool(apiEnabled)
 	if region := strings.ToLower(strings.TrimSpace(body.Region)); region != "" {
 		metadata[metadataRegion] = region
@@ -127,6 +127,10 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 			c.JSON(http.StatusBadRequest, gin.H{"error": "relay files base_url must be an absolute http(s) URL without a query or fragment"})
 			return
 		}
+		if instance.Endpoints == nil {
+			instance.Endpoints = make(map[string]string, 1)
+		}
+		instance.Endpoints["files"] = baseURL
 		metadata[metadataFilesEnabled] = "true"
 		metadata[metadataFilesBaseURL] = baseURL
 		metadata[metadataFilesHealthy] = strconv.FormatBool(body.Files.Healthy)
