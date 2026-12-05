@@ -8,6 +8,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import DataBlock from '@/components/data/DataBlock.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -19,7 +20,7 @@ const health = ref<unknown>(null)
 const wsSummary = ref<unknown>(null)
 const relays = ref<unknown>(null)
 const routes = ref<unknown>(null)
-const siteConfig = ref<unknown>(null)
+const siteConfig = ref<string | null>(null)
 
 async function load() {
   loading.value = true
@@ -68,27 +69,38 @@ onMounted(load)
 
     <div v-else class="grid gap-6 lg:grid-cols-2">
       <ConsolePanel :title="t('network.blade.healthTitle')">
-        <pre v-if="health" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(health, null, 2) }}</pre>
+        <DataBlock v-if="health" :data="health" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.blade.wsTitle')">
-        <pre v-if="wsSummary" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(wsSummary, null, 2) }}</pre>
+        <DataBlock v-if="wsSummary" :data="wsSummary" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.blade.relaysTitle')">
-        <pre v-if="relays" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(relays, null, 2) }}</pre>
+        <DataBlock v-if="relays" :data="relays" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.blade.routesTitle')">
-        <pre v-if="routes" class="max-h-72 overflow-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(routes, null, 2) }}</pre>
+        <DataBlock v-if="routes" :data="routes" :limit="30" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
-      <ConsolePanel v-if="siteConfig" :title="t('network.blade.siteConfigTitle')" class="lg:col-span-2">
-        <pre class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(siteConfig, null, 2) }}</pre>
+      <ConsolePanel
+        v-if="siteConfig"
+        :title="t('network.blade.siteConfigTitle')"
+        class="lg:col-span-2"
+      >
+        <a
+          :href="siteConfig"
+          target="_blank"
+          rel="noreferrer"
+          class="link-quiet break-all font-mono text-xs"
+        >
+          {{ siteConfig }}
+        </a>
       </ConsolePanel>
     </div>
   </div>

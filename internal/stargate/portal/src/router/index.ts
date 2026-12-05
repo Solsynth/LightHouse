@@ -162,12 +162,6 @@ const router = createRouter({
       meta: adminMeta('app.titles.modules'),
     },
     {
-      path: '/network/services',
-      name: 'network-services',
-      component: () => import('@/views/network/ServicesView.vue'),
-      meta: networkMeta('network.services.title'),
-    },
-    {
       path: '/network/blade',
       name: 'network-blade',
       component: () => import('@/views/network/BladeView.vue'),
@@ -262,8 +256,8 @@ router.beforeEach(async (to) => {
       if (to.name !== 'admin' && modules.hasAll([MODULES.admin])) {
         return { name: 'admin' }
       }
-      if (to.name !== 'network-services') {
-        return { name: 'network-services' }
+      if (to.name !== 'network-blade') {
+        return { name: 'network-blade' }
       }
     }
     return { name: 'access-denied' }

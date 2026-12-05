@@ -13,7 +13,6 @@ function stubEmptyOverrides() {
     'VITE_METOER_API_URL',
     'VITE_SPHERE_API_URL',
     'VITE_PULSAR_API_URL',
-    'VITE_MESSAGER_API_URL',
   ]) {
     vi.stubEnv(key, '')
   }
@@ -36,7 +35,6 @@ describe('service endpoints', () => {
     expect(getServiceOrigin('metoer')).toBe('https://api.example/metoer')
     expect(getServiceOrigin('sphere')).toBe('https://api.example/sphere')
     expect(getServiceOrigin('pulsar')).toBe('https://api.example/pulsar')
-    expect(getServiceOrigin('messager')).toBe('https://api.example/messager')
   })
 
   it('appends service paths without an extra /api', async () => {
@@ -66,16 +64,6 @@ describe('service endpoints', () => {
     const { getServiceOrigin } = await loadServices()
 
     expect(getServiceOrigin('filesystem')).toBe('https://drive.example/drive')
-  })
-
-  it('probes health through the gateway with Blade service names', async () => {
-    stubEmptyOverrides()
-    vi.stubEnv('VITE_SOLIAN_API_URL', 'https://api.example')
-    const { serviceHealthUrl } = await loadServices()
-
-    expect(serviceHealthUrl('blade')).toBe('https://api.example/health')
-    expect(serviceHealthUrl('stargate')).toBe('https://api.example/health/stargate')
-    expect(serviceHealthUrl('filesystem')).toBe('https://api.example/health/drive')
   })
 
   it('falls back to same-origin relative URLs without a fleet origin', async () => {

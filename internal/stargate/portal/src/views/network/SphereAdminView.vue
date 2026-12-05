@@ -8,6 +8,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import DataBlock from '@/components/data/DataBlock.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -128,12 +129,12 @@ onMounted(load)
     <div v-else class="space-y-6">
       <div class="grid gap-6 lg:grid-cols-2">
         <ConsolePanel :title="t('network.sphere.statsTitle')">
-          <pre v-if="stats" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(stats, null, 2) }}</pre>
+          <DataBlock v-if="stats" :data="stats" />
           <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
         </ConsolePanel>
 
         <ConsolePanel :title="t('network.sphere.fediverseKeysTitle')">
-          <pre v-if="fedKeyStats" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(fedKeyStats, null, 2) }}</pre>
+          <DataBlock v-if="fedKeyStats" :data="fedKeyStats" />
           <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
         </ConsolePanel>
       </div>

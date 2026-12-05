@@ -39,7 +39,6 @@ const tabs = computed<Tab[]>(() => {
     { key: '/admin/modules', to: '/admin/modules', label: t('adminNav.modules') },
     { key: '/admin/cache', to: '/admin/cache', label: t('adminNav.cache') },
     { key: '/admin/geography', to: '/admin/geography', label: t('adminNav.geography') },
-    { key: '/network/services', to: '/network/services', label: t('adminNav.services') },
     { key: '/network/blade', to: '/network/blade', label: t('adminNav.blade') },
     { key: '/network/drive', to: '/network/drive', label: t('adminNav.drive') },
     { key: '/network/metoer', to: '/network/metoer', label: t('adminNav.metoer') },

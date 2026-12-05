@@ -19,6 +19,4 @@ interface ImportMetaEnv {
   readonly VITE_SPHERE_API_URL?: string
   /** Full base URL override for Pulsar media service. */
   readonly VITE_PULSAR_API_URL?: string
-  /** Full base URL override for Messager chat service. */
-  readonly VITE_MESSAGER_API_URL?: string
 }

@@ -8,6 +8,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import DataBlock from '@/components/data/DataBlock.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -104,32 +105,32 @@ onMounted(load)
 
     <div v-else class="grid gap-6 lg:grid-cols-2">
       <ConsolePanel :title="t('network.drive.healthTitle')">
-        <pre v-if="health" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(health, null, 2) }}</pre>
+        <DataBlock v-if="health" :data="health" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.drive.statsTitle')">
-        <pre v-if="stats" class="overflow-x-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(stats, null, 2) }}</pre>
+        <DataBlock v-if="stats" :data="stats" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.drive.statusTitle')">
-        <pre v-if="status" class="max-h-72 overflow-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(status, null, 2) }}</pre>
+        <DataBlock v-if="status" :data="status" :limit="25" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.drive.failuresTitle')">
-        <pre v-if="failures" class="max-h-72 overflow-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(failures, null, 2) }}</pre>
+        <DataBlock v-if="failures" :data="failures" :limit="25" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.drive.configTitle')">
-        <pre v-if="config" class="max-h-72 overflow-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(config, null, 2) }}</pre>
+        <DataBlock v-if="config" :data="config" :limit="10" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
 
       <ConsolePanel :title="t('network.drive.reanalysisTitle')">
-        <pre v-if="candidates" class="max-h-72 overflow-auto rounded-chip bg-raised p-3 font-mono text-2xs text-dim">{{ JSON.stringify(candidates, null, 2) }}</pre>
+        <DataBlock v-if="candidates" :data="candidates" :limit="25" />
         <p v-else class="text-xs text-faint">{{ t('network.unavailable') }}</p>
       </ConsolePanel>
     </div>

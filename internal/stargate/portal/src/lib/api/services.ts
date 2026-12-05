@@ -1,12 +1,14 @@
 import { StargateError } from './client'
 import type { Query } from './client'
-import { serviceEndpoint, serviceHealthUrl, type SolarServiceId } from '@/lib/services'
+import { serviceEndpoint, type SolarServiceId } from '@/lib/services'
 
 interface ServiceRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
   body?: unknown
   query?: Query
   rootRelative?: boolean
+  /** Read the body as plain text instead of JSON. */
+  text?: boolean
 }
 
 async function serviceRequest<T>(
@@ -26,7 +28,9 @@ async function serviceRequest<T>(
   const base = serviceEndpoint(service, path, options.rootRelative)
   const url = params.size ? `${base}?${params.toString()}` : base
 
-  const headers: Record<string, string> = { Accept: 'application/json' }
+  const headers: Record<string, string> = {
+    Accept: options.text ? 'text/plain' : 'application/json',
+  }
   if (options.body !== undefined) headers['Content-Type'] = 'application/json'
 
   const response = await fetch(url, {
@@ -50,26 +54,7 @@ async function serviceRequest<T>(
   if (response.status === 204) return undefined as T
   const text = await response.text()
   if (!text) return undefined as T
-  return JSON.parse(text) as T
-}
-
-export async function probeServiceHealth(
-  service: SolarServiceId,
-): Promise<{ ok: boolean; status: number; latencyMs: number; detail?: unknown }> {
-  const start = performance.now()
-  try {
-    const url = serviceHealthUrl(service)
-    const response = await fetch(url, { credentials: 'include' })
-    const latencyMs = Math.round(performance.now() - start)
-    let detail: unknown
-    try {
-      const text = await response.text()
-      detail = text ? JSON.parse(text) : undefined
-    } catch {}
-    return { ok: response.ok, status: response.status, latencyMs, detail }
-  } catch {
-    return { ok: false, status: 0, latencyMs: Math.round(performance.now() - start) }
-  }
+  return (options.text ? text : JSON.parse(text)) as T
 }
 
 // ── Blade (Gateway) ──
@@ -80,7 +65,7 @@ export const bladeApi = {
     serviceRequest<unknown>('blade', '/.well-known/routes', { rootRelative: true }),
   meta: () => serviceRequest<Record<string, unknown>>('blade', '/meta', { rootRelative: true }),
   siteConfig: () =>
-    serviceRequest<Record<string, unknown>>('blade', '/config/site', { rootRelative: true }),
+    serviceRequest<string>('blade', '/config/site', { rootRelative: true, text: true }),
   wsSummary: () =>
     serviceRequest<Record<string, unknown>>('blade', '/debug/ws/summary', { rootRelative: true }),
   wsConnections: () =>
@@ -204,11 +189,5 @@ export const sphereAdminApi = {
 export const pulsarAdminApi = {
   searchMetadata: (query: string) =>
     serviceRequest<unknown>('pulsar', '/metadata/search', { query: { query } }),
-  reviewStats: () => serviceRequest<Record<string, unknown>>('pulsar', '/reviews/stats'),
   activityStats: () => serviceRequest<Record<string, unknown>>('pulsar', '/stats'),
-}
-
-export const messagerAdminApi = {
-  chatSummary: () => serviceRequest<Record<string, unknown>>('messager', '/chat/summary'),
-  totalUnread: () => serviceRequest<Record<string, unknown>>('messager', '/chat/unread'),
 }
