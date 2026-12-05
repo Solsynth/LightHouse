@@ -556,19 +556,35 @@ func registerHealthRoutes(r *gin.Engine, store *health.ReadinessStore, cfg *conf
 // gated. The only protected routes are the control plane's PUT/DELETE
 // /relays/{id}, which relays authenticate with discovery.registrationToken.
 func registerRelaysRoute(r *gin.Engine, catalog *discovery.Catalog) {
-	r.GET("/relays", func(c *gin.Context) {
+	r.GET("/relays", relayCatalogHandler(catalog, false))
+	r.GET("/relay-files", relayCatalogHandler(catalog, true))
+}
+
+// relayCatalogHandler exposes the API relay catalog at /relays and the file
+// catalog at /relay-files. File-only relays have no tcp endpoint, so they must
+// never appear in the API list clients dial.
+func relayCatalogHandler(catalog *discovery.Catalog, filesOnly bool) gin.HandlerFunc {
+	return func(c *gin.Context) {
 		if catalog == nil {
 			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "service discovery is disabled"})
 			return
 		}
-		relays, err := catalog.List(c.Request.Context())
+		var (
+			relays []discovery.Relay
+			err    error
+		)
+		if filesOnly {
+			relays, err = catalog.ListFiles(c.Request.Context())
+		} else {
+			relays, err = catalog.List(c.Request.Context())
+		}
 		if err != nil {
 			logging.Log.Warn().Err(err).Msg("Failed to list relays")
 			c.JSON(http.StatusBadGateway, gin.H{"error": "unable to list relays"})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"relays": relays})
-	})
+	}
 }
 
 // healthBaseURL rebuilds the origin the client used to reach the gateway,

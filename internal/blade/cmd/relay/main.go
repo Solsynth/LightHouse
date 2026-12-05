@@ -38,24 +38,36 @@ func main() {
 	for _, rule := range cfg.Relay.Upstreams {
 		upstreams[rule.SNI] = rule.Target
 	}
-	logging.Log.Info().
+	startLog := logging.Log.Info().
 		Str("configPath", configPath).
 		Str("id", cfg.Relay.ID).
-		Str("listen", cfg.Relay.Listen).
-		Str("publicAddress", cfg.Relay.PublicAddress()).
-		Interface("upstreams", upstreams).
-		Str("defaultUpstream", cfg.Relay.DefaultUpstream).
-		Msg("Starting Blade relay node")
-
-	listener, err := net.Listen("tcp", cfg.Relay.Listen)
-	if err != nil {
-		logging.Log.Fatal().Err(err).Str("listen", cfg.Relay.Listen).Msg("Failed to listen for relay connections")
+		Bool("apiEnabled", cfg.Relay.APIOn())
+	if cfg.Relay.APIOn() {
+		startLog = startLog.
+			Str("listen", cfg.Relay.Listen).
+			Str("publicAddress", cfg.Relay.PublicAddress()).
+			Interface("upstreams", upstreams).
+			Str("defaultUpstream", cfg.Relay.DefaultUpstream)
 	}
+	startLog.Msg("Starting Blade relay node")
 
 	stats := relay.NewStats()
-	server, err := relay.NewServer(*cfg, stats)
-	if err != nil {
-		logging.Log.Fatal().Err(err).Msg("Failed to build relay server")
+	var server *relay.Server
+	if cfg.Relay.APIOn() {
+		listener, err := net.Listen("tcp", cfg.Relay.Listen)
+		if err != nil {
+			logging.Log.Fatal().Err(err).Str("listen", cfg.Relay.Listen).Msg("Failed to listen for relay connections")
+		}
+		server, err = relay.NewServer(*cfg, stats)
+		if err != nil {
+			logging.Log.Fatal().Err(err).Msg("Failed to build relay server")
+		}
+		go func() {
+			logging.Log.Info().Str("listen", cfg.Relay.Listen).Msg("Relay is accepting connections")
+			if err := server.Serve(listener); err != nil {
+				logging.Log.Fatal().Err(err).Msg("Relay server stopped")
+			}
+		}()
 	}
 	var fileServer *relay.FileServer
 	var filesListener net.Listener
@@ -81,13 +93,6 @@ func main() {
 		}()
 	}
 
-	go func() {
-		logging.Log.Info().Str("listen", cfg.Relay.Listen).Msg("Relay is accepting connections")
-		if err := server.Serve(listener); err != nil {
-			logging.Log.Fatal().Err(err).Msg("Relay server stopped")
-		}
-	}()
-
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
@@ -95,9 +100,13 @@ func main() {
 
 	var registration *relay.Registration
 	if cfg.Discovery.Enabled {
-		registration, err = relay.NewRegistration(*cfg, func(ctx context.Context) map[string]string {
-			return relay.UpstreamFailures(*cfg, cfg.Relay.DialTimeout)
-		})
+		var health relay.HealthFunc
+		if cfg.Relay.APIOn() {
+			health = func(ctx context.Context) map[string]string {
+				return relay.UpstreamFailures(*cfg, cfg.Relay.DialTimeout)
+			}
+		}
+		registration, err = relay.NewRegistration(*cfg, health)
 		if err != nil {
 			logging.Log.Fatal().Err(err).Str("url", cfg.Discovery.URL).Msg("Failed to build the discovery client")
 		}
@@ -122,8 +131,10 @@ func main() {
 	// Stop renewing first, then stop accepting and drop live connections, then
 	// withdraw the registration so clients stop discovering this node.
 	cancel()
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logging.Log.Warn().Err(err).Msg("Relay server shutdown was incomplete")
+	if server != nil {
+		if err := server.Shutdown(shutdownCtx); err != nil {
+			logging.Log.Warn().Err(err).Msg("Relay server shutdown was incomplete")
+		}
 	}
 	if fileServer != nil {
 		if err := fileServer.Shutdown(shutdownCtx); err != nil {

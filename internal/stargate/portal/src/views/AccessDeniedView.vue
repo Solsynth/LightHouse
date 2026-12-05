@@ -1,19 +1,18 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { useRouter } from 'vue-router'
 
+import { externalSignInUrl } from '@/router'
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
 
 const { t } = useI18n()
 const session = useSessionStore()
 const notice = useNoticeStore()
-const router = useRouter()
 
 async function signOut() {
   await session.signOut()
   notice.ok(t('app.sessionEnded'))
-  await router.replace({ name: 'sign-in' })
+  window.location.assign(externalSignInUrl('/admin'))
 }
 </script>
 

@@ -50,12 +50,13 @@ func (a *RelayAPI) RegisterRoutes(r gin.IRouter) {
 
 // relayRegistration is the self-reported state of one relay node.
 type relayRegistration struct {
-	Endpoint string                  `json:"endpoint"`
-	Port     int                     `json:"port"`
-	Region   string                  `json:"region"`
-	Weight   int32                   `json:"weight"`
-	Healthy  bool                    `json:"healthy"`
-	Files    *relayFilesRegistration `json:"files,omitempty"`
+	Endpoint   string                  `json:"endpoint"`
+	Port       int                     `json:"port"`
+	Region     string                  `json:"region"`
+	Weight     int32                   `json:"weight"`
+	Healthy    bool                    `json:"healthy"`
+	APIEnabled *bool                   `json:"api_enabled,omitempty"`
+	Files      *relayFilesRegistration `json:"files,omitempty"`
 }
 
 // relayFilesRegistration is the optional HTTP file cache a relay advertises.
@@ -85,13 +86,19 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 		return
 	}
 
-	host := strings.TrimSpace(body.Endpoint)
-	if host == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "relay endpoint is required"})
-		return
-	}
-	if body.Port < 1 || body.Port > 65535 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "relay port must be between 1 and 65535"})
+	apiEnabled := body.APIEnabled == nil || *body.APIEnabled
+	if apiEnabled {
+		host := strings.TrimSpace(body.Endpoint)
+		if host == "" {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "relay endpoint is required"})
+			return
+		}
+		if body.Port < 1 || body.Port > 65535 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "relay port must be between 1 and 65535"})
+			return
+		}
+	} else if body.Files == nil || !body.Files.Enabled {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "a file-only relay must enable files"})
 		return
 	}
 	weight := body.Weight
@@ -103,11 +110,14 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 		Service:    a.service,
 		InstanceId: id,
 		Weight:     weight,
-		Endpoints: map[string]string{
-			"tcp": net.JoinHostPort(host, strconv.Itoa(body.Port)),
-		},
 	}
-	metadata := make(map[string]string, 4)
+	if apiEnabled {
+		instance.Endpoints = map[string]string{
+			"tcp": net.JoinHostPort(strings.TrimSpace(body.Endpoint), strconv.Itoa(body.Port)),
+		}
+	}
+	metadata := make(map[string]string, 5)
+	metadata[metadataAPIEnabled] = strconv.FormatBool(apiEnabled)
 	if region := strings.ToLower(strings.TrimSpace(body.Region)); region != "" {
 		metadata[metadataRegion] = region
 	}

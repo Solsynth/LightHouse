@@ -58,6 +58,10 @@ type RelayConfig struct {
 	DefaultUpstream     string         `mapstructure:"defaultUpstream"`
 	Upstreams           []UpstreamRule `mapstructure:"upstreams"`
 	Files               FilesConfig    `mapstructure:"files"`
+	// APIEnabled opts the L4 SNI relay in or out. Nil keeps the historical
+	// behavior (enabled). A file-only relay sets it to false and leaves the
+	// L4 listener unstarted; it still registers its file capability.
+	APIEnabled *bool `mapstructure:"apiEnabled"`
 }
 
 // FilesConfig configures the HTTP file cache the relay exposes alongside its
@@ -88,6 +92,12 @@ type UpstreamRule struct {
 // PublicAddress is the address clients dial and the catalog publishes.
 func (c RelayConfig) PublicAddress() string {
 	return net.JoinHostPort(c.PublicHost, strconv.Itoa(c.PublicPort))
+}
+
+// APIOn reports whether this node runs the L4 SNI relay. Absent configuration
+// means enabled, so existing relay files keep working unchanged.
+func (c RelayConfig) APIOn() bool {
+	return c.APIEnabled == nil || *c.APIEnabled
 }
 
 // DiscoveryConfig configures how this relay announces itself to the gateway.
@@ -202,48 +212,54 @@ func NormalizeSNI(sni string) string {
 // Validate returns the first configuration error, or nil. Load calls it, so a
 // loaded Config is always usable.
 func (c *Config) Validate() error {
-	if c.Relay.Listen == "" {
-		return fmt.Errorf("relay.listen is required")
-	}
-	if c.Relay.PublicPort < 1 || c.Relay.PublicPort > 65535 {
-		return fmt.Errorf("relay.publicPort must be between 1 and 65535, got %d", c.Relay.PublicPort)
-	}
-	if c.Relay.DialTimeout <= 0 {
-		return fmt.Errorf("relay.dialTimeout must be positive")
-	}
-	if c.Relay.SNITimeout <= 0 {
-		return fmt.Errorf("relay.sniTimeout must be positive")
-	}
-	if c.Relay.MaxClientHelloBytes <= 0 {
-		return fmt.Errorf("relay.maxClientHelloBytes must be positive")
-	}
-	if c.Relay.MaxConnections < 0 {
-		return fmt.Errorf("relay.maxConnections must not be negative")
+	apiEnabled := c.Relay.APIOn()
+	if !apiEnabled && !c.Relay.Files.Enabled {
+		return fmt.Errorf("relay.apiEnabled=false requires relay.files.enabled=true")
 	}
 	if c.Relay.Weight < 1 {
 		return fmt.Errorf("relay.weight must be greater than zero")
 	}
-	if len(c.Relay.Upstreams) == 0 && c.Relay.DefaultUpstream == "" {
-		return fmt.Errorf("at least one relay.upstreams rule or relay.defaultUpstream is required")
-	}
-	if c.Relay.DefaultUpstream != "" {
-		if err := validateTarget("relay.defaultUpstream", c.Relay.DefaultUpstream); err != nil {
-			return err
+	if apiEnabled {
+		if c.Relay.Listen == "" {
+			return fmt.Errorf("relay.listen is required")
 		}
-	}
+		if c.Relay.PublicPort < 1 || c.Relay.PublicPort > 65535 {
+			return fmt.Errorf("relay.publicPort must be between 1 and 65535, got %d", c.Relay.PublicPort)
+		}
+		if c.Relay.DialTimeout <= 0 {
+			return fmt.Errorf("relay.dialTimeout must be positive")
+		}
+		if c.Relay.SNITimeout <= 0 {
+			return fmt.Errorf("relay.sniTimeout must be positive")
+		}
+		if c.Relay.MaxClientHelloBytes <= 0 {
+			return fmt.Errorf("relay.maxClientHelloBytes must be positive")
+		}
+		if c.Relay.MaxConnections < 0 {
+			return fmt.Errorf("relay.maxConnections must not be negative")
+		}
+		if len(c.Relay.Upstreams) == 0 && c.Relay.DefaultUpstream == "" {
+			return fmt.Errorf("at least one relay.upstreams rule or relay.defaultUpstream is required")
+		}
+		if c.Relay.DefaultUpstream != "" {
+			if err := validateTarget("relay.defaultUpstream", c.Relay.DefaultUpstream); err != nil {
+				return err
+			}
+		}
 
-	seen := make(map[string]struct{}, len(c.Relay.Upstreams))
-	for _, rule := range c.Relay.Upstreams {
-		if rule.SNI == "" {
-			return fmt.Errorf("relay.upstreams entry is missing sni")
+		seen := make(map[string]struct{}, len(c.Relay.Upstreams))
+		for _, rule := range c.Relay.Upstreams {
+			if rule.SNI == "" {
+				return fmt.Errorf("relay.upstreams entry is missing sni")
+			}
+			if err := validateTarget("relay.upstreams."+rule.SNI, rule.Target); err != nil {
+				return err
+			}
+			if _, duplicate := seen[rule.SNI]; duplicate {
+				return fmt.Errorf("relay.upstreams contains duplicate sni %q", rule.SNI)
+			}
+			seen[rule.SNI] = struct{}{}
 		}
-		if err := validateTarget("relay.upstreams."+rule.SNI, rule.Target); err != nil {
-			return err
-		}
-		if _, duplicate := seen[rule.SNI]; duplicate {
-			return fmt.Errorf("relay.upstreams contains duplicate sni %q", rule.SNI)
-		}
-		seen[rule.SNI] = struct{}{}
 	}
 
 	if c.Discovery.Enabled {
@@ -254,7 +270,7 @@ func (c *Config) Validate() error {
 		if c.Discovery.RegistrationToken == "" {
 			return fmt.Errorf("discovery.registrationToken is required when discovery is enabled")
 		}
-		if c.Relay.PublicHost == "" {
+		if apiEnabled && c.Relay.PublicHost == "" {
 			return fmt.Errorf("relay.publicHost is required when discovery is enabled")
 		}
 		if c.Relay.ID == "" {

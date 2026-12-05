@@ -43,7 +43,7 @@ func TestCatalog_ListRelaysWithTCPEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatalf("List() error = %v", err)
 	}
-	want := []Relay{{ID: "jp-01", Endpoint: "relay-jp.solian.app", Port: 443, Region: "jp", Weight: 2, Healthy: true}}
+	want := []Relay{{ID: "jp-01", Endpoint: "relay-jp.solian.app", Port: 443, Region: "jp", Weight: 2, Healthy: true, API: true}}
 	if !reflect.DeepEqual(relays, want) {
 		t.Fatalf("List() = %+v, want %+v", relays, want)
 	}

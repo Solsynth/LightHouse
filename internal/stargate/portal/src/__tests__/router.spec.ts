@@ -1,25 +1,28 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import router from '@/router/index'
+import router, { externalSignInUrl } from '@/router/index'
 
-describe('admin router gating', () => {
+describe('portal router gating', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
-  it('redirects signed-out visitors to sign-in', async () => {
+  it('redirects signed-out visitors to id.solian.app/sign-in with redirectUri', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn<() => Promise<Response>>(async () => new Response(null, { status: 401 })),
     )
+    const assign = vi.fn<(url: string) => void>()
+    vi.stubGlobal('location', { ...window.location, origin: 'https://adm.solian.app', assign })
 
     await router.push('/admin')
-    expect(router.currentRoute.value.name).toBe('sign-in')
+    expect(assign).toHaveBeenCalledWith(externalSignInUrl('/admin'))
   })
 
   it('sends non-superuser sessions to access-denied', async () => {

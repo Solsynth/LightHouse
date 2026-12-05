@@ -244,3 +244,46 @@ func TestNormalizeFilesConfig(t *testing.T) {
 		t.Fatalf("normalized files = %+v", files)
 	}
 }
+
+func fileOnlyConfig(t *testing.T) *Config {
+	t.Helper()
+	cfg := validConfig()
+	disabled := false
+	cfg.Relay.APIEnabled = &disabled
+	cfg.Relay.Files = validFilesConfig(t)
+	cfg.Relay.Listen = ""
+	cfg.Relay.PublicHost = ""
+	cfg.Relay.PublicPort = 0
+	cfg.Relay.DialTimeout = 0
+	cfg.Relay.SNITimeout = 0
+	cfg.Relay.MaxClientHelloBytes = 0
+	cfg.Relay.DefaultUpstream = ""
+	cfg.Relay.Upstreams = nil
+	return cfg
+}
+
+func TestValidateFileOnlyRelayConfig(t *testing.T) {
+	if err := fileOnlyConfig(t).Validate(); err != nil {
+		t.Fatalf("file-only relay rejected: %v", err)
+	}
+}
+
+func TestFileOnlyRelayRequiresFiles(t *testing.T) {
+	cfg := fileOnlyConfig(t)
+	cfg.Relay.Files.Enabled = false
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("a file-only relay without files enabled must be rejected")
+	}
+}
+
+func TestRelayAPIDefaultsOn(t *testing.T) {
+	if !validConfig().Relay.APIOn() {
+		t.Fatal("an absent apiEnabled value must keep the L4 relay enabled")
+	}
+	disabled := false
+	cfg := validConfig()
+	cfg.Relay.APIEnabled = &disabled
+	if cfg.Relay.APIOn() {
+		t.Fatal("apiEnabled=false must disable the L4 relay")
+	}
+}

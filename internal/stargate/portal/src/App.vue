@@ -2,12 +2,12 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Moon16, Sun16, UserAvatar16 } from '@carbon/icons-vue'
 import { useI18n } from 'vue-i18n'
-import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
+import { RouterLink, RouterView, useRoute } from 'vue-router'
 
 import { useNoticeStore } from '@/stores/notice'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
-import { applyRouteTitle } from '@/router'
+import { applyRouteTitle, externalSignInUrl } from '@/router'
 import { apiUrl } from '@/lib/api/client'
 import type { Locale } from '@/lib/prefs'
 import ElevationSheet from '@/components/ElevationSheet.vue'
@@ -20,7 +20,6 @@ const notice = useNoticeStore()
 const ui = useUiStore()
 const { t, locale } = useI18n()
 const route = useRoute()
-const router = useRouter()
 
 const booting = computed(() => route.matched.length === 0)
 const fullBleed = computed(() => Boolean(route.meta.fullBleed))
@@ -48,7 +47,7 @@ async function signOut() {
   menuOpen.value = false
   await session.signOut()
   notice.ok(t('app.sessionEnded'))
-  await router.push('/sign-in')
+  window.location.assign(externalSignInUrl('/admin'))
 }
 
 onMounted(() => document.addEventListener('click', closeMenuOutside))

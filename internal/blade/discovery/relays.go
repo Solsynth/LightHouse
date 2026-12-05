@@ -20,17 +20,19 @@ const (
 	metadataFilesEnabled = "files_enabled"
 	metadataFilesBaseURL = "files_base_url"
 	metadataFilesHealthy = "files_healthy"
+	metadataAPIEnabled   = "api_enabled"
 )
 
-// Relay is one L4 relay node as exposed to clients. Endpoint is the host only;
-// clients add Port themselves.
+// Relay is one relay node as exposed to clients. Endpoint is the host only;
+// clients add Port themselves. File-only relays omit both and set API=false.
 type Relay struct {
 	ID       string      `json:"id"`
-	Endpoint string      `json:"endpoint"`
-	Port     int         `json:"port"`
+	Endpoint string      `json:"endpoint,omitempty"`
+	Port     int         `json:"port,omitempty"`
 	Region   string      `json:"region"`
 	Weight   int32       `json:"weight"`
 	Healthy  bool        `json:"healthy"`
+	API      bool        `json:"api"`
 	Files    *RelayFiles `json:"files,omitempty"`
 }
 
@@ -58,9 +60,19 @@ func NewCatalog(registry *Registry, serviceName string) *Catalog {
 	return &Catalog{registry: registry, serviceName: strings.ToLower(strings.TrimSpace(serviceName))}
 }
 
-// List returns every registered relay, sorted by id, skipping instances whose
-// tcp endpoint is missing or unparsable. The result is never nil.
+// List returns every API-capable relay, sorted by id. File-only relays are
+// excluded: clients dial the returned endpoint and port as an L4 relay.
 func (c *Catalog) List(ctx context.Context) ([]Relay, error) {
+	return c.list(ctx, false)
+}
+
+// ListFiles returns every relay that advertises a file cache, including
+// file-only nodes without an L4 tcp endpoint. The result is never nil.
+func (c *Catalog) ListFiles(ctx context.Context) ([]Relay, error) {
+	return c.list(ctx, true)
+}
+
+func (c *Catalog) list(ctx context.Context, filesOnly bool) ([]Relay, error) {
 	relays := make([]Relay, 0)
 	if c == nil || c.registry == nil {
 		return relays, nil
@@ -73,36 +85,55 @@ func (c *Catalog) List(ctx context.Context) ([]Relay, error) {
 
 	relays = make([]Relay, 0, len(instances))
 	for _, instance := range instances {
-		host, port, ok := relayAddress(instance)
+		relay, ok := projectRelay(instance)
 		if !ok {
-			logging.Log.Debug().
-				Str("service", c.serviceName).
-				Str("instance", instance.GetInstanceId()).
-				Str("tcp", Endpoint(instance, "tcp")).
-				Msg("Skipping relay instance without a usable tcp endpoint")
 			continue
 		}
-		relay := Relay{
-			ID:       instance.GetInstanceId(),
-			Endpoint: host,
-			Port:     port,
-			Region:   instance.GetMetadata()[metadataRegion],
-			Weight:   instance.GetWeight(),
-			Healthy:  instance.GetHealthy(),
-		}
-		if baseURL, ok := normalizeRelayFilesBaseURL(instance.GetMetadata()[metadataFilesBaseURL]); ok &&
-			instance.GetMetadata()[metadataFilesEnabled] == "true" {
-			relay.Files = &RelayFiles{
-				Enabled: true,
-				BaseURL: baseURL,
-				Healthy: instance.GetMetadata()[metadataFilesHealthy] == "true",
+		if filesOnly {
+			if relay.Files == nil {
+				continue
 			}
+		} else if !relay.API {
+			continue
 		}
 		relays = append(relays, relay)
 	}
 
 	sort.Slice(relays, func(i, j int) bool { return relays[i].ID < relays[j].ID })
 	return relays, nil
+}
+
+// projectRelay maps one registry instance to the public shape. A node with
+// neither an L4 endpoint nor a file cache is not useful to any client.
+func projectRelay(instance *gen.DyServiceInstance) (Relay, bool) {
+	host, port, hasTCP := relayAddress(instance)
+	relay := Relay{
+		ID:      instance.GetInstanceId(),
+		Region:  instance.GetMetadata()[metadataRegion],
+		Weight:  instance.GetWeight(),
+		Healthy: instance.GetHealthy(),
+	}
+	if hasTCP {
+		relay.Endpoint = host
+		relay.Port = port
+	}
+	if baseURL, ok := normalizeRelayFilesBaseURL(instance.GetMetadata()[metadataFilesBaseURL]); ok &&
+		instance.GetMetadata()[metadataFilesEnabled] == "true" {
+		relay.Files = &RelayFiles{
+			Enabled: true,
+			BaseURL: baseURL,
+			Healthy: instance.GetMetadata()[metadataFilesHealthy] == "true",
+		}
+	}
+	relay.API = hasTCP && instance.GetMetadata()[metadataAPIEnabled] != "false"
+	if !relay.API && relay.Files == nil {
+		logging.Log.Debug().
+			Str("instance", instance.GetInstanceId()).
+			Str("tcp", Endpoint(instance, "tcp")).
+			Msg("Skipping relay instance with neither an API nor a file endpoint")
+		return Relay{}, false
+	}
+	return relay, true
 }
 
 // relayAddress parses the instance's tcp endpoint into host and port.

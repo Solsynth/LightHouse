@@ -100,12 +100,13 @@ func NewRegistration(cfg Config, health HealthFunc) (*Registration, error) {
 
 // relayRegistration is the payload the gateway stores for this relay.
 type relayRegistration struct {
-	Endpoint string                  `json:"endpoint"`
-	Port     int                     `json:"port"`
-	Region   string                  `json:"region"`
-	Weight   int32                   `json:"weight"`
-	Healthy  bool                    `json:"healthy"`
-	Files    *relayFilesRegistration `json:"files,omitempty"`
+	Endpoint   string                  `json:"endpoint"`
+	Port       int                     `json:"port"`
+	Region     string                  `json:"region"`
+	Weight     int32                   `json:"weight"`
+	Healthy    bool                    `json:"healthy"`
+	APIEnabled *bool                   `json:"api_enabled,omitempty"`
+	Files      *relayFilesRegistration `json:"files,omitempty"`
 }
 
 // relayFilesRegistration advertises the relay's HTTP file endpoint to clients.
@@ -165,12 +166,16 @@ func (r *Registration) Run(ctx context.Context) {
 func (r *Registration) publish(ctx context.Context) (time.Duration, error) {
 	failures := r.reportHealth(ctx)
 	r.logHealthChange(failures)
+	apiEnabled := r.cfg.Relay.APIOn()
 	report := relayRegistration{
-		Endpoint: r.cfg.Relay.PublicHost,
-		Port:     r.cfg.Relay.PublicPort,
-		Region:   r.cfg.Relay.Region,
-		Weight:   r.cfg.Relay.Weight,
-		Healthy:  len(failures) == 0,
+		Region:     r.cfg.Relay.Region,
+		Weight:     r.cfg.Relay.Weight,
+		Healthy:    len(failures) == 0,
+		APIEnabled: &apiEnabled,
+	}
+	if apiEnabled {
+		report.Endpoint = r.cfg.Relay.PublicHost
+		report.Port = r.cfg.Relay.PublicPort
 	}
 	if r.filesClient != nil {
 		healthy := r.filesHealthy(ctx)

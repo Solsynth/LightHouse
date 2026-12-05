@@ -1,8 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
-import type { LocationQuery, RouteMeta } from 'vue-router'
+import type { RouteMeta } from 'vue-router'
 
 import { MODULES } from '@/lib/modules'
-import { requestedLanding } from '@/lib/signInTarget'
 import { i18n } from '@/lib/i18n'
 import { StargateError } from '@/lib/api/client'
 import { useModulesStore } from '@/stores/modules'
@@ -15,12 +14,21 @@ declare module 'vue-router' {
   }
 }
 
-const SESSION_TOKEN_PARAMS = ['token', 'refreshToken', 'expiresIn', 'refreshExpiresIn'] as const
+export function stargateWebOrigin(): string {
+  return (import.meta.env.VITE_STARGATE_WEB_URL || 'https://id.solian.app')
+    .trim()
+    .replace(/\/+$/, '')
+}
 
-function withoutTokenParams(query: LocationQuery): LocationQuery {
-  const rest: LocationQuery = { ...query }
-  for (const key of SESSION_TOKEN_PARAMS) delete rest[key]
-  return rest
+/**
+ * Builds the shared Solarpass sign-in URL (`id.solian.app/sign-in?redirectUri=...`).
+ * Because `adm.solian.app` and `id.solian.app` share `.solian.app` cookies, signing
+ * in there sets the session cookie for Portal and redirects right back.
+ */
+export function externalSignInUrl(returnPath = '/admin'): string {
+  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://adm.solian.app'
+  const returnUrl = new URL(returnPath, origin).toString()
+  return `${stargateWebOrigin()}/sign-in?redirectUri=${encodeURIComponent(returnUrl)}`
 }
 
 const adminMeta = (titleKey: string, modules: string[] = [MODULES.admin]) => ({
@@ -37,24 +45,6 @@ const router = createRouter({
     {
       path: '/',
       redirect: '/admin',
-    },
-    {
-      path: '/sign-in',
-      name: 'sign-in',
-      component: () => import('@/views/SignInView.vue'),
-      meta: { public: true, narrow: true, titleKey: 'app.titles.signIn' },
-    },
-    {
-      path: '/auth/callback/:provider',
-      name: 'auth-callback',
-      component: () => import('@/views/CallbackView.vue'),
-      meta: { public: true, narrow: true, titleKey: 'app.titles.continuingSignIn' },
-    },
-    {
-      path: '/auth/success',
-      name: 'auth-landing',
-      component: () => import('@/views/AuthLandingView.vue'),
-      meta: { public: true, narrow: true, titleKey: 'app.titles.continuingSignIn' },
     },
     {
       path: '/access-denied',
@@ -212,9 +202,6 @@ const router = createRouter({
 
 router.beforeEach(async (to) => {
   const session = useSessionStore()
-  if (SESSION_TOKEN_PARAMS.some((key) => to.query[key] !== undefined)) {
-    return { path: to.path, query: withoutTokenParams(to.query), hash: to.hash, replace: true }
-  }
   if (session.loading) {
     try {
       await session.load()
@@ -231,16 +218,10 @@ router.beforeEach(async (to) => {
   await modules.load()
 
   if (!to.meta.public && !session.signedIn) {
-    return { name: 'sign-in', query: { next: to.fullPath } }
-  }
-  if (
-    to.name === 'sign-in' &&
-    session.signedIn &&
-    requestedLanding(to.query) === ''
-  ) {
-    return session.account?.is_superuser === true
-      ? { name: 'admin' }
-      : { name: 'access-denied' }
+    if (typeof window !== 'undefined') {
+      window.location.assign(externalSignInUrl(to.fullPath))
+    }
+    return false
   }
   if (to.meta.admin && session.account?.is_superuser !== true) {
     return { name: 'access-denied' }

@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -374,5 +375,72 @@ func TestRelayAPIRejectsInvalidFilesBaseURL(t *testing.T) {
 	}
 	if len(instances) != 0 {
 		t.Fatalf("instances = %d, want none after rejected registrations", len(instances))
+	}
+}
+
+func TestRelayAPIRegistersFileOnlyRelay(t *testing.T) {
+	router, registry, catalog := newRelayTestRouter(t)
+
+	recorder := relayRequest(t, router, http.MethodPut, "/relays/cdn-01", relayTestToken, map[string]any{
+		"api_enabled": false,
+		"region":      "jp",
+		"healthy":     true,
+		"files": map[string]any{
+			"enabled":  true,
+			"base_url": "https://cdn-jp.solian.app",
+			"healthy":  true,
+		},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	instances, err := registry.List(t.Context(), "relay")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(instances) != 1 {
+		t.Fatalf("instances = %d, want 1", len(instances))
+	}
+	if endpoint := Endpoint(instances[0], "tcp"); endpoint != "" {
+		t.Fatalf("tcp endpoint = %q, want none for a file-only relay", endpoint)
+	}
+	if instances[0].GetMetadata()[metadataAPIEnabled] != "false" {
+		t.Fatalf("metadata = %+v, want api_enabled=false", instances[0].GetMetadata())
+	}
+
+	apiRelays, err := catalog.List(t.Context())
+	if err != nil {
+		t.Fatalf("catalog List() error = %v", err)
+	}
+	if len(apiRelays) != 0 {
+		t.Fatalf("API catalog = %+v, want no file-only relay", apiRelays)
+	}
+	fileRelays, err := catalog.ListFiles(t.Context())
+	if err != nil {
+		t.Fatalf("catalog ListFiles() error = %v", err)
+	}
+	if len(fileRelays) != 1 || fileRelays[0].API || fileRelays[0].Endpoint != "" || fileRelays[0].Files == nil {
+		t.Fatalf("file catalog = %+v", fileRelays)
+	}
+
+	payload, err := json.Marshal(fileRelays[0])
+	if err != nil {
+		t.Fatalf("marshal file relay: %v", err)
+	}
+	if strings.Contains(string(payload), `"endpoint"`) || !strings.Contains(string(payload), `"api":false`) {
+		t.Fatalf("file-only JSON = %s, want no endpoint and api=false", payload)
+	}
+}
+
+func TestRelayAPIRejectsFileOnlyWithoutFiles(t *testing.T) {
+	router, _, _ := newRelayTestRouter(t)
+
+	recorder := relayRequest(t, router, http.MethodPut, "/relays/cdn-01", relayTestToken, map[string]any{
+		"api_enabled": false,
+		"healthy":     true,
+	})
+	if recorder.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400; body = %s", recorder.Code, recorder.Body.String())
 	}
 }

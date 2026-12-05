@@ -323,3 +323,38 @@ func TestRegistrationAdvertisesUnhealthyFiles(t *testing.T) {
 		t.Fatalf("files registration = %+v, want healthy=false for a failing origin", files)
 	}
 }
+
+func TestRegistrationPublishesFileOnlyRelay(t *testing.T) {
+	gateway := &fakeGateway{leaseMillis: time.Now().Add(30 * time.Second).UnixMilli()}
+	server := httptest.NewServer(gateway.handler())
+	defer server.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer origin.Close()
+
+	cfg := filesRegistrationConfig(t, server.URL, origin.URL)
+	disabled := false
+	cfg.Relay.APIEnabled = &disabled
+	cfg.Relay.PublicHost = ""
+	cfg.Relay.PublicPort = 0
+	registration, err := NewRegistration(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewRegistration() error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go registration.Run(ctx)
+
+	_ = waitForFilesRegistration(t, gateway)
+	registrations, _, _ := gateway.snapshot()
+	first := registrations[0]
+	if first.APIEnabled == nil || *first.APIEnabled {
+		t.Fatalf("api_enabled = %v, want false", first.APIEnabled)
+	}
+	if first.Endpoint != "" || first.Port != 0 {
+		t.Fatalf("endpoint = %q:%d, want no L4 address", first.Endpoint, first.Port)
+	}
+}
