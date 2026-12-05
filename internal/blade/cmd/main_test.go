@@ -116,7 +116,12 @@ func newRelayTestCatalog(t *testing.T) *discovery.Catalog {
 		InstanceId: "jp-01",
 		Weight:     3,
 		Endpoints:  map[string]string{"tcp": "relay-jp.solian.app:443"},
-		Metadata:   map[string]string{"region": "jp"},
+		Metadata: map[string]string{
+			"region":         "jp",
+			"files_enabled":  "true",
+			"files_base_url": "https://cdn-jp.solian.app",
+			"files_healthy":  "true",
+		},
 	}, time.Minute, true); err != nil {
 		t.Fatalf("RegisterSelfReported() error = %v", err)
 	}
@@ -141,6 +146,9 @@ func TestRelaysEndpointServesCatalogAnonymously(t *testing.T) {
 		if !strings.Contains(recorder.Body.String(), field) {
 			t.Fatalf("anonymous body = %s, want the client discovery field %s", recorder.Body.String(), field)
 		}
+	}
+	if !strings.Contains(recorder.Body.String(), `"files":{"enabled":true,"base_url":"https://cdn-jp.solian.app","healthy":true}`) {
+		t.Fatalf("anonymous body = %s, want the nested files capability", recorder.Body.String())
 	}
 }
 

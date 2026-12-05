@@ -279,3 +279,100 @@ func TestRegisterSelfReportedKeepsReportedHealth(t *testing.T) {
 		t.Fatal("Register must leave probing ownership of health")
 	}
 }
+
+func TestRelayAPIRegistersFilesCapability(t *testing.T) {
+	router, registry, catalog := newRelayTestRouter(t)
+
+	recorder := relayRequest(t, router, http.MethodPut, "/relays/jp-01", relayTestToken, map[string]any{
+		"endpoint": "relay-jp.solian.app",
+		"port":     443,
+		"region":   "JP",
+		"healthy":  true,
+		"files": map[string]any{
+			"enabled":  true,
+			"base_url": "https://cdn-jp.solian.app/",
+			"healthy":  true,
+		},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	instances, err := registry.List(t.Context(), "relay")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(instances) != 1 {
+		t.Fatalf("instances = %d, want 1", len(instances))
+	}
+	metadata := instances[0].GetMetadata()
+	if metadata[metadataRegion] != "jp" {
+		t.Fatalf("region metadata = %q, want jp", metadata[metadataRegion])
+	}
+	if metadata[metadataFilesEnabled] != "true" ||
+		metadata[metadataFilesBaseURL] != "https://cdn-jp.solian.app" ||
+		metadata[metadataFilesHealthy] != "true" {
+		t.Fatalf("files metadata = %+v", metadata)
+	}
+
+	relays, err := catalog.List(t.Context())
+	if err != nil {
+		t.Fatalf("catalog List() error = %v", err)
+	}
+	if len(relays) != 1 || relays[0].Files == nil {
+		t.Fatalf("catalog = %+v, want a nested files capability", relays)
+	}
+	if !relays[0].Files.Enabled || relays[0].Files.BaseURL != "https://cdn-jp.solian.app" || !relays[0].Files.Healthy {
+		t.Fatalf("catalog files = %+v", relays[0].Files)
+	}
+
+	payload, err := json.Marshal(relays[0])
+	if err != nil {
+		t.Fatalf("marshal relay: %v", err)
+	}
+	var decoded struct {
+		Files *struct {
+			Enabled bool   `json:"enabled"`
+			BaseURL string `json:"base_url"`
+			Healthy bool   `json:"healthy"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("decode relay: %v", err)
+	}
+	if decoded.Files == nil || !decoded.Files.Enabled ||
+		decoded.Files.BaseURL != "https://cdn-jp.solian.app" || !decoded.Files.Healthy {
+		t.Fatalf("JSON relay = %s, want the nested files object", payload)
+	}
+}
+
+func TestRelayAPIRejectsInvalidFilesBaseURL(t *testing.T) {
+	router, registry, _ := newRelayTestRouter(t)
+
+	for name, baseURL := range map[string]string{
+		"relative": "cdn-jp.solian.app",
+		"query":    "https://cdn-jp.solian.app?x=1",
+		"fragment": "https://cdn-jp.solian.app#x",
+		"scheme":   "ftp://cdn-jp.solian.app",
+	} {
+		recorder := relayRequest(t, router, http.MethodPut, "/relays/jp-01", relayTestToken, map[string]any{
+			"endpoint": "relay-jp.solian.app",
+			"port":     443,
+			"files": map[string]any{
+				"enabled":  true,
+				"base_url": baseURL,
+			},
+		})
+		if recorder.Code != http.StatusBadRequest {
+			t.Errorf("%s base URL: status = %d, want 400; body = %s", name, recorder.Code, recorder.Body.String())
+		}
+	}
+
+	instances, err := registry.List(t.Context(), "relay")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(instances) != 0 {
+		t.Fatalf("instances = %d, want none after rejected registrations", len(instances))
+	}
+}

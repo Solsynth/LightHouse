@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"net/url"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 	"srv.solsynth.dev/sosys/blade/logging"
 )
@@ -49,11 +50,19 @@ func (a *RelayAPI) RegisterRoutes(r gin.IRouter) {
 
 // relayRegistration is the self-reported state of one relay node.
 type relayRegistration struct {
-	Endpoint string `json:"endpoint"`
-	Port     int    `json:"port"`
-	Region   string `json:"region"`
-	Weight   int32  `json:"weight"`
-	Healthy  bool   `json:"healthy"`
+	Endpoint string                  `json:"endpoint"`
+	Port     int                     `json:"port"`
+	Region   string                  `json:"region"`
+	Weight   int32                   `json:"weight"`
+	Healthy  bool                    `json:"healthy"`
+	Files    *relayFilesRegistration `json:"files,omitempty"`
+}
+
+// relayFilesRegistration is the optional HTTP file cache a relay advertises.
+type relayFilesRegistration struct {
+	Enabled bool   `json:"enabled"`
+	BaseURL string `json:"base_url"`
+	Healthy bool   `json:"healthy"`
 }
 
 // upsert registers a relay or renews its lease, carrying the relay's own health
@@ -98,8 +107,22 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 			"tcp": net.JoinHostPort(host, strconv.Itoa(body.Port)),
 		},
 	}
+	metadata := make(map[string]string, 4)
 	if region := strings.ToLower(strings.TrimSpace(body.Region)); region != "" {
-		instance.Metadata = map[string]string{"region": region}
+		metadata[metadataRegion] = region
+	}
+	if body.Files != nil && body.Files.Enabled {
+		baseURL, ok := normalizeRelayFilesBaseURL(body.Files.BaseURL)
+		if !ok {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "relay files base_url must be an absolute http(s) URL without a query or fragment"})
+			return
+		}
+		metadata[metadataFilesEnabled] = "true"
+		metadata[metadataFilesBaseURL] = baseURL
+		metadata[metadataFilesHealthy] = strconv.FormatBool(body.Files.Healthy)
+	}
+	if len(metadata) > 0 {
+		instance.Metadata = metadata
 	}
 
 	_, expiresAt, err := a.registry.RegisterSelfReported(
@@ -159,4 +182,18 @@ func (a *RelayAPI) authorize(c *gin.Context) bool {
 		return false
 	}
 	return true
+}
+
+// normalizeRelayFilesBaseURL accepts an absolute http(s) URL with no query or
+// fragment and returns it without a trailing slash.
+func normalizeRelayFilesBaseURL(raw string) (string, bool) {
+	trimmed := strings.TrimSpace(raw)
+	parsed, err := url.Parse(trimmed)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return "", false
+	}
+	if parsed.RawQuery != "" || parsed.Fragment != "" {
+		return "", false
+	}
+	return strings.TrimRight(trimmed, "/"), true
 }

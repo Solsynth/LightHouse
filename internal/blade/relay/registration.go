@@ -23,7 +23,7 @@ const (
 	deregisterTimeout       = 5 * time.Second
 	defaultRenewalInterval  = 10 * time.Second
 	maxRegistrationBody     = 4 << 10
-	filesHealthTimeout     = 5 * time.Second
+	filesHealthTimeout      = 5 * time.Second
 )
 
 // HealthFunc reports the upstreams this relay cannot reach right now, keyed by
@@ -129,17 +129,8 @@ func (r *Registration) Run(ctx context.Context) {
 	for {
 		interval, err := r.publish(ctx)
 		if err == nil {
-	Files    *relayFilesRegistration `json:"files,omitempty"`
 			r.setRegistered(true)
 			retryDelay = registrationRetryDelay
-
-// relayFilesRegistration advertises the relay's HTTP file endpoint to clients.
-// Healthy reflects the file origin only; it never flips the relay itself.
-type relayFilesRegistration struct {
-	Enabled bool   `json:"enabled"`
-	BaseURL string `json:"base_url"`
-	Healthy bool   `json:"healthy"`
-}
 			interval = r.renewLoop(ctx, interval)
 			if ctx.Err() != nil {
 				return
@@ -180,6 +171,15 @@ func (r *Registration) publish(ctx context.Context) (time.Duration, error) {
 		Region:   r.cfg.Relay.Region,
 		Weight:   r.cfg.Relay.Weight,
 		Healthy:  len(failures) == 0,
+	}
+	if r.filesClient != nil {
+		healthy := r.filesHealthy(ctx)
+		r.logFilesHealthChange(healthy)
+		report.Files = &relayFilesRegistration{
+			Enabled: true,
+			BaseURL: r.cfg.Relay.Files.PublicBaseURL,
+			Healthy: healthy,
+		}
 	}
 	payload, err := json.Marshal(report)
 	if err != nil {
@@ -347,4 +347,51 @@ func (r *Registration) isRegistered() bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.registered
+}
+
+// filesHealthy probes the file origin's health document. A down file origin
+// makes this relay a poor CDN choice, but L4 routing still works, so the
+// result is advertised separately from the relay's own health.
+func (r *Registration) filesHealthy(ctx context.Context) bool {
+	if r.filesClient == nil || r.filesHealthURL == "" {
+		return false
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, r.filesHealthURL, nil)
+	if err != nil {
+		return false
+	}
+	response, err := r.filesClient.Do(request)
+	if err != nil {
+		return false
+	}
+	defer response.Body.Close()
+	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxRegistrationBody))
+	return response.StatusCode >= 200 && response.StatusCode < 300
+}
+
+// logFilesHealthChange logs a file-origin transition once, mirroring the
+// upstream health log so a flapping origin does not flood the log.
+func (r *Registration) logFilesHealthChange(healthy bool) {
+	r.mu.Lock()
+	changed := r.filesReported == nil || *r.filesReported != healthy
+	r.filesReported = &healthy
+	r.mu.Unlock()
+
+	if !changed {
+		return
+	}
+	if healthy {
+		logging.Log.Info().Str("instance", r.cfg.Relay.ID).Msg("Relay file origin reachable")
+		return
+	}
+	logging.Log.Warn().
+		Str("instance", r.cfg.Relay.ID).
+		Str("healthUrl", r.filesHealthURL).
+		Msg("Relay file origin unreachable")
+}
+
+// joinURL appends a path suffix to an absolute base URL without doubling the
+// separator.
+func joinURL(base, suffix string) string {
+	return strings.TrimRight(base, "/") + "/" + strings.TrimLeft(suffix, "/")
 }

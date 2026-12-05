@@ -22,6 +22,7 @@ import (
 	sharedcache "src.solsynth.dev/sosys/lighthouse/shared/pkg/cache"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
+	"src.solsynth.dev/sosys/filesystem/cdn"
 	"src.solsynth.dev/sosys/filesystem/config"
 	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/database"
@@ -55,6 +56,7 @@ type Runtime struct {
 	discoveryReg      *shareddiscovery.Registration
 	discoveryProvider *shareddiscovery.RemoteProvider
 	discoveryConn     *grpc.ClientConn
+	cdn               *cdn.Service
 
 	resolution *module.Resolution
 }
@@ -190,12 +192,25 @@ func New(ctx context.Context, cfg *config.Config, mode string, factories []modul
 		services.Publisher = core.BusPublisher{Bus: bus}
 	}
 
+	var cdnService *cdn.Service
+	if cfg.Files.CDN.Enabled {
+		cdnService, err = cdn.New(cfg.Files.CDN)
+		if err != nil {
+			return nil, err
+		}
+		files.SetCDN(cdnService)
+	}
+
 	runtime := &Runtime{
 		Config: cfg, Mode: mode, Core: services,
 		db: db, redis: redisClient, natsConn: natsConn,
 		resolution: resolution,
+		cdn:        cdnService,
 	}
 	if err := runtime.setupDiscovery(); err != nil {
+		if cdnService != nil {
+			cdnService.Close()
+		}
 		if natsConn != nil {
 			natsConn.Close()
 		}
@@ -345,6 +360,9 @@ func (r *Runtime) Run(ctx context.Context) error {
 
 	if err := r.serve(ctx, host); err != nil {
 		return err
+	}
+	if r.cdn != nil {
+		r.cdn.Start(ctx)
 	}
 
 	if r.discoveryReg != nil {
@@ -497,6 +515,9 @@ func (r *Runtime) Stop(ctx context.Context) error {
 	}
 	if r.natsConn != nil {
 		r.natsConn.Close()
+	}
+	if r.cdn != nil {
+		r.cdn.Close()
 	}
 	if r.redis != nil {
 		_ = r.redis.Close()

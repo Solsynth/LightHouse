@@ -240,3 +240,86 @@ func TestNewRegistrationRejectsRelativeURL(t *testing.T) {
 		t.Fatal("NewRegistration() must reject a relative discovery.url")
 	}
 }
+
+func filesRegistrationConfig(t *testing.T, gatewayURL, originURL string) Config {
+	t.Helper()
+	cfg := registrationConfig(t, gatewayURL)
+	cfg.Relay.Files = FilesConfig{
+		Enabled:       true,
+		PublicBaseURL: "https://cdn-jp.solian.app",
+		Origin:        originURL,
+		HealthPath:    "/health",
+	}
+	return cfg
+}
+
+func waitForFilesRegistration(t *testing.T, gateway *fakeGateway) relayFilesRegistration {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		registrations, _, _ := gateway.snapshot()
+		if len(registrations) > 0 && registrations[0].Files != nil {
+			return *registrations[0].Files
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("relay never registered a files capability")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
+func TestRegistrationAdvertisesHealthyFiles(t *testing.T) {
+	gateway := &fakeGateway{leaseMillis: time.Now().Add(30 * time.Second).UnixMilli()}
+	server := httptest.NewServer(gateway.handler())
+	defer server.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/health" {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer origin.Close()
+
+	cfg := filesRegistrationConfig(t, server.URL, origin.URL)
+	registration, err := NewRegistration(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewRegistration() error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go registration.Run(ctx)
+
+	files := waitForFilesRegistration(t, gateway)
+	if !files.Enabled || files.BaseURL != "https://cdn-jp.solian.app" || !files.Healthy {
+		t.Fatalf("files registration = %+v, want enabled, healthy, and the public base URL", files)
+	}
+}
+
+func TestRegistrationAdvertisesUnhealthyFiles(t *testing.T) {
+	gateway := &fakeGateway{leaseMillis: time.Now().Add(30 * time.Second).UnixMilli()}
+	server := httptest.NewServer(gateway.handler())
+	defer server.Close()
+
+	origin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer origin.Close()
+
+	cfg := filesRegistrationConfig(t, server.URL, origin.URL)
+	registration, err := NewRegistration(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewRegistration() error = %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go registration.Run(ctx)
+
+	files := waitForFilesRegistration(t, gateway)
+	if files.Healthy {
+		t.Fatalf("files registration = %+v, want healthy=false for a failing origin", files)
+	}
+}

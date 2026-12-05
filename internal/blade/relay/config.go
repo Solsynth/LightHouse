@@ -318,4 +318,22 @@ func validateFilesURL(field, value string) error {
 		return fmt.Errorf("%s must not carry a query or fragment, got %q", field, value)
 	}
 	return nil
- }
+}
+
+func validateTarget(field, target string) error {
+	if target == "" {
+		return fmt.Errorf("%s is required", field)
+	}
+	host, port, err := net.SplitHostPort(target)
+	if err != nil {
+		return fmt.Errorf("%s must be host:port: %w", field, err)
+	}
+	if host == "" {
+		return fmt.Errorf("%s must include a host", field)
+	}
+	number, err := strconv.Atoi(port)
+	if err != nil || number < 1 || number > 65535 {
+		return fmt.Errorf("%s must include a port between 1 and 65535", field)
+	}
+	return nil
+}

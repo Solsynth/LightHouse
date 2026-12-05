@@ -57,6 +57,29 @@ func main() {
 	if err != nil {
 		logging.Log.Fatal().Err(err).Msg("Failed to build relay server")
 	}
+	var fileServer *relay.FileServer
+	var filesListener net.Listener
+	if cfg.Relay.Files.Enabled {
+		fileServer, err = relay.NewFileServer(*cfg, stats)
+		if err != nil {
+			logging.Log.Fatal().Err(err).Msg("Failed to build relay file server")
+		}
+		filesListener, err = net.Listen("tcp", cfg.Relay.Files.Listen)
+		if err != nil {
+			logging.Log.Fatal().Err(err).Str("listen", cfg.Relay.Files.Listen).Msg("Failed to listen for file cache requests")
+		}
+		logging.Log.Info().
+			Str("filesListen", cfg.Relay.Files.Listen).
+			Str("filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL).
+			Str("filesOrigin", cfg.Relay.Files.Origin).
+			Str("filesCacheDir", cfg.Relay.Files.CacheDir).
+			Msg("Relay file cache is accepting requests")
+		go func() {
+			if err := fileServer.Serve(filesListener); err != nil {
+				logging.Log.Fatal().Err(err).Msg("Relay file server stopped")
+			}
+		}()
+	}
 
 	go func() {
 		logging.Log.Info().Str("listen", cfg.Relay.Listen).Msg("Relay is accepting connections")
@@ -102,6 +125,17 @@ func main() {
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		logging.Log.Warn().Err(err).Msg("Relay server shutdown was incomplete")
 	}
+	if fileServer != nil {
+		if err := fileServer.Shutdown(shutdownCtx); err != nil {
+			logging.Log.Warn().Err(err).Msg("Relay file server shutdown was incomplete")
+		}
+		logging.Log.Info().
+			Str("filesListen", cfg.Relay.Files.Listen).
+			Str("filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL).
+			Str("filesOrigin", cfg.Relay.Files.Origin).
+			Str("filesCacheDir", cfg.Relay.Files.CacheDir).
+			Msg("Relay file cache stopped")
+	}
 	if registration != nil {
 		registration.Deregister(shutdownCtx)
 	}
@@ -138,6 +172,11 @@ func writeCounters(stats *relay.Stats) {
 		Int64("dialErrors", snapshot.DialErrors).
 		Int64("bytesUp", snapshot.BytesUp).
 		Int64("bytesDown", snapshot.BytesDown).
+		Int64("fileHits", snapshot.FileHits).
+		Int64("fileMisses", snapshot.FileMisses).
+		Int64("fileStored", snapshot.FileStored).
+		Int64("fileBytes", snapshot.FileBytes).
+		Int64("fileErrors", snapshot.FileErrors).
 		Int64("uptimeSeconds", stats.UptimeSeconds()).
 		Msg("Relay counters")
 }

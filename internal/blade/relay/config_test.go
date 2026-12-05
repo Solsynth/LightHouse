@@ -156,3 +156,91 @@ func TestLoadRejectsMissingFile(t *testing.T) {
 		t.Fatal("Load() must fail when the config file is missing")
 	}
 }
+
+func validFilesConfig(t *testing.T) FilesConfig {
+	t.Helper()
+	return FilesConfig{
+		Enabled:        true,
+		Listen:         "127.0.0.1:8080",
+		PublicBaseURL:  "https://cdn-jp.solian.app",
+		Origin:         "https://api.solian.app/drive",
+		CacheDir:       t.TempDir(),
+		CacheMaxBytes:  1 << 30,
+		CacheTTL:       time.Hour,
+		MaxObjectBytes: 1 << 20,
+		RequestTimeout: 5 * time.Second,
+		HealthPath:     "/health",
+	}
+}
+
+func TestValidateRelayFilesConfig(t *testing.T) {
+	cfg := validConfig()
+	cfg.Relay.Files = validFilesConfig(t)
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid files config rejected: %v", err)
+	}
+
+	cases := map[string]func(*FilesConfig){
+		"missing listen":           func(f *FilesConfig) { f.Listen = "" },
+		"missing public base url":  func(f *FilesConfig) { f.PublicBaseURL = "" },
+		"relative public base url": func(f *FilesConfig) { f.PublicBaseURL = "cdn-jp.solian.app" },
+		"public base url query":    func(f *FilesConfig) { f.PublicBaseURL = "https://cdn-jp.solian.app?x=1" },
+		"missing origin":           func(f *FilesConfig) { f.Origin = "" },
+		"origin fragment":          func(f *FilesConfig) { f.Origin = "https://api.solian.app/drive#x" },
+		"missing cache dir":        func(f *FilesConfig) { f.CacheDir = "" },
+		"zero cache budget":        func(f *FilesConfig) { f.CacheMaxBytes = 0 },
+		"zero cache ttl":           func(f *FilesConfig) { f.CacheTTL = 0 },
+		"zero max object":          func(f *FilesConfig) { f.MaxObjectBytes = 0 },
+		"max object above cache":   func(f *FilesConfig) { f.MaxObjectBytes = f.CacheMaxBytes + 1 },
+		"zero request timeout":     func(f *FilesConfig) { f.RequestTimeout = 0 },
+		"relative health path":     func(f *FilesConfig) { f.HealthPath = "health" },
+		"relative health url":      func(f *FilesConfig) { f.HealthURL = "health" },
+	}
+	for name, mutate := range cases {
+		cfg := validConfig()
+		cfg.Relay.Files = validFilesConfig(t)
+		mutate(&cfg.Relay.Files)
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: expected a validation error", name)
+		}
+	}
+}
+
+func TestValidateRelayFilesConfigDisabledIgnoresFields(t *testing.T) {
+	cfg := validConfig()
+	cfg.Relay.Files = FilesConfig{
+		Enabled:        false,
+		Listen:         "",
+		PublicBaseURL:  "not a url",
+		Origin:         "also not a url",
+		CacheDir:       "",
+		CacheMaxBytes:  -1,
+		CacheTTL:       -1,
+		MaxObjectBytes: -1,
+		RequestTimeout: -1,
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("disabled files config must skip file validation: %v", err)
+	}
+}
+
+func TestNormalizeFilesConfig(t *testing.T) {
+	cfg := Config{Relay: RelayConfig{Files: FilesConfig{
+		Listen:        " 127.0.0.1:8080 ",
+		PublicBaseURL: " https://cdn-jp.solian.app/ ",
+		Origin:        " https://api.solian.app/drive/ ",
+		CacheDir:      " /var/cache ",
+		HealthPath:    " health ",
+		HealthURL:     " https://health.example/ ",
+	}}}
+	cfg.Normalize()
+	files := cfg.Relay.Files
+	if files.Listen != "127.0.0.1:8080" ||
+		files.PublicBaseURL != "https://cdn-jp.solian.app" ||
+		files.Origin != "https://api.solian.app/drive" ||
+		files.CacheDir != "/var/cache" ||
+		files.HealthPath != "/health" ||
+		files.HealthURL != "https://health.example/" {
+		t.Fatalf("normalized files = %+v", files)
+	}
+}

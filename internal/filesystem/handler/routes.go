@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -424,6 +425,14 @@ func serveOpenFile(
 			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		}
 		return
+
+	}
+
+	if !isCDNOriginRequest(c) {
+		if cdnURL, ok := cdnFileURL(c, files, file, cdnVariantValues(c)); ok {
+			c.Redirect(http.StatusTemporaryRedirect, cdnURL)
+			return
+		}
 	}
 	if variant := c.Query("thumbnail"); strings.EqualFold(variant, "1") || strings.EqualFold(variant, "true") {
 		if thumb, err := resolveOpenVariant(c.Request.Context(), files, file, "system.thumbnail"); err == nil {
@@ -492,6 +501,14 @@ func fileLink(c *gin.Context, files *service.FileService, quota *service.QuotaSe
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
 		return
 	}
+	extra := url.Values{}
+	if derivedSourceID(file) == "" {
+		extra.Set("original", "1")
+	}
+	if cdnURL, ok := cdnFileURL(c, files, file, extra); ok {
+		c.JSON(http.StatusOK, gin.H{"url": cdnURL, "expires_in": int((15 * time.Minute).Seconds())})
+		return
+	}
 	url, err := signedObjectURL(c.Request.Context(), files, file, false)
 	if err != nil {
 		if errors.Is(err, errFileStorageKeyMissing) {
@@ -547,6 +564,71 @@ func derivedSourceID(file *database.CloudFile) string {
 	return ""
 }
 
+const cdnOriginHeader = "X-Blade-CDN-Origin"
+
+// isCDNOriginRequest reports whether the relay itself is fetching an object.
+// Those requests must never be redirected back to the CDN.
+func isCDNOriginRequest(c *gin.Context) bool {
+	return c != nil && strings.TrimSpace(c.GetHeader(cdnOriginHeader)) == "1"
+}
+
+// fileCacheVersion changes whenever the bytes behind a file may have changed,
+// giving every relay a key it never mistakes for an older object.
+func fileCacheVersion(file *database.CloudFile) string {
+	if file == nil {
+		return ""
+	}
+	version := ""
+	if file.Object != nil {
+		version = strings.TrimSpace(file.Object.Hash)
+	}
+	if version == "" && file.StorageKey != nil {
+		version = strings.TrimSpace(*file.StorageKey)
+	}
+	if version == "" {
+		version = file.ID
+	}
+	return version + "-" + strconv.FormatInt(file.UpdatedAt.Unix(), 10)
+}
+
+// cdnFileURL returns an edge URL only for anonymously readable files. Private
+// files keep the short-lived signed storage URL, because an edge cache cannot
+// enforce per-user ACLs.
+func cdnFileURL(c *gin.Context, files *service.FileService, file *database.CloudFile, extra url.Values) (string, bool) {
+	if file == nil || file.IsFolder {
+		return "", false
+	}
+	ctx := context.Background()
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
+	}
+	if !files.CanAccessFileMask(ctx, nil, file, service.PermRead) {
+		return "", false
+	}
+	params := make(url.Values, len(extra)+1)
+	for key, values := range extra {
+		params[key] = append([]string(nil), values...)
+	}
+	params.Set("v", fileCacheVersion(file))
+	return files.CDNURL(file.ID, params)
+}
+
+// cdnVariantValues carries the query keys that change the object a request
+// resolves to, so the relay origin repeats the same variant selection.
+var cdnVariantKeys = []string{
+	"download", "thumbnail", "original", "width", "height",
+	"fit", "gravity", "format", "quality", "preset",
+}
+
+func cdnVariantValues(c *gin.Context) url.Values {
+	values := url.Values{}
+	for _, key := range cdnVariantKeys {
+		for _, value := range c.QueryArray(key) {
+			values.Add(key, value)
+		}
+	}
+	return values
+}
 func resolveDerivedFiles(files *service.FileService, parentID, kind string) ([]database.CloudFile, error) {
 	children, err := files.GetDerivedChildren(parentID)
 	if err != nil {

@@ -14,15 +14,32 @@ import (
 // defaultRelayService is the registry service name relays register under.
 const defaultRelayService = "relay"
 
+// Relay metadata keys carrying the optional HTTP file cache capability.
+const (
+	metadataRegion       = "region"
+	metadataFilesEnabled = "files_enabled"
+	metadataFilesBaseURL = "files_base_url"
+	metadataFilesHealthy = "files_healthy"
+)
+
 // Relay is one L4 relay node as exposed to clients. Endpoint is the host only;
 // clients add Port themselves.
 type Relay struct {
-	ID       string `json:"id"`
-	Endpoint string `json:"endpoint"`
-	Port     int    `json:"port"`
-	Region   string `json:"region"`
-	Weight   int32  `json:"weight"`
-	Healthy  bool   `json:"healthy"`
+	ID       string      `json:"id"`
+	Endpoint string      `json:"endpoint"`
+	Port     int         `json:"port"`
+	Region   string      `json:"region"`
+	Weight   int32       `json:"weight"`
+	Healthy  bool        `json:"healthy"`
+	Files    *RelayFiles `json:"files,omitempty"`
+}
+
+// RelayFiles is the relay's HTTP file cache as exposed to clients. BaseURL is
+// the externally reachable prefix; clients append /files/<id>.
+type RelayFiles struct {
+	Enabled bool   `json:"enabled"`
+	BaseURL string `json:"base_url"`
+	Healthy bool   `json:"healthy"`
 }
 
 // Catalog projects the registry's relay instances into the shape clients
@@ -65,14 +82,23 @@ func (c *Catalog) List(ctx context.Context) ([]Relay, error) {
 				Msg("Skipping relay instance without a usable tcp endpoint")
 			continue
 		}
-		relays = append(relays, Relay{
+		relay := Relay{
 			ID:       instance.GetInstanceId(),
 			Endpoint: host,
 			Port:     port,
-			Region:   instance.GetMetadata()["region"],
+			Region:   instance.GetMetadata()[metadataRegion],
 			Weight:   instance.GetWeight(),
 			Healthy:  instance.GetHealthy(),
-		})
+		}
+		if baseURL, ok := normalizeRelayFilesBaseURL(instance.GetMetadata()[metadataFilesBaseURL]); ok &&
+			instance.GetMetadata()[metadataFilesEnabled] == "true" {
+			relay.Files = &RelayFiles{
+				Enabled: true,
+				BaseURL: baseURL,
+				Healthy: instance.GetMetadata()[metadataFilesHealthy] == "true",
+			}
+		}
+		relays = append(relays, relay)
 	}
 
 	sort.Slice(relays, func(i, j int) bool { return relays[i].ID < relays[j].ID })

@@ -157,10 +157,21 @@ type ModeConfig struct {
 	Storage bool `mapstructure:"storage"`
 }
 
+// CDNConfig points the file service at Blade's relay catalog so anonymous
+// files can be served through file-enabled edge relays.
+type CDNConfig struct {
+	Enabled         bool          `mapstructure:"enabled"`
+	CatalogURL      string        `mapstructure:"catalogUrl"`
+	RefreshInterval time.Duration `mapstructure:"refreshInterval"`
+	RequestTimeout  time.Duration `mapstructure:"requestTimeout"`
+	TLSSkipVerify   bool          `mapstructure:"tlsSkipVerify"`
+}
+
 type FileConfig struct {
-	PreferredStorage string `mapstructure:"preferredStorage"`
-	GatewayURL       string `mapstructure:"gatewayUrl"`
-	AccessSecret     string `mapstructure:"accessSecret"`
+	PreferredStorage string    `mapstructure:"preferredStorage"`
+	GatewayURL       string    `mapstructure:"gatewayUrl"`
+	AccessSecret     string    `mapstructure:"accessSecret"`
+	CDN              CDNConfig `mapstructure:"cdn"`
 }
 
 type WOPIConfig struct {
@@ -339,6 +350,11 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("files.preferredStorage", "local")
 	viper.SetDefault("files.gatewayUrl", "http://localhost:8080")
 	viper.SetDefault("files.accessSecret", "dyson-network-default-access-token-secret-change-in-production")
+	viper.SetDefault("files.cdn.enabled", false)
+	viper.SetDefault("files.cdn.catalogUrl", "")
+	viper.SetDefault("files.cdn.refreshInterval", 30*time.Second)
+	viper.SetDefault("files.cdn.requestTimeout", 5*time.Second)
+	viper.SetDefault("files.cdn.tlsSkipVerify", false)
 	viper.SetDefault("wopi.enabled", false)
 	viper.SetDefault("wopi.publicUrl", "")
 	viper.SetDefault("wopi.collaboraUrl", "")
@@ -436,6 +452,23 @@ func applyEnvAliases() {
 	if value := strings.TrimSpace(os.Getenv("DYSONFS_DISCOVERY_WEIGHT")); value != "" {
 		if weight, err := strconv.Atoi(value); err == nil {
 			viper.Set("discovery.weight", weight)
+		}
+	}
+	for env, key := range map[string]string{
+		"DYSONFS_CDN_CATALOG_URL": "files.cdn.catalogUrl",
+	} {
+		if value := strings.TrimSpace(os.Getenv(env)); value != "" {
+			viper.Set(key, value)
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("DYSONFS_CDN_ENABLED")); value != "" {
+		if enabled, err := strconv.ParseBool(value); err == nil {
+			viper.Set("files.cdn.enabled", enabled)
+		}
+	}
+	if value := strings.TrimSpace(os.Getenv("DYSONFS_CDN_TLS_SKIP_VERIFY")); value != "" {
+		if skip, err := strconv.ParseBool(value); err == nil {
+			viper.Set("files.cdn.tlsSkipVerify", skip)
 		}
 	}
 	if v := viper.GetString("CONFIG_MODE"); v != "" {

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/url"
 	"os"
 	"path/filepath"
 	"sort"
@@ -123,6 +124,13 @@ type FileService struct {
 	permissionChecker PermissionChecker
 	workspaceACL      WorkspaceACLResolver
 	failureLog        *ServerFailureLog
+	cdn               CDNResolver
+}
+
+// CDNResolver resolves a file and its transform variant to an edge relay URL.
+// It returns false when no file-enabled relay is currently available.
+type CDNResolver interface {
+	FileURL(fileID string, params url.Values) (string, bool)
 }
 
 func (s *FileService) DirectUploadBackend(poolID *string) (storage.DirectUploadBackend, error) {
@@ -183,6 +191,17 @@ func (s *FileService) FailureLog() *ServerFailureLog {
 		return nil
 	}
 	return s.failureLog
+}
+
+// SetCDN wires the edge relay resolver (nil to disable CDN URLs).
+func (s *FileService) SetCDN(resolver CDNResolver) { s.cdn = resolver }
+
+// CDNURL returns a relay URL for fileID, or false when no relay is available.
+func (s *FileService) CDNURL(fileID string, params url.Values) (string, bool) {
+	if s == nil || s.cdn == nil {
+		return "", false
+	}
+	return s.cdn.FileURL(fileID, params)
 }
 
 func (s *FileService) SeedPools(cfg *config.Config) (string, error) {

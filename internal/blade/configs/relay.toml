@@ -22,7 +22,27 @@ region = "jp"
 # idleTimeout = "0s"       # 0 disables; otherwise drop silent connections
 # sniTimeout = "5s"        # budget for reading the ClientHello
 # maxClientHelloBytes = 8192
+
 # defaultUpstream = ""     # empty means: reject every SNI not listed below
+
+# HTTP file cache. When enabled, this relay also serves anonymous DysonFS files
+# from an edge cache on files.listen, advertises files.publicBaseUrl in the
+# catalog, and is picked by DysonFS for public file URLs. The publicBaseUrl is
+# an external TLS terminator in front of files.listen; the relay itself speaks
+# plain HTTP on that listener.
+[relay.files]
+enabled = false
+# listen = ":8080"
+# publicBaseUrl = "https://cdn-jp.solian.app"
+# origin = "https://api.solian.app/drive"   # must serve /files/<id>
+# cacheDir = "/var/cache/blade-relay"
+# cacheMaxBytes = 10737418240               # 10 GiB
+# cacheTtl = "1h"
+# maxObjectBytes = 536870912                # 512 MiB, must be <= cacheMaxBytes
+# requestTimeout = "30s"
+# healthPath = "/health"
+# healthUrl = ""                            # overrides origin + healthPath
+# tlsSkipVerify = false
 
 # The allowlist is the only routing input. Targets need an explicit port, and
 # must not point back at this relay's own public address (that would loop).

@@ -12,6 +12,7 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -2482,5 +2483,160 @@ func TestPutFileContentRejectsFilesLockedByAnotherEditor(t *testing.T) {
 	r.ServeHTTP(held, holderReq)
 	if held.Code != http.StatusOK {
 		t.Fatalf("lock holder status = %d, want %d, body = %s", held.Code, http.StatusOK, held.Body.String())
+	}
+}
+
+type fakeCDNResolver struct {
+	mu    sync.Mutex
+	base  string
+	ok    bool
+	calls []url.Values
+}
+
+func (f *fakeCDNResolver) FileURL(fileID string, params url.Values) (string, bool) {
+	f.mu.Lock()
+	copied := make(url.Values, len(params))
+	for key, values := range params {
+		copied[key] = append([]string(nil), values...)
+	}
+	f.calls = append(f.calls, copied)
+	f.mu.Unlock()
+	if !f.ok {
+		return "", false
+	}
+	target := strings.TrimRight(f.base, "/") + "/files/" + fileID
+	if encoded := params.Encode(); encoded != "" {
+		target += "?" + encoded
+	}
+	return target, true
+}
+
+func (f *fakeCDNResolver) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
+func TestPublicFileUsesCDNURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := openHandlerTestDB(t, &database.CloudFile{}, &database.FileObject{}, &database.FilePool{}, &database.FilePermission{})
+	files := service.NewFileService(&database.DB{DB: db}, storage.NewLocalBackend(t.TempDir()))
+	ownerID := uuid.New()
+
+	objectID := database.NewID()
+	if err := db.Create(&database.FileObject{ID: objectID, Size: 5, MimeType: "text/plain", Hash: "hash-1", StorageKey: &objectID, Meta: datatypes.JSON([]byte(`{}`))}).Error; err != nil {
+		t.Fatalf("create object: %v", err)
+	}
+	fileID := database.NewID()
+	if err := db.Create(&database.CloudFile{ID: fileID, Name: "notes.txt", AccountID: ownerID, ObjectID: &objectID, StorageKey: &objectID, Indexed: true}).Error; err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+	publishFile(t, db, fileID)
+
+	resolver := &fakeCDNResolver{base: "https://cdn.example", ok: true}
+	files.SetCDN(resolver)
+
+	deps := Deps{Config: &config.Config{}, Files: files, Tasks: service.NewTaskService(&database.DB{DB: db}), Quota: service.NewQuotaService(&database.DB{DB: db})}
+	router := gin.New()
+	RegisterRoutes(router, deps)
+
+	// The JSON link prefers the CDN for a public file and preserves exact-object
+	// semantics with original=1.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/files/"+fileID+"/url", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("link status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	var link struct {
+		URL       string `json:"url"`
+		ExpiresIn int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &link); err != nil {
+		t.Fatalf("decode link: %v", err)
+	}
+	if !strings.HasPrefix(link.URL, "https://cdn.example/files/"+fileID+"?") || !strings.Contains(link.URL, "original=1") || !strings.Contains(link.URL, "v=hash-1-") {
+		t.Fatalf("link = %q, want a versioned CDN URL with original=1", link.URL)
+	}
+	if link.ExpiresIn != 900 {
+		t.Fatalf("expires_in = %d, want 900", link.ExpiresIn)
+	}
+
+	// Both open routes redirect to the CDN for anonymous callers.
+	for _, path := range []string{"/api/files/" + fileID, "/files/" + fileID} {
+		openRec := httptest.NewRecorder()
+		router.ServeHTTP(openRec, httptest.NewRequest(http.MethodGet, path, nil))
+		if openRec.Code != http.StatusTemporaryRedirect {
+			t.Fatalf("%s status = %d, want %d; body = %s", path, openRec.Code, http.StatusTemporaryRedirect, openRec.Body.String())
+		}
+		if location := openRec.Header().Get("Location"); !strings.HasPrefix(location, "https://cdn.example/files/"+fileID) {
+			t.Fatalf("%s Location = %q, want the CDN URL", path, location)
+		}
+	}
+
+	// A relay fetching the origin must never be redirected back to itself.
+	before := resolver.callCount()
+	originRec := httptest.NewRecorder()
+	originRequest := httptest.NewRequest(http.MethodGet, "/files/"+fileID, nil)
+	originRequest.Header.Set("X-Blade-CDN-Origin", "1")
+	router.ServeHTTP(originRec, originRequest)
+	if originRec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("relay-origin status = %d, want %d", originRec.Code, http.StatusTemporaryRedirect)
+	}
+	if location := originRec.Header().Get("Location"); strings.HasPrefix(location, "https://cdn.example") {
+		t.Fatalf("relay-origin Location = %q, must stay on the storage path", location)
+	}
+	if after := resolver.callCount(); after != before {
+		t.Fatalf("resolver calls = %d, want no CDN lookup for a relay-origin request", after)
+	}
+}
+
+func TestPrivateFileKeepsSignedURL(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	db := openHandlerTestDB(t, &database.CloudFile{}, &database.FileObject{}, &database.FilePool{}, &database.FilePermission{})
+	files := service.NewFileService(&database.DB{DB: db}, storage.NewLocalBackend(t.TempDir()))
+	ownerID := uuid.New()
+
+	objectID := database.NewID()
+	if err := db.Create(&database.FileObject{ID: objectID, Size: 5, MimeType: "text/plain", Hash: "hash-2", StorageKey: &objectID, Meta: datatypes.JSON([]byte(`{}`))}).Error; err != nil {
+		t.Fatalf("create object: %v", err)
+	}
+	fileID := database.NewID()
+	if err := db.Create(&database.CloudFile{ID: fileID, Name: "private.txt", AccountID: ownerID, ObjectID: &objectID, StorageKey: &objectID, Indexed: true}).Error; err != nil {
+		t.Fatalf("create file: %v", err)
+	}
+
+	resolver := &fakeCDNResolver{base: "https://cdn.example", ok: true}
+	files.SetCDN(resolver)
+	deps := Deps{Config: &config.Config{}, Files: files, Tasks: service.NewTaskService(&database.DB{DB: db}), Quota: service.NewQuotaService(&database.DB{DB: db})}
+
+	owner := gin.New()
+	owner.Use(testAuthMiddleware(ownerID))
+	RegisterRoutes(owner, deps)
+
+	rec := httptest.NewRecorder()
+	owner.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/files/"+fileID+"/url", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("link status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	var link struct {
+		URL string `json:"url"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &link); err != nil {
+		t.Fatalf("decode link: %v", err)
+	}
+	if !strings.HasPrefix(link.URL, "file://") {
+		t.Fatalf("private link = %q, want the signed storage URL", link.URL)
+	}
+
+	openRec := httptest.NewRecorder()
+	owner.ServeHTTP(openRec, httptest.NewRequest(http.MethodGet, "/api/files/"+fileID, nil))
+	if openRec.Code != http.StatusTemporaryRedirect {
+		t.Fatalf("private open status = %d, want %d", openRec.Code, http.StatusTemporaryRedirect)
+	}
+	if location := openRec.Header().Get("Location"); !strings.HasPrefix(location, "file://") {
+		t.Fatalf("private open Location = %q, want the signed storage URL", location)
+	}
+	if resolver.callCount() != 0 {
+		t.Fatalf("resolver calls = %d, want none for a private file", resolver.callCount())
 	}
 }

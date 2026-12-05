@@ -23,6 +23,11 @@ type Stats struct {
 	DialErrors atomic.Int64
 	SNIRejects atomic.Int64
 	BytesUp    atomic.Int64
+	FileHits   atomic.Int64
+	FileMisses atomic.Int64
+	FileStored atomic.Int64
+	FileBytes  atomic.Int64
+	FileErrors atomic.Int64
 	BytesDown  atomic.Int64
 
 	start time.Time
@@ -36,6 +41,11 @@ type StatsSnapshot struct {
 	DialErrors int64 `json:"dialErrors"`
 	SNIRejects int64 `json:"sniRejects"`
 	BytesUp    int64 `json:"bytesUp"`
+	FileHits   int64 `json:"fileHits"`
+	FileMisses int64 `json:"fileMisses"`
+	FileStored int64 `json:"fileStored"`
+	FileBytes  int64 `json:"fileBytes"`
+	FileErrors int64 `json:"fileErrors"`
 	BytesDown  int64 `json:"bytesDown"`
 }
 
@@ -56,6 +66,11 @@ func (s *Stats) Snapshot() StatsSnapshot {
 		DialErrors: s.DialErrors.Load(),
 		SNIRejects: s.SNIRejects.Load(),
 		BytesUp:    s.BytesUp.Load(),
+		FileHits:   s.FileHits.Load(),
+		FileMisses: s.FileMisses.Load(),
+		FileStored: s.FileStored.Load(),
+		FileBytes:  s.FileBytes.Load(),
+		FileErrors: s.FileErrors.Load(),
 		BytesDown:  s.BytesDown.Load(),
 	}
 }

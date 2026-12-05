@@ -101,6 +101,16 @@ preferredStorage = "local"
 gatewayUrl = "http://localhost:8080"
 accessSecret = "change-me"
 
+# Edge cache for anonymously readable files. DysonFS reads Blade's public relay
+# catalog (GET /relays) and returns a relay-proxied URL for public files; the
+# relay caches the bytes on disk. Private files keep short-lived signed URLs.
+[files.cdn]
+enabled = false
+# catalogUrl = "https://api.solian.app/relays"
+# refreshInterval = "30s"
+# requestTimeout = "5s"
+# tlsSkipVerify = false
+
 [web]
 # Built web console served by the master at /. Build it with `make web`.
 # Set to "" to disable the console and keep JSON 404s for unknown paths.
