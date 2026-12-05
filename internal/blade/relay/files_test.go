@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -58,7 +59,12 @@ func (o *countingOrigin) hitCount(path string) int {
 
 func newFilesTestServer(t *testing.T, origin *countingOrigin, publicBase string, tune func(*FilesConfig)) (*FileServer, *httptest.Server) {
 	t.Helper()
-	originServer := httptest.NewServer(origin)
+	return newFilesTestServerWithHandler(t, origin, publicBase, tune)
+}
+
+func newFilesTestServerWithHandler(t *testing.T, handler http.Handler, publicBase string, tune func(*FilesConfig)) (*FileServer, *httptest.Server) {
+	t.Helper()
+	originServer := httptest.NewServer(handler)
 	t.Cleanup(originServer.Close)
 
 	cfg := validConfig()
@@ -119,13 +125,19 @@ func TestFileServerCachesOriginObject(t *testing.T) {
 	if response.Header.Get("Cache-Control") == "" || !strings.Contains(response.Header.Get("Cache-Control"), "public") {
 		t.Fatalf("Cache-Control = %q, want a public cache lifetime", response.Header.Get("Cache-Control"))
 	}
+	if got := response.Header.Get("Server"); got != "blade-relay" {
+		t.Fatalf("Server = %q, want blade-relay", got)
+	}
 	if got := origin.hitCount("/files/abc"); got != 1 {
 		t.Fatalf("origin hits after first GET = %d, want 1", got)
 	}
 
-	_, body = getBody(t, front.URL+"/files/abc", nil)
+	cached, body := getBody(t, front.URL+"/files/abc", nil)
 	if body != "hello world" {
 		t.Fatalf("second GET body = %q", body)
+	}
+	if got := cached.Header.Get("Server"); got != "blade-relay" {
+		t.Fatalf("cached Server = %q, want blade-relay", got)
 	}
 	if got := origin.hitCount("/files/abc"); got != 1 {
 		t.Fatalf("origin hits after second GET = %d, want the cached copy", got)
@@ -134,6 +146,10 @@ func TestFileServerCachesOriginObject(t *testing.T) {
 	snapshot := server.stats.Snapshot()
 	if snapshot.FileStored != 1 || snapshot.FileHits < 1 {
 		t.Fatalf("stats = %+v, want one store and at least one hit", snapshot)
+	}
+	cacheBytes, cacheEntries, cacheMax := server.CacheStats()
+	if cacheBytes != 11 || cacheEntries != 1 || cacheMax != 1<<20 {
+		t.Fatalf("cache stats = %d bytes, %d entries, %d max", cacheBytes, cacheEntries, cacheMax)
 	}
 }
 
@@ -264,5 +280,113 @@ func TestFileServerRejectsNonFileMethods(t *testing.T) {
 	}
 	if response.Header.Get("Access-Control-Allow-Origin") != "*" {
 		t.Fatalf("OPTIONS CORS = %q", response.Header.Get("Access-Control-Allow-Origin"))
+	}
+}
+
+func TestFileServerStreamsWhileCaching(t *testing.T) {
+	release := make(chan struct{})
+	var hits atomic.Int32
+	origin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Length", "11")
+		_, _ = io.WriteString(w, "hello ")
+		w.(http.Flusher).Flush()
+		<-release
+		_, _ = io.WriteString(w, "world")
+	})
+	_, front := newFilesTestServerWithHandler(t, origin, "https://cdn.example", nil)
+
+	type result struct {
+		response *http.Response
+		err      error
+	}
+	opened := make(chan result, 1)
+	go func() {
+		response, err := http.Get(front.URL + "/files/live")
+		opened <- result{response: response, err: err}
+	}()
+
+	var response *http.Response
+	select {
+	case got := <-opened:
+		if got.err != nil {
+			close(release)
+			t.Fatalf("GET: %v", got.err)
+		}
+		response = got.response
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("relay did not send response headers before the origin finished")
+	}
+	defer response.Body.Close()
+
+	prefix := make([]byte, 6)
+	read := make(chan error, 1)
+	go func() {
+		_, err := io.ReadFull(response.Body, prefix)
+		read <- err
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			close(release)
+			t.Fatalf("read streamed prefix: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("relay did not stream the first bytes before the origin finished")
+	}
+	if got := string(prefix); got != "hello " {
+		close(release)
+		t.Fatalf("streamed prefix = %q", got)
+	}
+
+	close(release)
+	rest, err := io.ReadAll(response.Body)
+	if err != nil {
+		t.Fatalf("read streamed remainder: %v", err)
+	}
+	if got := string(rest); got != "world" {
+		t.Fatalf("streamed remainder = %q", got)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("origin hits after first stream = %d, want 1", got)
+	}
+
+	_, body := getBody(t, front.URL+"/files/live", nil)
+	if body != "hello world" {
+		t.Fatalf("cached GET body = %q", body)
+	}
+	if got := hits.Load(); got != 1 {
+		t.Fatalf("origin hits after cached GET = %d, want 1", got)
+	}
+}
+
+func TestFileServerStreamsObjectLargerThanLimit(t *testing.T) {
+	const largeBody = "0123456789" + "abcdefghij"
+	var hits atomic.Int32
+	origin := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = io.WriteString(w, largeBody[:10])
+		w.(http.Flusher).Flush()
+		_, _ = io.WriteString(w, largeBody[10:])
+	})
+	_, front := newFilesTestServerWithHandler(t, origin, "https://cdn.example", func(files *FilesConfig) {
+		files.CacheMaxBytes = 10
+		files.MaxObjectBytes = 10
+	})
+
+	response, body := getBody(t, front.URL+"/files/large", nil)
+	if response.StatusCode != http.StatusOK || body != largeBody {
+		t.Fatalf("oversized GET = %d %q", response.StatusCode, body)
+	}
+	_, body = getBody(t, front.URL+"/files/large", nil)
+	if body != largeBody {
+		t.Fatalf("second oversized GET body = %q", body)
+	}
+	if got := hits.Load(); got != 2 {
+		t.Fatalf("origin hits = %d, want no partial cache entry", got)
 	}
 }

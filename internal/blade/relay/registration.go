@@ -30,6 +30,18 @@ const (
 // target. An empty map means every upstream answered.
 type HealthFunc func(ctx context.Context) map[string]string
 
+// RelayMetrics is the operational snapshot carried on every heartbeat.
+type RelayMetrics struct {
+	UptimeSeconds int64 `json:"uptimeSeconds"`
+	StatsSnapshot
+	FileCacheBytes    int64 `json:"fileCacheBytes"`
+	FileCacheEntries  int64 `json:"fileCacheEntries"`
+	FileCacheMaxBytes int64 `json:"fileCacheMaxBytes"`
+}
+
+// MetricsFunc returns the current relay counters for the next heartbeat.
+type MetricsFunc func() RelayMetrics
+
 // Registration publishes this relay into the gateway's relay catalog and keeps
 // its lease renewed.
 //
@@ -42,6 +54,7 @@ type Registration struct {
 	client   *http.Client
 	endpoint string
 	health   HealthFunc
+	metrics  MetricsFunc
 
 	filesClient    *http.Client
 	filesHealthURL string
@@ -98,6 +111,11 @@ func NewRegistration(cfg Config, health HealthFunc) (*Registration, error) {
 	}, nil
 }
 
+// SetMetrics attaches the live counter snapshot sent with every heartbeat.
+func (r *Registration) SetMetrics(metrics MetricsFunc) {
+	r.metrics = metrics
+}
+
 // relayRegistration is the payload the gateway stores for this relay.
 type relayRegistration struct {
 	Endpoint   string                  `json:"endpoint"`
@@ -107,6 +125,7 @@ type relayRegistration struct {
 	Healthy    bool                    `json:"healthy"`
 	APIEnabled *bool                   `json:"api_enabled,omitempty"`
 	Files      *relayFilesRegistration `json:"files,omitempty"`
+	Metrics    *RelayMetrics           `json:"metrics,omitempty"`
 }
 
 // relayFilesRegistration advertises the relay's HTTP file endpoint to clients.
@@ -185,6 +204,10 @@ func (r *Registration) publish(ctx context.Context) (time.Duration, error) {
 			BaseURL: r.cfg.Relay.Files.PublicBaseURL,
 			Healthy: healthy,
 		}
+	}
+	if r.metrics != nil {
+		metrics := r.metrics()
+		report.Metrics = &metrics
 	}
 	payload, err := json.Marshal(report)
 	if err != nil {

@@ -118,6 +118,57 @@ func TestRegistrationPublishesRelayInstance(t *testing.T) {
 	}
 }
 
+func TestRegistrationReportsMetrics(t *testing.T) {
+	gateway := &fakeGateway{leaseMillis: time.Now().Add(30 * time.Second).UnixMilli()}
+	server := httptest.NewServer(gateway.handler())
+	defer server.Close()
+
+	cfg := registrationConfig(t, server.URL)
+	registration, err := NewRegistration(cfg, nil)
+	if err != nil {
+		t.Fatalf("NewRegistration() error = %v", err)
+	}
+	registration.SetMetrics(func() RelayMetrics {
+		return RelayMetrics{
+			UptimeSeconds: 42,
+			StatsSnapshot: StatsSnapshot{
+				Accepted:  3,
+				BytesDown: 99,
+				FileHits:  2,
+			},
+			FileCacheBytes:    123,
+			FileCacheEntries:  1,
+			FileCacheMaxBytes: 1024,
+		}
+	})
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go registration.Run(ctx)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		registrations, _, _ := gateway.snapshot()
+		if len(registrations) > 0 {
+			metrics := registrations[0].Metrics
+			if metrics == nil {
+				t.Fatal("registration must carry metrics")
+			}
+			if metrics.UptimeSeconds != 42 || metrics.Accepted != 3 ||
+				metrics.BytesDown != 99 || metrics.FileHits != 2 ||
+				metrics.FileCacheBytes != 123 || metrics.FileCacheEntries != 1 ||
+				metrics.FileCacheMaxBytes != 1024 {
+				t.Fatalf("metrics = %+v", metrics)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("relay never registered")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+}
+
 func TestRegistrationReportsUnhealthyUpstreams(t *testing.T) {
 	gateway := &fakeGateway{leaseMillis: time.Now().Add(30 * time.Second).UnixMilli()}
 	server := httptest.NewServer(gateway.handler())

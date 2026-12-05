@@ -195,6 +195,13 @@ func (c *diskCache) scan() {
 	c.mu.Unlock()
 }
 
+// stats reports the current byte total and entry count.
+func (c *diskCache) stats() (int64, int) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.total, len(c.entries)
+}
+
 // get returns a copy of the entry metadata and marks it most recently used.
 func (c *diskCache) get(key string) (cacheMetadata, bool) {
 	c.mu.Lock()

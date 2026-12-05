@@ -110,6 +110,17 @@ func main() {
 		if err != nil {
 			logging.Log.Fatal().Err(err).Str("url", cfg.Discovery.URL).Msg("Failed to build the discovery client")
 		}
+		registration.SetMetrics(func() relay.RelayMetrics {
+			metrics := relay.RelayMetrics{
+				UptimeSeconds: stats.UptimeSeconds(),
+				StatsSnapshot: stats.Snapshot(),
+			}
+			cacheBytes, cacheEntries, cacheMax := fileServer.CacheStats()
+			metrics.FileCacheBytes = cacheBytes
+			metrics.FileCacheEntries = int64(cacheEntries)
+			metrics.FileCacheMaxBytes = cacheMax
+			return metrics
+		})
 		go registration.Run(ctx)
 		logging.Log.Info().
 			Str("url", cfg.Discovery.URL).

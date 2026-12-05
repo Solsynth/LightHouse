@@ -347,6 +347,51 @@ func TestRelayAPIRegistersFilesCapability(t *testing.T) {
 	}
 }
 
+func TestRelayAPIRegistersMetrics(t *testing.T) {
+	router, registry, catalog := newRelayTestRouter(t)
+
+	recorder := relayRequest(t, router, http.MethodPut, "/relays/jp-01", relayTestToken, map[string]any{
+		"endpoint": "relay-jp.solian.app",
+		"port":     443,
+		"healthy":  true,
+		"metrics": map[string]any{
+			"uptimeSeconds":     42,
+			"bytesDown":         99,
+			"fileCacheBytes":    123,
+			"fileCacheEntries":  1,
+			"fileCacheMaxBytes": 1024,
+		},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	instances, err := registry.List(t.Context(), "relay")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(instances) != 1 || !json.Valid([]byte(instances[0].GetMetadata()[metadataMetrics])) {
+		t.Fatalf("metrics metadata = %q", instances[0].GetMetadata()[metadataMetrics])
+	}
+
+	relays, err := catalog.List(t.Context())
+	if err != nil {
+		t.Fatalf("catalog List() error = %v", err)
+	}
+	if len(relays) != 1 || len(relays[0].Metrics) == 0 {
+		t.Fatalf("catalog = %+v, want relay metrics", relays)
+	}
+	payload, err := json.Marshal(relays[0])
+	if err != nil {
+		t.Fatalf("marshal relay: %v", err)
+	}
+	for _, expected := range []string{`"uptimeSeconds":42`, `"bytesDown":99`, `"fileCacheBytes":123`} {
+		if !strings.Contains(string(payload), expected) {
+			t.Fatalf("JSON relay = %s, missing %s", payload, expected)
+		}
+	}
+}
+
 func TestRelayAPIRejectsInvalidFilesBaseURL(t *testing.T) {
 	router, registry, _ := newRelayTestRouter(t)
 

@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"encoding/json"
 	"net"
 	"net/http"
 	"strconv"
@@ -57,6 +58,7 @@ type relayRegistration struct {
 	Healthy    bool                    `json:"healthy"`
 	APIEnabled *bool                   `json:"api_enabled,omitempty"`
 	Files      *relayFilesRegistration `json:"files,omitempty"`
+	Metrics    *relayMetrics           `json:"metrics,omitempty"`
 }
 
 // relayFilesRegistration is the optional HTTP file cache a relay advertises.
@@ -64,6 +66,28 @@ type relayFilesRegistration struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
 	Healthy bool   `json:"healthy"`
+}
+
+// relayMetrics is the optional operational snapshot a relay reports on its
+// heartbeat. It is kept as metadata so the catalog can expose it without a
+// second control path.
+type relayMetrics struct {
+	UptimeSeconds     int64 `json:"uptimeSeconds"`
+	Active            int64 `json:"active"`
+	Accepted          int64 `json:"accepted"`
+	Rejected          int64 `json:"rejected"`
+	DialErrors        int64 `json:"dialErrors"`
+	SNIRejects        int64 `json:"sniRejects"`
+	BytesUp           int64 `json:"bytesUp"`
+	FileHits          int64 `json:"fileHits"`
+	FileMisses        int64 `json:"fileMisses"`
+	FileStored        int64 `json:"fileStored"`
+	FileBytes         int64 `json:"fileBytes"`
+	FileErrors        int64 `json:"fileErrors"`
+	BytesDown         int64 `json:"bytesDown"`
+	FileCacheBytes    int64 `json:"fileCacheBytes"`
+	FileCacheEntries  int64 `json:"fileCacheEntries"`
+	FileCacheMaxBytes int64 `json:"fileCacheMaxBytes"`
 }
 
 // upsert registers a relay or renews its lease, carrying the relay's own health
@@ -134,6 +158,14 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 		metadata[metadataFilesEnabled] = "true"
 		metadata[metadataFilesBaseURL] = baseURL
 		metadata[metadataFilesHealthy] = strconv.FormatBool(body.Files.Healthy)
+	}
+	if body.Metrics != nil {
+		encoded, err := json.Marshal(body.Metrics)
+		if err != nil {
+			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid relay metrics"})
+			return
+		}
+		metadata[metadataMetrics] = string(encoded)
 	}
 	if len(metadata) > 0 {
 		instance.Metadata = metadata

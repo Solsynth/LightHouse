@@ -29,6 +29,7 @@ const (
 	cdnAlivePath    = "/alive"
 	cdnFilesPrefix  = "/files/"
 	maxHealthDrain  = 4 << 10
+	serverName      = "blade-relay"
 	fileServerReadH = 10 * time.Second
 )
 
@@ -144,7 +145,17 @@ func (f *FileServer) Shutdown(ctx context.Context) error {
 	return server.Shutdown(ctx)
 }
 
+// CacheStats reports the current cache occupancy and byte budget.
+func (f *FileServer) CacheStats() (bytes int64, entries int, maxBytes int64) {
+	if f == nil || f.cache == nil {
+		return 0, 0, 0
+	}
+	bytes, entries = f.cache.stats()
+	return bytes, entries, f.cfg.Relay.Files.CacheMaxBytes
+}
+
 func (f *FileServer) handle(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Server", serverName)
 	switch r.Method {
 	case http.MethodOptions:
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -284,7 +295,7 @@ func (f *FileServer) fetchAndServe(w http.ResponseWriter, r *http.Request, strip
 		f.cache.delete(key)
 		http.Error(w, "cache entry unavailable", http.StatusBadGateway)
 	case response.StatusCode == http.StatusOK:
-		f.storeOrStream(w, r, response, strippedPath, key, stale, hasStale)
+		f.storeOrStream(w, response, strippedPath, key)
 	case response.StatusCode == http.StatusNotFound || response.StatusCode == http.StatusForbidden:
 		f.cache.delete(key)
 		w.WriteHeader(response.StatusCode)
@@ -327,9 +338,10 @@ func (f *FileServer) fetch(ctx context.Context, method, strippedPath, query, ran
 	return f.client.Do(request)
 }
 
-// storeOrStream caches a 200 when the response allows it and the object fits;
-// otherwise the fresh response is streamed through untouched.
-func (f *FileServer) storeOrStream(w http.ResponseWriter, r *http.Request, response *http.Response, strippedPath, key string, stale cacheMetadata, hasStale bool) {
+// storeOrStream streams a cacheable 200 to the client while writing the same
+// bytes to a temporary cache file. The entry becomes visible only after the
+// origin body ends, so readers never see a partial object.
+func (f *FileServer) storeOrStream(w http.ResponseWriter, response *http.Response, strippedPath, key string) {
 	if !cacheableResponse(response.Header) {
 		f.cache.delete(key)
 		f.streamResponse(w, response)
@@ -349,28 +361,33 @@ func (f *FileServer) storeOrStream(w http.ResponseWriter, r *http.Request, respo
 		f.streamResponse(w, response)
 		return
 	}
-	written, copyErr := io.Copy(temp, io.LimitReader(response.Body, limit+1))
-	closeErr := temp.Close()
-	if copyErr != nil || closeErr != nil {
-		_ = os.Remove(tempPath)
-		f.stats.FileErrors.Add(1)
-		if hasStale && f.serveStale(w, r, stale) {
-			return
-		}
-		http.Error(w, "origin read failed", http.StatusBadGateway)
-		return
-	}
-
-	if written > limit {
-		f.cache.delete(key)
-		f.streamBuffered(w, response, tempPath)
-		return
-	}
 
 	now := time.Now()
+	f.copyStreamHeaders(w, response.Header)
+	f.setStreamCacheHeaders(w, response.Header, strippedPath, key, now)
+	w.WriteHeader(response.StatusCode)
+	flushResponse(w)
+
+	stream := &cacheStreamWriter{
+		client:   w,
+		cache:    temp,
+		limit:    limit,
+		cacheOK:  true,
+		clientOK: true,
+	}
+	copyErr := stream.copyFrom(response.Body)
+	closeErr := temp.Close()
+	if copyErr != nil || closeErr != nil || stream.cacheErr != nil || !stream.cacheOK {
+		_ = os.Remove(tempPath)
+		if copyErr != nil || closeErr != nil || stream.cacheErr != nil {
+			f.stats.FileErrors.Add(1)
+		}
+		return
+	}
+
 	meta := cacheMetadata{
 		Key:                key,
-		Size:               written,
+		Size:               stream.written,
 		ContentType:        response.Header.Get("Content-Type"),
 		ContentEncoding:    response.Header.Get("Content-Encoding"),
 		ContentDisposition: response.Header.Get("Content-Disposition"),
@@ -380,39 +397,104 @@ func (f *FileServer) storeOrStream(w http.ResponseWriter, r *http.Request, respo
 		ExpiresAt:          f.expiresAt(response.Header, now),
 		LastAccess:         now,
 	}
-	meta.ETag = meta.OriginETag
-	if meta.ETag == "" {
-		meta.ETag = `W/"` + keyDigest(key) + `"`
-	}
 	if meta.ContentType == "" {
 		meta.ContentType = contentTypeFor(strippedPath)
+	}
+	meta.ETag = response.Header.Get("ETag")
+	if meta.ETag == "" {
+		meta.ETag = `W/"` + keyDigest(key) + `"`
 	}
 
 	if err := f.cache.put(key, meta, tempPath); err != nil {
 		logging.Log.Debug().Err(err).Str("key", key).Msg("Relay cache store failed")
 		f.stats.FileErrors.Add(1)
-		http.Error(w, "cache store failed", http.StatusBadGateway)
 		return
 	}
 	f.stats.FileStored.Add(1)
-	f.stats.FileBytes.Add(written)
-	if f.serveEntry(w, r, meta) {
-		return
-	}
-	http.Error(w, "cache entry unavailable", http.StatusBadGateway)
+	f.stats.FileBytes.Add(stream.written)
 }
 
-// streamBuffered sends a buffered prefix and the rest of the origin body for
-// objects that proved larger than the cache budget.
-func (f *FileServer) streamBuffered(w http.ResponseWriter, response *http.Response, tempPath string) {
-	defer os.Remove(tempPath)
-	f.copyStreamHeaders(w, response.Header)
-	w.WriteHeader(response.StatusCode)
-	if file, err := os.Open(tempPath); err == nil {
-		_, _ = io.Copy(w, file)
-		_ = file.Close()
+// setStreamCacheHeaders gives the first response the same cache metadata a
+// later cache hit would carry.
+func (f *FileServer) setStreamCacheHeaders(w http.ResponseWriter, headers http.Header, strippedPath, key string, now time.Time) {
+	if w.Header().Get("Content-Type") == "" {
+		w.Header().Set("Content-Type", contentTypeFor(strippedPath))
 	}
-	_, _ = io.Copy(w, response.Body)
+	if w.Header().Get("ETag") == "" {
+		w.Header().Set("ETag", `W/"`+keyDigest(key)+`"`)
+	}
+	if w.Header().Get("Last-Modified") == "" {
+		w.Header().Set("Last-Modified", now.UTC().Format(http.TimeFormat))
+	}
+	remaining := int(f.expiresAt(headers, now).Sub(now).Seconds())
+	if remaining < 0 {
+		remaining = 0
+	}
+	w.Header().Set("Cache-Control", fmt.Sprintf("public, max-age=%d", remaining))
+}
+
+// cacheStreamWriter tees an origin body to the cache and the client. Cache
+// failures or an oversized object stop caching but never abort the client; a
+// client failure stops client writes but keeps filling the cache.
+type cacheStreamWriter struct {
+	client   http.ResponseWriter
+	cache    io.Writer
+	limit    int64
+	written  int64
+	cacheOK  bool
+	clientOK bool
+	cacheErr error
+}
+
+func (w *cacheStreamWriter) copyFrom(body io.Reader) error {
+	_, err := io.Copy(w, body)
+	return err
+}
+
+func (w *cacheStreamWriter) Write(p []byte) (int, error) {
+	if w.cacheOK {
+		if w.written+int64(len(p)) > w.limit {
+			w.cacheOK = false
+		} else {
+			n, err := w.cache.Write(p)
+			if err == nil && n != len(p) {
+				err = io.ErrShortWrite
+			}
+			if err != nil {
+				w.cacheErr = err
+				w.cacheOK = false
+			} else {
+				w.written += int64(n)
+			}
+		}
+	}
+
+	if w.clientOK {
+		n, err := w.client.Write(p)
+		if err == nil && n != len(p) {
+			err = io.ErrShortWrite
+		}
+		if err != nil {
+			w.clientOK = false
+		} else if flusher, ok := w.client.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+
+	if w.cacheOK || w.clientOK {
+		return len(p), nil
+	}
+	if w.cacheErr != nil {
+		return 0, w.cacheErr
+	}
+	return 0, io.ErrClosedPipe
+}
+
+// flushResponse sends the response headers and any buffered body bytes.
+func flushResponse(w http.ResponseWriter) {
+	if flusher, ok := w.(http.Flusher); ok {
+		flusher.Flush()
+	}
 }
 
 // streamResponse copies the origin's status, cache headers and body without
@@ -420,6 +502,7 @@ func (f *FileServer) streamBuffered(w http.ResponseWriter, response *http.Respon
 func (f *FileServer) streamResponse(w http.ResponseWriter, response *http.Response) {
 	f.copyStreamHeaders(w, response.Header)
 	w.WriteHeader(response.StatusCode)
+	flushResponse(w)
 	_, _ = io.Copy(w, response.Body)
 }
 

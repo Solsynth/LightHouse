@@ -2,6 +2,7 @@ package discovery
 
 import (
 	"context"
+	"encoding/json"
 	"net"
 	"sort"
 	"strconv"
@@ -21,19 +22,21 @@ const (
 	metadataFilesBaseURL = "files_base_url"
 	metadataFilesHealthy = "files_healthy"
 	metadataAPIEnabled   = "api_enabled"
+	metadataMetrics      = "metrics"
 )
 
 // Relay is one relay node as exposed to clients. Endpoint is the host only;
 // clients add Port themselves. File-only relays omit both and set API=false.
 type Relay struct {
-	ID       string      `json:"id"`
-	Endpoint string      `json:"endpoint,omitempty"`
-	Port     int         `json:"port,omitempty"`
-	Region   string      `json:"region"`
-	Weight   int32       `json:"weight"`
-	Healthy  bool        `json:"healthy"`
-	API      bool        `json:"api"`
-	Files    *RelayFiles `json:"files,omitempty"`
+	ID       string          `json:"id"`
+	Endpoint string          `json:"endpoint,omitempty"`
+	Port     int             `json:"port,omitempty"`
+	Region   string          `json:"region"`
+	Weight   int32           `json:"weight"`
+	Healthy  bool            `json:"healthy"`
+	API      bool            `json:"api"`
+	Files    *RelayFiles     `json:"files,omitempty"`
+	Metrics  json.RawMessage `json:"metrics,omitempty"`
 }
 
 // RelayFiles is the relay's HTTP file cache as exposed to clients. BaseURL is
@@ -124,6 +127,9 @@ func projectRelay(instance *gen.DyServiceInstance) (Relay, bool) {
 			BaseURL: baseURL,
 			Healthy: instance.GetMetadata()[metadataFilesHealthy] == "true",
 		}
+	}
+	if raw := instance.GetMetadata()[metadataMetrics]; raw != "" && json.Valid([]byte(raw)) {
+		relay.Metrics = json.RawMessage(raw)
 	}
 	relay.API = hasTCP && instance.GetMetadata()[metadataAPIEnabled] != "false"
 	if !relay.API && relay.Files == nil {
