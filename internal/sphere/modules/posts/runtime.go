@@ -11,10 +11,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 func (h *handler) startJobs(host *module.Host[core.Services]) {
@@ -252,6 +252,10 @@ func (h *handler) publishScheduledPosts(ctx context.Context) error {
 		}
 		if result.RowsAffected == 0 {
 			continue
+		}
+		var ent store.PostEntity
+		if err := h.db.WithContext(ctx).Where("id = ?", id).First(&ent).Error; err == nil {
+			h.queuePostLinkPreview(&ent)
 		}
 		published++
 	}

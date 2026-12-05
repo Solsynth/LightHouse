@@ -26,6 +26,7 @@ const (
 	PortSubscriptions = "subscriptions"
 	PortDomains       = "domains"
 	PortAnalytics     = "analytics"
+	PortReader        = "reader"
 )
 
 // Accounts resolves accounts and relationships from Stargate.
@@ -132,4 +133,9 @@ type PostSignals interface {
 	SponsoredPost(ctx context.Context) (*model.Post, error)
 	// MarkSponsoredShown records that a sponsored post was displayed.
 	MarkSponsoredShown(ctx context.Context, postID string) error
+}
+
+// Reader resolves link previews from the reader module.
+type Reader interface {
+	GetLinkPreview(ctx context.Context, url string) (model.LinkEmbed, error)
 }

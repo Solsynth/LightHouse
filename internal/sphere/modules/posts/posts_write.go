@@ -16,13 +16,13 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // postRequest mirrors PostActionController.PostRequest.
@@ -463,6 +463,9 @@ func (h *handler) createPost(c *gin.Context) {
 		return
 	}
 	h.afterPostCreated(ctx, &ent, &post, accountID)
+	if isPublishedNow {
+		h.queuePostLinkPreview(&ent)
+	}
 	httpx.OK(c, post)
 }
 
@@ -1039,6 +1042,9 @@ func (h *handler) updatePost(c *gin.Context) {
 		return
 	}
 	h.afterPostUpdated(ctx, &ent, &post, accountID)
+	if isPublished && wasPublished {
+		h.queuePostLinkPreview(&ent)
+	}
 	httpx.OK(c, post)
 }
 
@@ -1284,6 +1290,7 @@ func (h *handler) publishDraft(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	h.queuePostLinkPreview(&ent)
 	post, err := h.hydrateOne(ctx, &ent, h.newViewer(c), false, false)
 	if err != nil {
 		httpx.Internal(c)

@@ -187,7 +187,7 @@ func (p *spherePort) Autocomplete(ctx context.Context, content, chatID, realmID 
 	return protojson.Marshal(resp)
 }
 
-func (p *spherePort) GetLinkPreview(ctx context.Context, url string) ([]byte, error) {
+func (p *spherePort) GetLinkPreview(ctx context.Context, url string) (*gen.DyLinkEmbed, error) {
 	if p.clients.WebReader == nil {
 		return nil, ports.ErrUnavailable
 	}
@@ -195,7 +195,7 @@ func (p *spherePort) GetLinkPreview(ctx context.Context, url string) ([]byte, er
 	if err != nil {
 		return nil, err
 	}
-	return protojson.Marshal(resp)
+	return resp.GetPreview(), nil
 }
 
 func (p *spherePort) IsPublisherMember(ctx context.Context, publisherID, accountID string) (bool, error) {

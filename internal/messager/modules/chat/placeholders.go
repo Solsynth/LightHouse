@@ -188,6 +188,7 @@ func (i *instance) finalizePlaceholderWith(ctx context.Context, room *store.Chat
 	if err := i.insertMessage(ctx, i.db, syncEntity); err == nil {
 		i.deliverMessage(ctx, room, sender, syncEntity, "messages.update", false)
 	}
+	i.queueMessageLinkPreview(entity)
 }
 
 // expireStalePlaceholders is the minute job backing PlaceholderExpirationJob.

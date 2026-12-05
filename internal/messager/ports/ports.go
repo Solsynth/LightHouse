@@ -57,7 +57,7 @@ type Sphere interface {
 	GetSurvey(ctx context.Context, id string) (*gen.DySurvey, error)
 	GetStickerByIdentifier(ctx context.Context, identifier string) (*gen.DySticker, error)
 	Autocomplete(ctx context.Context, content, chatID, realmID string, limit int) ([]byte, error)
-	GetLinkPreview(ctx context.Context, url string) ([]byte, error)
+	GetLinkPreview(ctx context.Context, url string) (*gen.DyLinkEmbed, error)
 	IsPublisherMember(ctx context.Context, publisherID, accountID string) (bool, error)
 }
 

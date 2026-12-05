@@ -171,6 +171,7 @@ func (i *instance) sendMessage(c *gin.Context) {
 		Update("last_read_at", entity.CreatedAt).Error
 
 	i.deliverMessage(ctx, room, member, entity, "messages.new", true)
+	i.queueMessageLinkPreview(entity)
 	messages := i.hydrateMessages(ctx, []*store.ChatMessageEntity{entity}, member.AccountID.String())
 	httpx.OK(c, messages[0])
 }
@@ -376,6 +377,9 @@ func (i *instance) updateMessage(c *gin.Context) {
 	}
 	if err := i.insertMessage(ctx, i.db, syncEntity); err == nil {
 		i.deliverMessage(ctx, room, &sender, syncEntity, "messages.update", false)
+	}
+	if contentChanged {
+		i.queueMessageLinkPreview(&entity)
 	}
 	messages := i.hydrateMessages(ctx, []*store.ChatMessageEntity{&entity}, sender.AccountID.String())
 	httpx.OK(c, messages[0])

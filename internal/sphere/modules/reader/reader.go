@@ -18,12 +18,12 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // ModuleID is the reader module's registry ID.
@@ -47,6 +47,7 @@ func Factory() module.Factory[core.Services] {
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Ports:          []module.PortRequirement{{ID: ports.PortDomains, Optional: true}},
+		Provides:       []module.PortID{ports.PortReader},
 		Capabilities:   []string{"reader.link_preview", "reader.article"},
 		New:            func() module.Instance[core.Services] { return &instance{} },
 	}
@@ -82,6 +83,20 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 }
 
 func (i *instance) Stop(context.Context) error { return nil }
+
+// ProvidePorts publishes the preview resolver the posts module expands links
+// with. The implementation calls into the instance after Configure.
+func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Services]) error {
+	module.Provide[ports.Reader](host.Ports, ports.PortReader, ModuleID, module.KindFeature,
+		&readerPort{svc: i})
+	return nil
+}
+
+type readerPort struct{ svc *instance }
+
+func (p *readerPort) GetLinkPreview(ctx context.Context, rawURL string) (model.LinkEmbed, error) {
+	return p.svc.getLinkPreview(ctx, rawURL, false)
+}
 
 func (i *instance) permission(key string) gin.HandlerFunc {
 	if i.core.Auth == nil {
@@ -177,7 +192,7 @@ func (i *instance) scrapLink(c *gin.Context) {
 			"An unexpected error occurred while processing the link.", http.StatusInternalServerError))
 		return
 	}
-	httpx.OK(c, embed)
+	httpx.OK(c, linkEmbedWire(embed))
 }
 
 func (i *instance) invalidateLinkCache(c *gin.Context) {
@@ -327,4 +342,33 @@ func (i *instance) invalidateAllPreviews(ctx context.Context) {
 		}
 	}
 	_ = i.core.Redis.Remove(ctx, previewCacheIndexKey)
+}
+
+// linkEmbedResponse is the HTTP wire shape of DysonNetwork's LinkEmbed:
+// snake_case keys, every field present, type always "link" and the page's
+// OpenGraph type under content_type.
+type linkEmbedResponse struct {
+	Type          string     `json:"type"`
+	URL           string     `json:"url"`
+	Title         *string    `json:"title"`
+	Description   *string    `json:"description"`
+	ImageURL      *string    `json:"image_url"`
+	FaviconURL    *string    `json:"favicon_url"`
+	SiteName      *string    `json:"site_name"`
+	ContentType   *string    `json:"content_type"`
+	Author        *string    `json:"author"`
+	PublishedDate *time.Time `json:"published_date"`
+}
+
+func linkEmbedWire(embed model.LinkEmbed) linkEmbedResponse {
+	return linkEmbedResponse{
+		Type:        "link",
+		URL:         embed.URL,
+		Title:       embed.Title,
+		Description: embed.Description,
+		ImageURL:    embed.Image,
+		FaviconURL:  embed.Icon,
+		SiteName:    embed.SiteName,
+		ContentType: embed.Type,
+	}
 }
