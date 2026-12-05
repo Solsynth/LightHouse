@@ -62,6 +62,7 @@ type Deps struct {
 func Register(api *gin.RouterGroup, d Deps) {
 	me := api.Group("/accounts/me")
 	me.GET("", middleware.RequireAuth(), d.getCurrentIdentity)
+	me.GET("/permissions", middleware.RequireAuth(), d.getMyPermissions)
 	me.PATCH("", middleware.RequireAuth(), middleware.AskPermission(d.Perm, permission.AccountsManage), d.updateBasicInfo)
 	me.DELETE("", middleware.RequireAuth(), middleware.RequireSudo(), d.requestDeleteAccount)
 	me.PATCH("/profile", middleware.RequireAuth(), d.updateProfile)
@@ -438,6 +439,47 @@ func (d Deps) getCurrentIdentity(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, account)
+}
+
+type myPermissionsResponse struct {
+	Permissions    []string `json:"permissions"`
+	IsSuperuser    bool     `json:"is_superuser"`
+	CanAccessAdmin bool     `json:"can_access_admin"`
+}
+
+func (d Deps) getMyPermissions(c *gin.Context) {
+	user := requireCurrentUser(c)
+	if user == nil {
+		return
+	}
+	ctx := c.Request.Context()
+	if user.IsSuperuser {
+		c.JSON(http.StatusOK, myPermissionsResponse{
+			Permissions:    []string{"*"},
+			IsSuperuser:    true,
+			CanAccessAdmin: true,
+		})
+		return
+	}
+	var keys []string
+	var canAdmin bool
+	if d.Perm != nil {
+		id := accountIDOf(user)
+		if listed, err := d.Perm.ListPermissionKeys(ctx, id); err == nil {
+			keys = listed
+		}
+		if ok, err := d.Perm.HasPermission(ctx, id, permission.AdminView); err == nil {
+			canAdmin = ok
+		}
+	}
+	if keys == nil {
+		keys = []string{}
+	}
+	c.JSON(http.StatusOK, myPermissionsResponse{
+		Permissions:    keys,
+		IsSuperuser:    false,
+		CanAccessAdmin: canAdmin,
+	})
 }
 
 // basicInfoRequest mirrors Padlock's BasicInfoRequest.

@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 interface ImportMetaEnv {
-  /** Base URL of the Stargate API (e.g. https://id.solian.app or https://id.solian.app/api). Defaults to /api. */
+  /** Base URL of the Stargate API (e.g. https://api.solian.app/stargate). Defaults to /api. */
   readonly VITE_STARGATE_API_URL?: string
   /** Origin of the Solarpass web console for sign-in redirects (default https://id.solian.app). */
   readonly VITE_STARGATE_WEB_URL?: string

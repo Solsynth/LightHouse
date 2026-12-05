@@ -95,9 +95,65 @@ const (
 // comment: memberships (including the `default` group everyone belongs to)
 // are unioned, expiry is respected, and keys blocked by a
 // PermissionModification punishment deny even when granted.
+func (s *Service) isSuperuser(ctx context.Context, accountID uuid.UUID) (bool, error) {
+	var superuser bool
+	err := s.DB.WithContext(ctx).
+		Model(&store.AccountEntity{}).
+		Select("is_superuser").
+		Where("id = ?", accountID).
+		Take(&superuser).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("permission: check superuser: %w", err)
+	}
+	return superuser, nil
+}
+
+// effectiveGroupIDs resolves direct and inherited (group-extending-group)
+// group memberships for actor at now.
+func (s *Service) effectiveGroupIDs(ctx context.Context, actor string, now time.Time) ([]uuid.UUID, error) {
+	var ids []uuid.UUID
+	err := s.DB.WithContext(ctx).Raw(`
+		WITH RECURSIVE effective_groups AS (
+			SELECT gm.group_id
+			FROM permission_group_members gm
+			WHERE gm.actor = ?
+			  AND gm.deleted_at IS NULL
+			  AND (gm.expired_at IS NULL OR gm.expired_at > ?)
+			  AND (gm.affected_at IS NULL OR gm.affected_at <= ?)
+			UNION
+			SELECT gm.group_id
+			FROM permission_group_members gm
+			INNER JOIN effective_groups eg ON gm.actor = eg.group_id::text
+			WHERE gm.deleted_at IS NULL
+			  AND (gm.expired_at IS NULL OR gm.expired_at > ?)
+			  AND (gm.affected_at IS NULL OR gm.affected_at <= ?)
+		)
+		SELECT group_id FROM effective_groups
+	`, actor, now, now, now, now).Scan(&ids).Error
+	if err != nil {
+		return nil, fmt.Errorf("permission: effective groups: %w", err)
+	}
+	return ids, nil
+}
+
+func applyActorScope(db *gorm.DB, actor string, groupIDs []uuid.UUID) *gorm.DB {
+	if len(groupIDs) == 0 {
+		return db.Where("group_id IS NULL AND actor = ? AND type = ?", actor, actorTypeAccount)
+	}
+	return db.Where("(group_id IS NULL AND actor = ? AND type = ?) OR group_id IN ?", actor, actorTypeAccount, groupIDs)
+}
+
 func (s *Service) HasPermission(ctx context.Context, accountID uuid.UUID, key string) (bool, error) {
 	if key == "" {
 		return false, errors.New("permission: key cannot be empty")
+	}
+	if super, err := s.isSuperuser(ctx, accountID); err != nil {
+		return false, err
+	} else if super {
+		return true, nil
 	}
 	actor := accountID.String()
 	now := time.Now().UTC()
@@ -110,7 +166,12 @@ func (s *Service) HasPermission(ctx context.Context, accountID uuid.UUID, key st
 		return false, nil
 	}
 
-	value, found, err := s.findPermissionNode(ctx, actor, key, now)
+	groupIDs, err := s.effectiveGroupIDs(ctx, actor, now)
+	if err != nil {
+		return false, err
+	}
+
+	value, found, err := s.findPermissionNode(ctx, actor, groupIDs, key, now)
 	if err != nil {
 		return false, err
 	}
@@ -118,23 +179,32 @@ func (s *Service) HasPermission(ctx context.Context, accountID uuid.UUID, key st
 }
 
 // ListPermissionKeys returns the account's effective permission keys: the
-// union of its group memberships' nodes and its direct account nodes, sorted
-// by key and de-duplicated. Mirrors ListEffectivePermissionsAsync — note that
-// the C# list does not apply the punishment-block filter (blocked keys are
-// still listed; HasPermission is the authority for enforcement).
+// union of its group memberships' nodes (including extended groups) and its
+// direct account nodes, sorted by key and de-duplicated. Superusers receive
+// all registered keys.
 func (s *Service) ListPermissionKeys(ctx context.Context, accountID uuid.UUID) ([]string, error) {
+	if super, err := s.isSuperuser(ctx, accountID); err != nil {
+		return nil, err
+	} else if super {
+		out := make([]string, len(AllKeys))
+		copy(out, AllKeys)
+		return out, nil
+	}
 	actor := accountID.String()
 	now := time.Now().UTC()
 
+	groupIDs, err := s.effectiveGroupIDs(ctx, actor, now)
+	if err != nil {
+		return nil, err
+	}
+
 	var nodes []store.PermissionNodeEntity
-	err := s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).
-		Select("key").
-		Where(actorScopeWhere, actor, actorTypeAccount, actor, now, now).
+	q := s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).Select("key")
+	q = applyActorScope(q, actor, groupIDs).
 		Where("(expired_at IS NULL OR expired_at > ?)", now).
 		Where("(affected_at IS NULL OR affected_at <= ?)", now).
-		Order("key").
-		Find(&nodes).Error
-	if err != nil {
+		Order("key")
+	if err := q.Find(&nodes).Error; err != nil {
 		return nil, fmt.Errorf("permission: list keys: %w", err)
 	}
 
@@ -149,25 +219,6 @@ func (s *Service) ListPermissionKeys(ctx context.Context, accountID uuid.UUID) (
 	}
 	return keys, nil
 }
-
-// actorScopeWhere matches the C# FindPermissionNodeAsync scope: direct account
-// nodes (group_id IS NULL, actor, type=Account=0) plus nodes of any group the
-// actor is currently a member of (membership expiry and affected_at checked
-// here, exactly like the C# GetOrCacheUserGroupsAsync + Contains). The
-// soft-delete filters of the outer node query are added by GORM; the
-// membership subquery spells its own out because it is hand-written SQL.
-// Placeholders: actor, type, actor, now, now.
-const actorScopeWhere = `(
-	(group_id IS NULL AND actor = ? AND type = ?)
-	OR group_id IN (
-		SELECT gm.group_id
-		FROM permission_group_members gm
-		WHERE gm.actor = ?
-		  AND gm.deleted_at IS NULL
-		  AND (gm.expired_at IS NULL OR gm.expired_at > ?)
-		  AND (gm.affected_at IS NULL OR gm.affected_at <= ?)
-	)
-)`
 
 // blockedPermissions returns the case-folded set of permission keys blocked
 // for the actor by active PermissionModification punishments. The C# query
@@ -255,31 +306,33 @@ func matchesWildcard(pattern, target string) bool {
 // FindPermissionNodeAsync: exact node match first (case-sensitive, matching
 // the EF `=` translation), then the best wildcard match among up to 100
 // candidates (EnableWildcardMatching=true, MaxWildcardMatches=100).
-func (s *Service) findPermissionNode(ctx context.Context, actor, key string, now time.Time) (bool, bool, error) {
+func (s *Service) findPermissionNode(ctx context.Context, actor string, groupIDs []uuid.UUID, key string, now time.Time) (bool, bool, error) {
 	// Exact match — highest priority.
-	value, found, err := queryPermissionValue(s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).
-		Select("value").
-		Where(`"key" = ?`, key).
-		Where(actorScopeWhere, actor, actorTypeAccount, actor, now, now).
+	exactQ := applyActorScope(
+		s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).Select("value").Where(`"key" = ?`, key),
+		actor,
+		groupIDs,
+	).
 		Where("(expired_at IS NULL OR expired_at > ?)", now).
 		Where("(affected_at IS NULL OR affected_at <= ?)", now).
-		Limit(1))
+		Limit(1)
+	value, found, err := queryPermissionValue(exactQ)
 	if err != nil || found {
 		return value, found, err
 	}
 
 	// Wildcard candidates.
 	var candidates []store.PermissionNodeEntity
-	err = s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).
-		Select("key", "value").
-		Where(`"key" LIKE ?`, "%*%").
-		Where(actorScopeWhere, actor, actorTypeAccount, actor, now, now).
+	wildQ := applyActorScope(
+		s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).Select("key", "value").Where(`"key" LIKE ?`, "%*%"),
+		actor,
+		groupIDs,
+	).
 		Where("(expired_at IS NULL OR expired_at > ?)", now).
 		Where("(affected_at IS NULL OR affected_at <= ?)", now).
 		Order("key").
-		Limit(100).
-		Find(&candidates).Error
-	if err != nil {
+		Limit(100)
+	if err := wildQ.Find(&candidates).Error; err != nil {
 		return false, false, fmt.Errorf("permission: wildcard query: %w", err)
 	}
 
@@ -573,6 +626,7 @@ var verifiedPermissionKeys = []string{
 
 // moderatorPermissionKeys mirrors PermissionSeedService.ModeratorPermissionKeys.
 var moderatorPermissionKeys = []string{
+	AdminView,
 	PostsModerate,
 	PostsLock,
 	RealmsModerate,

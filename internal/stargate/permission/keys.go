@@ -393,6 +393,7 @@ const (
 
 	// ── Admin Dashboard ──
 	AdminIpCheck = "admin.ip.check"
+	AdminView    = "admin.view"
 
 	// ── Account Admin (Stargate /api/admin/accounts) ──
 	AdminAccountsFactorsManage  = "admin.accounts.factors.manage"
@@ -780,6 +781,7 @@ var AllKeys = []string{
 	CacheScrap,
 
 	AdminIpCheck,
+	AdminView,
 
 	AdminAccountsFactorsManage,
 	AdminAccountsSessionsManage,

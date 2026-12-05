@@ -9,9 +9,17 @@ interface ElevationChallenge extends AuthChallenge {
   sudo_until?: string
 }
 
+interface MyPermissionsResponse {
+  permissions?: string[]
+  is_superuser?: boolean
+  can_access_admin?: boolean
+}
+
 export const useSessionStore = defineStore('session', () => {
   const identity = ref<AuthIdentity | null>(null)
   const account = ref<Account | null>(null)
+  const permissions = ref<string[]>([])
+  const canAccessAdminFlag = ref<boolean | null>(null)
   const loading = ref(true)
   const elevationUntil = ref<number | null>(null)
   const elevationOpen = ref(false)
@@ -35,6 +43,22 @@ export const useSessionStore = defineStore('session', () => {
     () => elevationUntil.value !== null && elevationUntil.value > Date.now(),
   )
 
+  function hasPermission(key: string): boolean {
+    if (identity.value?.is_superuser === true || account.value?.is_superuser === true) return true
+    for (const node of permissions.value) {
+      if (node === '*' || node === key) return true
+      if (node.endsWith('.*') && key.startsWith(node.slice(0, -1))) return true
+    }
+    return false
+  }
+
+  const canAccessAdmin = computed(() => {
+    if (!signedIn.value) return false
+    if (identity.value?.is_superuser === true || account.value?.is_superuser === true) return true
+    if (canAccessAdminFlag.value === true) return true
+    return hasPermission('admin.view')
+  })
+
   /**
    * Resolves the current session once at boot. A 401 is the normal signed-out
    * state, so it clears the store instead of surfacing an error.
@@ -44,10 +68,21 @@ export const useSessionStore = defineStore('session', () => {
     try {
       identity.value = await request<AuthIdentity>('/auth/me')
       account.value = await request<Account>('/accounts/me')
+      try {
+        const perm = await request<MyPermissionsResponse>('/accounts/me/permissions')
+        permissions.value = Array.isArray(perm.permissions) ? perm.permissions : []
+        canAccessAdminFlag.value =
+          typeof perm.can_access_admin === 'boolean' ? perm.can_access_admin : null
+      } catch {
+        permissions.value = []
+        canAccessAdminFlag.value = null
+      }
     } catch (error) {
       if (error instanceof StargateError && error.isUnauthenticated) {
         identity.value = null
         account.value = null
+        permissions.value = []
+        canAccessAdminFlag.value = null
       } else {
         throw error
       }
@@ -68,6 +103,8 @@ export const useSessionStore = defineStore('session', () => {
     } finally {
       identity.value = null
       account.value = null
+      permissions.value = []
+      canAccessAdminFlag.value = null
       elevationUntil.value = null
     }
   }
@@ -76,6 +113,8 @@ export const useSessionStore = defineStore('session', () => {
   function clear() {
     identity.value = null
     account.value = null
+    permissions.value = []
+    canAccessAdminFlag.value = null
     elevationUntil.value = null
   }
 
@@ -99,11 +138,14 @@ export const useSessionStore = defineStore('session', () => {
   return {
     identity,
     account,
+    permissions,
     loading,
     elevationUntil,
     elevationOpen,
     signedIn,
     elevated,
+    canAccessAdmin,
+    hasPermission,
     load,
     refreshAccount,
     signOut,

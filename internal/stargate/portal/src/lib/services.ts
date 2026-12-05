@@ -23,7 +23,7 @@ export const SOLAR_SERVICES: SolarServiceMeta[] = [
     name: 'Stargate',
     role: 'Identity, accounts, permissions, wallet, realms & tickets',
     defaultUrl: (import.meta.env.VITE_STARGATE_API_URL || '').trim(),
-    apiPrefix: '/api',
+    apiPrefix: '',
   },
   {
     id: 'blade',
@@ -85,7 +85,18 @@ export function getServiceOrigin(id: SolarServiceId): string {
     return override.trim().replace(/\/+$/, '')
   }
   const meta = SOLAR_SERVICES.find((s) => s.id === id)
-  return (meta?.defaultUrl || '').replace(/\/+$/, '')
+  const configured = (meta?.defaultUrl || '').replace(/\/+$/, '')
+  if (configured) return configured
+  if (
+    id === 'stargate' &&
+    typeof window !== 'undefined' &&
+    window.location.hostname !== 'localhost' &&
+    window.location.hostname !== '127.0.0.1' &&
+    window.location.hostname.endsWith('.solian.app')
+  ) {
+    return 'https://api.solian.app/stargate'
+  }
+  return ''
 }
 
 export function setServiceOrigin(id: SolarServiceId, origin: string): void {

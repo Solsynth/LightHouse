@@ -39,6 +39,13 @@ const adminMeta = (titleKey: string, modules: string[] = [MODULES.admin]) => ({
   modules,
 })
 
+const networkMeta = (titleKey: string) => ({
+  titleKey,
+  admin: true,
+  full: true,
+  fullBleed: true,
+})
+
 const router = createRouter({
   history: createWebHistory(import.meta.env.BASE_URL),
   routes: [
@@ -158,37 +165,37 @@ const router = createRouter({
       path: '/network/services',
       name: 'network-services',
       component: () => import('@/views/network/ServicesView.vue'),
-      meta: adminMeta('network.services.title'),
+      meta: networkMeta('network.services.title'),
     },
     {
       path: '/network/blade',
       name: 'network-blade',
       component: () => import('@/views/network/BladeView.vue'),
-      meta: adminMeta('network.blade.title'),
+      meta: networkMeta('network.blade.title'),
     },
     {
       path: '/network/drive',
       name: 'network-drive',
       component: () => import('@/views/network/DriveAdminView.vue'),
-      meta: adminMeta('network.drive.title'),
+      meta: networkMeta('network.drive.title'),
     },
     {
       path: '/network/metoer',
       name: 'network-metoer',
       component: () => import('@/views/network/MetoerAdminView.vue'),
-      meta: adminMeta('network.metoer.title'),
+      meta: networkMeta('network.metoer.title'),
     },
     {
       path: '/network/sphere',
       name: 'network-sphere',
       component: () => import('@/views/network/SphereAdminView.vue'),
-      meta: adminMeta('network.sphere.title'),
+      meta: networkMeta('network.sphere.title'),
     },
     {
       path: '/network/pulsar',
       name: 'network-pulsar',
       component: () => import('@/views/network/PulsarAdminView.vue'),
-      meta: adminMeta('network.pulsar.title'),
+      meta: networkMeta('network.pulsar.title'),
     },
     {
       path: '/:pathMatch(.*)*',
@@ -200,12 +207,32 @@ const router = createRouter({
   scrollBehavior: () => ({ top: 0 }),
 })
 
+const REDIRECT_GUARD_KEY = 'solarpass.portal.signin-redirect-at'
+
+function recentlyRedirected(): boolean {
+  try {
+    const raw = sessionStorage.getItem(REDIRECT_GUARD_KEY)
+    if (!raw) return false
+    return Date.now() - Number(raw) < 10_000
+  } catch {
+    return false
+  }
+}
+
+function markRedirected(): void {
+  try {
+    sessionStorage.setItem(REDIRECT_GUARD_KEY, String(Date.now()))
+  } catch {}
+}
+
 router.beforeEach(async (to) => {
   const session = useSessionStore()
+  let sessionFailed = false
   if (session.loading) {
     try {
       await session.load()
     } catch (error) {
+      sessionFailed = true
       session.clear()
       const notice = useNoticeStore()
       notice.fail(
@@ -218,17 +245,26 @@ router.beforeEach(async (to) => {
   await modules.load()
 
   if (!to.meta.public && !session.signedIn) {
+    if (sessionFailed || recentlyRedirected()) {
+      return { name: 'access-denied' }
+    }
     if (typeof window !== 'undefined') {
+      markRedirected()
       window.location.assign(externalSignInUrl(to.fullPath))
     }
     return false
   }
-  if (to.meta.admin && session.account?.is_superuser !== true) {
+  if (to.meta.admin && !session.canAccessAdmin) {
     return { name: 'access-denied' }
   }
   if (!modules.hasAll(to.meta.modules ?? [])) {
-    if (session.signedIn && session.account?.is_superuser === true && to.name !== 'admin') {
-      return { name: 'admin' }
+    if (session.signedIn && session.canAccessAdmin) {
+      if (to.name !== 'admin' && modules.hasAll([MODULES.admin])) {
+        return { name: 'admin' }
+      }
+      if (to.name !== 'network-services') {
+        return { name: 'network-services' }
+      }
     }
     return { name: 'access-denied' }
   }

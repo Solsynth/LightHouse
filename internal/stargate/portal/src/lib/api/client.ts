@@ -5,13 +5,12 @@ import { getServiceOrigin } from '@/lib/services'
 /**
  * Base URL for Stargate API calls.
  * Defaults to relative `/api` (Vite dev proxy or same-origin). When hosted on
- * Cloudflare Pages, set `VITE_STARGATE_API_URL` (e.g. `https://id.solian.app`
- * or `https://id.solian.app/api`).
+ * Cloudflare Pages, set `VITE_STARGATE_API_URL` (e.g. `https://api.solian.app/stargate`
+ * via Blade gateway, or `https://id.solian.app/api`).
  */
 export function apiBase(): string {
   const raw = getServiceOrigin('stargate')
-  if (!raw) return '/api'
-  return raw.endsWith('/api') ? raw : `${raw}/api`
+  return raw || '/api'
 }
 
 /** Resolves an API path (e.g. `/auth/login/github`) against the configured base. */
