@@ -102,12 +102,12 @@ gatewayUrl = "http://localhost:8080"
 accessSecret = "change-me"
 
 # Edge cache for anonymously readable files. DysonFS reads Blade's public file
-# relay catalog (GET /relay-files) and returns a relay-proxied URL for public
+# relay catalog (GET /relays/files) and returns a relay-proxied URL for public
 # files; the relay caches the bytes on disk. Private files keep signed URLs.
 # /relays also works for relays that run both the L4 and file listeners.
 [files.cdn]
 enabled = false
-# catalogUrl = "https://api.solian.app/relay-files"
+# catalogUrl = "https://api.solian.app/relays/files"
 # refreshInterval = "30s"
 # requestTimeout = "5s"
 # tlsSkipVerify = false

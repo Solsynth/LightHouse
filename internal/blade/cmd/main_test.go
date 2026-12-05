@@ -201,7 +201,7 @@ func TestRelayFilesEndpointPublishesFileOnlyNodes(t *testing.T) {
 	registerRelaysRoute(router, newRelayTestCatalog(t))
 
 	recorder := httptest.NewRecorder()
-	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/relay-files", nil))
+	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/relays/files", nil))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
 	}

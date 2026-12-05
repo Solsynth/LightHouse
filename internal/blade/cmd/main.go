@@ -557,11 +557,11 @@ func registerHealthRoutes(r *gin.Engine, store *health.ReadinessStore, cfg *conf
 // /relays/{id}, which relays authenticate with discovery.registrationToken.
 func registerRelaysRoute(r *gin.Engine, catalog *discovery.Catalog) {
 	r.GET("/relays", relayCatalogHandler(catalog, false))
-	r.GET("/relay-files", relayCatalogHandler(catalog, true))
+	r.GET("/relays/files", relayCatalogHandler(catalog, true))
 }
 
 // relayCatalogHandler exposes the API relay catalog at /relays and the file
-// catalog at /relay-files. File-only relays have no tcp endpoint, so they must
+// catalog at /relays/files. File-only relays have no tcp endpoint, so they must
 // never appear in the API list clients dial.
 func relayCatalogHandler(catalog *discovery.Catalog, filesOnly bool) gin.HandlerFunc {
 	return func(c *gin.Context) {
