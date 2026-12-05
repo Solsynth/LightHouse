@@ -1379,3 +1379,46 @@ export interface MlsEnvelope {
   sequence: number
   created_at?: string
 }
+
+// ── Blade relay catalog ──
+
+export interface RelayMetrics {
+  uptime_seconds: number
+  active: number
+  accepted: number
+  rejected: number
+  dial_errors: number
+  sni_rejects: number
+  bytes_up: number
+  bytes_down: number
+  file_hits: number
+  file_misses: number
+  file_stored: number
+  file_bytes: number
+  file_errors: number
+  file_cache_bytes: number
+  file_cache_entries: number
+  file_cache_max_bytes: number
+}
+
+export interface RelayFiles {
+  enabled: boolean
+  base_url: string
+  healthy: boolean
+}
+
+export interface RelayCatalogEntry {
+  id: string
+  endpoint?: string
+  port?: number
+  region: string
+  weight: number
+  healthy: boolean
+  api: boolean
+  files?: RelayFiles
+  metrics?: RelayMetrics
+}
+
+export interface RelayCatalog {
+  relays: RelayCatalogEntry[]
+}

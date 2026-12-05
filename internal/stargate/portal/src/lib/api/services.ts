@@ -1,5 +1,6 @@
 import { StargateError } from './client'
 import type { Query } from './client'
+import type { RelayCatalog } from './types'
 import { serviceEndpoint, type SolarServiceId } from '@/lib/services'
 
 interface ServiceRequestOptions {
@@ -70,7 +71,9 @@ export const bladeApi = {
     serviceRequest<Record<string, unknown>>('blade', '/debug/ws/summary', { rootRelative: true }),
   wsConnections: () =>
     serviceRequest<unknown>('blade', '/debug/ws/connections', { rootRelative: true }),
-  relays: () => serviceRequest<unknown>('blade', '/relays', { rootRelative: true }),
+  relays: () => serviceRequest<RelayCatalog>('blade', '/relays', { rootRelative: true }),
+  fileRelays: () =>
+    serviceRequest<RelayCatalog>('blade', '/relays/files', { rootRelative: true }),
   deregisterRelay: (id: string) =>
     serviceRequest<void>('blade', `/relays/${encodeURIComponent(id)}`, {
       method: 'DELETE',
