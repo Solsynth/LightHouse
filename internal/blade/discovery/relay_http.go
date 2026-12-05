@@ -72,22 +72,22 @@ type relayFilesRegistration struct {
 // heartbeat. It is kept as metadata so the catalog can expose it without a
 // second control path.
 type relayMetrics struct {
-	UptimeSeconds     int64 `json:"uptimeSeconds"`
+	UptimeSeconds     int64 `json:"uptime_seconds"`
 	Active            int64 `json:"active"`
 	Accepted          int64 `json:"accepted"`
 	Rejected          int64 `json:"rejected"`
-	DialErrors        int64 `json:"dialErrors"`
-	SNIRejects        int64 `json:"sniRejects"`
-	BytesUp           int64 `json:"bytesUp"`
-	FileHits          int64 `json:"fileHits"`
-	FileMisses        int64 `json:"fileMisses"`
-	FileStored        int64 `json:"fileStored"`
-	FileBytes         int64 `json:"fileBytes"`
-	FileErrors        int64 `json:"fileErrors"`
-	BytesDown         int64 `json:"bytesDown"`
-	FileCacheBytes    int64 `json:"fileCacheBytes"`
-	FileCacheEntries  int64 `json:"fileCacheEntries"`
-	FileCacheMaxBytes int64 `json:"fileCacheMaxBytes"`
+	DialErrors        int64 `json:"dial_errors"`
+	SNIRejects        int64 `json:"sni_rejects"`
+	BytesUp           int64 `json:"bytes_up"`
+	FileHits          int64 `json:"file_hits"`
+	FileMisses        int64 `json:"file_misses"`
+	FileStored        int64 `json:"file_stored"`
+	FileBytes         int64 `json:"file_bytes"`
+	FileErrors        int64 `json:"file_errors"`
+	BytesDown         int64 `json:"bytes_down"`
+	FileCacheBytes    int64 `json:"file_cache_bytes"`
+	FileCacheEntries  int64 `json:"file_cache_entries"`
+	FileCacheMaxBytes int64 `json:"file_cache_max_bytes"`
 }
 
 // upsert registers a relay or renews its lease, carrying the relay's own health

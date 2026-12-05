@@ -32,11 +32,11 @@ type HealthFunc func(ctx context.Context) map[string]string
 
 // RelayMetrics is the operational snapshot carried on every heartbeat.
 type RelayMetrics struct {
-	UptimeSeconds int64 `json:"uptimeSeconds"`
+	UptimeSeconds int64 `json:"uptime_seconds"`
 	StatsSnapshot
-	FileCacheBytes    int64 `json:"fileCacheBytes"`
-	FileCacheEntries  int64 `json:"fileCacheEntries"`
-	FileCacheMaxBytes int64 `json:"fileCacheMaxBytes"`
+	FileCacheBytes    int64 `json:"file_cache_bytes"`
+	FileCacheEntries  int64 `json:"file_cache_entries"`
+	FileCacheMaxBytes int64 `json:"file_cache_max_bytes"`
 }
 
 // MetricsFunc returns the current relay counters for the next heartbeat.

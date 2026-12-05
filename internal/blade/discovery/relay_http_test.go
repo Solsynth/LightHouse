@@ -355,11 +355,11 @@ func TestRelayAPIRegistersMetrics(t *testing.T) {
 		"port":     443,
 		"healthy":  true,
 		"metrics": map[string]any{
-			"uptimeSeconds":     42,
-			"bytesDown":         99,
-			"fileCacheBytes":    123,
-			"fileCacheEntries":  1,
-			"fileCacheMaxBytes": 1024,
+			"uptime_seconds":       42,
+			"bytes_down":           99,
+			"file_cache_bytes":     123,
+			"file_cache_entries":   1,
+			"file_cache_max_bytes": 1024,
 		},
 	})
 	if recorder.Code != http.StatusOK {
@@ -385,7 +385,7 @@ func TestRelayAPIRegistersMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal relay: %v", err)
 	}
-	for _, expected := range []string{`"uptimeSeconds":42`, `"bytesDown":99`, `"fileCacheBytes":123`} {
+	for _, expected := range []string{`"uptime_seconds":42`, `"bytes_down":99`, `"file_cache_bytes":123`} {
 		if !strings.Contains(string(payload), expected) {
 			t.Fatalf("JSON relay = %s, missing %s", payload, expected)
 		}
