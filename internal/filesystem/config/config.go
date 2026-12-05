@@ -194,10 +194,9 @@ type WebDAVConfig struct {
 // returning JSON 404s.
 type WebConfig struct {
 	StaticDir string `mapstructure:"staticDir"`
-	// APIBase is the prefix for every console API call, including `/api` when
-	// the gateway path has one (for example `https://gateway.example/drive/api`).
-	// Empty keeps same-origin /api. Point it at Blade's gateway in production to
-	// route the console through the edge.
+	// APIBase is the prefix for every console API call (for example
+	// `https://api.solian.app/drive`). Empty keeps same-origin /api. Point it
+	// at Blade's gateway in production to route the console through the edge.
 	APIBase string `mapstructure:"apiBase"`
 }
 
@@ -364,7 +363,7 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("webdav.enabled", false)
 	viper.SetDefault("webdav.prefix", "/webdav")
 	viper.SetDefault("web.staticDir", "web/dist")
-	viper.SetDefault("web.apiBase", "")
+	viper.SetDefault("web.apiBase", "https://api.solian.app/drive")
 	viper.SetDefault("media.enable", false)
 	viper.SetDefault("media.maxSourceBytes", 10*1024*1024) // stop for more than 10MB files
 	viper.SetDefault("media.maxWidth", 4096)

@@ -41,7 +41,7 @@ func New(cfg *config.Config, authMiddleware gin.HandlerFunc) *Server {
 	s := &Server{Engine: engine, cfg: cfg}
 
 	if cfg != nil && strings.TrimSpace(cfg.Web.DistPath) != "" {
-		web, err := webui.New(cfg.Web.DistPath)
+		web, err := webui.NewWithOptions(cfg.Web.DistPath, webui.Options{APIBase: cfg.Web.APIBase})
 		if err != nil {
 			s.WebError = err
 		} else {

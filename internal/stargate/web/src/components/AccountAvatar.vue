@@ -2,6 +2,7 @@
 import { UserAvatar16 } from '@carbon/icons-vue'
 import { computed, ref } from 'vue'
 
+import { buildUrl } from '@/lib/api/client'
 import type { Account } from '@/lib/api/types'
 
 /**
@@ -21,7 +22,7 @@ const picture = computed(() => props.account?.profile?.picture)
 const src = computed(() => {
   const account = props.account
   if (!account?.name) return ''
-  const canonical = `/api/accounts/${encodeURIComponent(account.name)}/picture`
+  const canonical = buildUrl(`/accounts/${encodeURIComponent(account.name)}/picture`)
   if (picture.value) return picture.value.url || canonical
   // A profile that resolved without a picture is authoritative; only a
   // profile-less payload needs the canonical endpoint.

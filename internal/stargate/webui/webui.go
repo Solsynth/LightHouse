@@ -8,6 +8,8 @@
 package webui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"io"
 	"io/fs"
@@ -25,16 +27,31 @@ import (
 // back to the SPA. Matching is segment-based, so /apiary is not reserved.
 var reservedPrefixes = []string{"/api", "/.well-known", "/swagger", "/health", "/alive"}
 
+// Options are the runtime values the console cannot learn at build time.
+type Options struct {
+	// APIBase is the prefix for every console API call (for example
+	// `https://api.solian.app/stargate`). Empty keeps the built-in
+	// same-origin /api; a gateway URL lets production route console traffic
+	// through Blade without rebuilding the SPA.
+	APIBase string
+}
+
 // Handler serves the SPA from a dist directory. The zero value (and a handler
 // built with an empty dist path) is disabled: it only answers the JSON 404.
 type Handler struct {
-	root fs.FS
+	root    fs.FS
+	options Options
 }
 
 // New opens the built SPA at dist. An empty dist returns a disabled handler; a
 // missing directory or a directory without index.html returns an error and a
 // disabled handler.
 func New(dist string) (*Handler, error) {
+	return NewWithOptions(dist, Options{})
+}
+
+// NewWithOptions is New with runtime options injected into the served HTML.
+func NewWithOptions(dist string, options Options) (*Handler, error) {
 	dist = strings.TrimSpace(dist)
 	if dist == "" {
 		return &Handler{}, nil
@@ -50,7 +67,8 @@ func New(dist string) (*Handler, error) {
 	if _, err := fs.Stat(root, "index.html"); err != nil {
 		return &Handler{}, fmt.Errorf("index.html: %w", err)
 	}
-	return &Handler{root: root}, nil
+	options.APIBase = strings.TrimRight(strings.TrimSpace(options.APIBase), "/")
+	return &Handler{root: root, options: options}, nil
 }
 
 // ServeStatic is a gin middleware mounted before the auth middleware: a GET or
@@ -139,7 +157,35 @@ func (h *Handler) serveIndex(c *gin.Context) {
 	}
 	defer file.Close()
 	c.Header("Cache-Control", "no-cache")
-	http.ServeContent(c.Writer, c.Request, "index.html", info.ModTime(), file)
+	if h.options.APIBase == "" {
+		http.ServeContent(c.Writer, c.Request, "index.html", info.ModTime(), file)
+		return
+	}
+	body, err := io.ReadAll(file)
+	if err != nil {
+		notFound(c)
+		return
+	}
+	body = injectRuntimeConfig(body, h.options)
+	c.Header("Content-Type", "text/html; charset=utf-8")
+	http.ServeContent(c.Writer, c.Request, "index.html", info.ModTime(), bytes.NewReader(body))
+}
+
+// injectRuntimeConfig puts the server-selected API base on the page before the
+// module bundle runs. json.Marshal escapes '<', '>' and '&', so the value can
+// never close the script element it lives in.
+func injectRuntimeConfig(body []byte, options Options) []byte {
+	payload, err := json.Marshal(struct {
+		APIBase string `json:"apiBase"`
+	}{APIBase: options.APIBase})
+	if err != nil {
+		return body
+	}
+	script := []byte("<script>window.__STARGATE_CONFIG__=" + string(payload) + ";</script>")
+	if at := bytes.Index(body, []byte("</head>")); at >= 0 {
+		return append(append(append([]byte{}, body[:at]...), script...), body[at:]...)
+	}
+	return append(body, script...)
 }
 
 func (h *Handler) open(name string) (*closerReadSeeker, fs.FileInfo, error) {

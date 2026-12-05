@@ -6,7 +6,7 @@ import { Unlink16, View16, ViewOff16 } from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
 import { appApi, authApi } from '@/lib/api'
-import { StargateError } from '@/lib/api/client'
+import { buildUrl, StargateError } from '@/lib/api/client'
 import type { Connection } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
@@ -54,12 +54,11 @@ async function loadProviders() {
  * instead of signing in, and returns here with `linked={provider}`.
  */
 function connectUrl(provider: string): string {
-  const query = new URLSearchParams({
+  return buildUrl(`/auth/login/${encodeURIComponent(provider)}`, {
     flow: 'connect',
     returnUrl: `/security/connections?linked=${encodeURIComponent(provider)}`,
     deviceId: deviceIdentity().id,
   })
-  return `/api/auth/login/${encodeURIComponent(provider)}?${query.toString()}`
 }
 
 /** Announce the link the redirect brought back, then clean the address. */

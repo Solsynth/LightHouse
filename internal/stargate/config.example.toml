@@ -10,6 +10,10 @@ port = "8080"
 # Docker image ships the build at /app/web/dist.
 [web]
 distPath = "web/dist"
+# Prefix for every console API call. Empty keeps same-origin /api; in
+# production point it at Blade's gateway so console traffic takes the edge
+# without rebuilding the SPA.
+apiBase = "https://api.solian.app/stargate"
 
 # Compiled-in modules. An empty enabled list means every module whose default
 # is on. Disabling a module unmounts its routes/gRPC services and, on a fresh

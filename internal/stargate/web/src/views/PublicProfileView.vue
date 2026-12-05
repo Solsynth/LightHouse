@@ -7,7 +7,7 @@ import { useRoute } from 'vue-router'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import { accountApi } from '@/lib/api'
-import { StargateError } from '@/lib/api/client'
+import { buildUrl, StargateError } from '@/lib/api/client'
 import type { Account, RelationshipSummary } from '@/lib/api/types'
 import { contactTypeLabel } from '@/lib/enums'
 import { utcStamp } from '@/lib/format'
@@ -41,12 +41,12 @@ const canonicalName = computed(() => account.value?.name ?? name.value)
 const pictureUrl = computed(
   () =>
     profile.value?.picture?.url ||
-    `/api/accounts/${encodeURIComponent(canonicalName.value)}/picture`,
+    buildUrl(`/accounts/${encodeURIComponent(canonicalName.value)}/picture`),
 )
 const backgroundUrl = computed(
   () =>
     profile.value?.background?.url ||
-    `/api/accounts/${encodeURIComponent(canonicalName.value)}/background`,
+    buildUrl(`/accounts/${encodeURIComponent(canonicalName.value)}/background`),
 )
 const hasPicture = computed(() => Boolean(profile.value?.picture))
 const hasBackground = computed(() => Boolean(profile.value?.background))

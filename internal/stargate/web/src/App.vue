@@ -17,6 +17,7 @@ import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 
 import { MODULES } from '@/lib/modules'
+import { buildUrl } from '@/lib/api/client'
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
 import { useSessionStore } from '@/stores/session'
@@ -157,13 +158,15 @@ const picture = computed(() => session.account?.profile?.picture)
 const pictureUrl = computed(
   () =>
     session.account?.profile?.picture?.url ||
-    `/api/accounts/${encodeURIComponent(session.account?.name ?? session.identity?.name ?? '')}/picture`,
+    buildUrl(
+      `/accounts/${encodeURIComponent(session.account?.name ?? session.identity?.name ?? '')}/picture`,
+    ),
 )
 const background = computed(() => session.account?.profile?.background)
 const backgroundUrl = computed(
   () =>
     background.value?.url ||
-    `/api/accounts/${encodeURIComponent(session.account?.name ?? '')}/background`,
+    buildUrl(`/accounts/${encodeURIComponent(session.account?.name ?? '')}/background`),
 )
 const publicPath = computed(() => `/@${encodeURIComponent(session.account?.name ?? '')}`)
 const avatarFailed = ref(false)

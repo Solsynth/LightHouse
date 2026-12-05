@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -111,7 +112,9 @@ func TestSPAMountOrder(t *testing.T) {
 		t.Fatalf("auth middleware ran for a static asset: %v", authPaths)
 	}
 
-	if w := do(http.MethodGet, "/account/me/settings"); w.Code != http.StatusOK || w.Body.String() != "<!doctype html>spa" {
+	if w := do(http.MethodGet, "/account/me/settings"); w.Code != http.StatusOK ||
+		!strings.Contains(w.Body.String(), "<!doctype html>spa") ||
+		!strings.Contains(w.Body.String(), `window.__STARGATE_CONFIG__={"apiBase":"https://api.solian.app/stargate"}`) {
 		t.Fatalf("client route = %d %q", w.Code, w.Body.String())
 	}
 	if len(authPaths) != 1 || authPaths[0] != "/account/me/settings" {

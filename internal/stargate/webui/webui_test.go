@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/gin-gonic/gin"
@@ -170,5 +171,47 @@ func TestDisabledHandlerAnswersJSON404(t *testing.T) {
 func TestNewRejectsMissingDirectory(t *testing.T) {
 	if _, err := New(filepath.Join(t.TempDir(), "absent")); err == nil {
 		t.Fatal("New on a missing directory returned no error")
+	}
+}
+
+func TestHandlerInjectsRuntimeConfig(t *testing.T) {
+	dist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("<!doctype html><head><title>stargate</title></head><body></body>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewWithOptions(dist, Options{APIBase: "https://api.solian.app/stargate/"})
+	if err != nil {
+		t.Fatalf("NewWithOptions: %v", err)
+	}
+	for _, target := range []string{"/", "/account/me/settings"} {
+		w := serve(t, h, http.MethodGet, target)
+		if w.Code != http.StatusOK {
+			t.Fatalf("%s: status = %d, want 200", target, w.Code)
+		}
+		body := w.Body.String()
+		if !strings.Contains(body, `window.__STARGATE_CONFIG__={"apiBase":"https://api.solian.app/stargate"}`) {
+			t.Fatalf("%s: body = %q, want injected runtime config", target, body)
+		}
+		if at, head := strings.Index(body, "window.__STARGATE_CONFIG__"), strings.Index(body, "</head>"); at < 0 || head < 0 || at > head {
+			t.Fatalf("%s: runtime config must be injected before </head>", target)
+		}
+	}
+}
+
+func TestHandlerEscapesInjectedConfig(t *testing.T) {
+	dist := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dist, "index.html"), []byte("<!doctype html><head></head><body></body>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	h, err := NewWithOptions(dist, Options{APIBase: `https://api.solian.app/</script><script>alert(1)</script>`})
+	if err != nil {
+		t.Fatalf("NewWithOptions: %v", err)
+	}
+	body := serve(t, h, http.MethodGet, "/").Body.String()
+	if strings.Contains(body, "</script><script>alert(1)") {
+		t.Fatalf("body = %q, config escaped the script element", body)
+	}
+	if !strings.Contains(body, `\u003c/script\u003e`) {
+		t.Fatalf("body = %q, want JSON-escaped script closing tag", body)
 	}
 }

@@ -60,9 +60,9 @@ async function refreshSession(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight
   refreshInFlight = (async () => {
     try {
-      const response = await fetch('/api/auth/refresh', {
+      const response = await fetch(buildUrl('/auth/refresh'), {
         method: 'POST',
-        credentials: 'same-origin',
+        credentials: requestCredentials(),
         headers: { Accept: 'application/json' },
       })
       return response.ok
@@ -97,7 +97,42 @@ async function readJson<T>(response: Response): Promise<T> {
   return JSON.parse(text) as T
 }
 
-function buildUrl(path: string, query?: Query): string {
+/**
+ * The runtime API base Stargate injects into index.html. Empty keeps the
+ * same-origin `/api`; production can point it at Blade's gateway so console
+ * traffic takes the edge without rebuilding the SPA.
+ */
+interface RuntimeConfig {
+  apiBase?: string
+}
+
+function runtimeConfig(): RuntimeConfig {
+  if (typeof window === 'undefined') return {}
+  return (window as Window & { __STARGATE_CONFIG__?: RuntimeConfig }).__STARGATE_CONFIG__ ?? {}
+}
+
+/** The configured API prefix, without a trailing slash. Empty means `/api`. */
+export function apiBase(): string {
+  return (runtimeConfig().apiBase ?? '').trim().replace(/\/+$/, '')
+}
+
+/**
+ * Credentials follow the API base: a cross-origin gateway needs `include` for
+ * the session cookie, while same-origin keeps the browser's stricter default.
+ */
+export function requestCredentials(): RequestCredentials {
+  const base = apiBase()
+  if (!base) return 'same-origin'
+  try {
+    return new URL(base, window.location.origin).origin === window.location.origin
+      ? 'same-origin'
+      : 'include'
+  } catch {
+    return base.startsWith('//') || /^[a-z][a-z0-9+.-]*:/i.test(base) ? 'include' : 'same-origin'
+  }
+}
+
+export function buildUrl(path: string, query?: Query): string {
   const params = new URLSearchParams()
   for (const [key, value] of Object.entries(query ?? {})) {
     if (value === undefined || value === '') continue
@@ -108,7 +143,8 @@ function buildUrl(path: string, query?: Query): string {
     params.set(key, String(value))
   }
   const suffix = params.size ? `?${params.toString()}` : ''
-  return `/api${path}${suffix}`
+  const base = apiBase() || '/api'
+  return `${base}${path}${suffix}`
 }
 
 async function parseError(response: Response): Promise<StargateError> {
@@ -146,7 +182,7 @@ async function send(url: string, init: RequestInit): Promise<Response> {
     if (response.ok) return response
     const error = await parseError(response)
 
-    if (error.status === 401 && !refreshed && !url.includes('/api/auth/refresh')) {
+    if (error.status === 401 && !refreshed && url !== buildUrl('/auth/refresh')) {
       refreshed = true
       if (await refreshSession()) continue
     }
@@ -175,7 +211,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   const response = await send(buildUrl(path, options.query), {
     method: options.method ?? 'GET',
     headers,
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
     signal: options.signal,
   })
@@ -191,7 +227,7 @@ export async function requestForm<T>(path: string, form: URLSearchParams): Promi
       'Content-Type': 'application/x-www-form-urlencoded',
       Accept: 'application/json',
     },
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
     body: form.toString(),
   })
   return readJson<T>(response)
@@ -201,7 +237,7 @@ export async function requestForm<T>(path: string, form: URLSearchParams): Promi
 export async function requestPage<T>(path: string, query?: Query): Promise<Page<T>> {
   const response = await send(buildUrl(path, query), {
     headers: { Accept: 'application/json' },
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
   })
   const payload = await readJson<T[] | null>(response)
   const items = Array.isArray(payload) ? payload : []
@@ -215,7 +251,7 @@ export async function requestBlob(
 ): Promise<{ blob: Blob; filename: string }> {
   const response = await send(buildUrl(path, query), {
     headers: { Accept: '*/*' },
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
   })
   const disposition = response.headers.get('Content-Disposition') ?? ''
   const match = /filename="?([^";]+)"?/i.exec(disposition)
@@ -231,7 +267,7 @@ export async function sendString(
   await send(buildUrl(path), {
     method,
     headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
-    credentials: 'same-origin',
+    credentials: requestCredentials(),
     body: JSON.stringify(value),
   })
 }

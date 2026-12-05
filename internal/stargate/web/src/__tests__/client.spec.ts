@@ -1,6 +1,21 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { onElevationRequired, request, StargateError } from '@/lib/api/client'
+import {
+  apiBase,
+  buildUrl,
+  onElevationRequired,
+  request,
+  requestCredentials,
+  StargateError,
+} from '@/lib/api/client'
+
+type RuntimeWindow = Window & { __STARGATE_CONFIG__?: { apiBase?: string } }
+
+function setApiBase(base: string | undefined) {
+  const target = window as RuntimeWindow
+  if (base === undefined) delete target.__STARGATE_CONFIG__
+  else target.__STARGATE_CONFIG__ = { apiBase: base }
+}
 
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -142,5 +157,33 @@ describe('OIDC error envelope', () => {
       status: 400,
     })
     vi.unstubAllGlobals()
+  })
+})
+
+describe('runtime API base', () => {
+  afterEach(() => {
+    setApiBase(undefined)
+  })
+
+  it('defaults to same-origin /api when no config is injected', () => {
+    setApiBase(undefined)
+    expect(apiBase()).toBe('')
+    expect(buildUrl('/accounts/me', { include: 'profile' })).toBe(
+      '/api/accounts/me?include=profile',
+    )
+    expect(requestCredentials()).toBe('same-origin')
+  })
+
+  it('points at a cross-origin Blade gateway and includes credentials', () => {
+    setApiBase('https://api.solian.app/stargate/')
+    expect(apiBase()).toBe('https://api.solian.app/stargate')
+    expect(buildUrl('/accounts/me')).toBe('https://api.solian.app/stargate/accounts/me')
+    expect(requestCredentials()).toBe('include')
+  })
+
+  it('keeps same-origin credentials for a relative gateway path', () => {
+    setApiBase('/stargate/')
+    expect(buildUrl('/accounts/me')).toBe('/stargate/accounts/me')
+    expect(requestCredentials()).toBe('same-origin')
   })
 })

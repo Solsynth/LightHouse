@@ -4,6 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
+import { buildUrl } from '@/lib/api/client'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -17,7 +18,7 @@ for (const [key, value] of Object.entries(route.query)) {
     value.forEach((entry) => entry !== null && query.append(key, entry))
 }
 const suffix = query.toString()
-const target = `/api/auth/callback/${encodeURIComponent(provider)}${suffix ? `?${suffix}` : ''}`
+const target = `${buildUrl(`/auth/callback/${encodeURIComponent(provider)}`)}${suffix ? `?${suffix}` : ''}`
 
 onMounted(() => {
   if (!provider) {

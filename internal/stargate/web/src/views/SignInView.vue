@@ -8,7 +8,7 @@ import { useSignInStore } from '@/stores/signIn'
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
 import { signInApi, authApi } from '@/lib/api'
-import { StargateError } from '@/lib/api/client'
+import { buildUrl, StargateError } from '@/lib/api/client'
 import type { AuthChallenge, AuthFactor } from '@/lib/api/types'
 import { codeRequestFactorTypes, factorTypeDescription, factorTypeLabel } from '@/lib/enums'
 import { remaining } from '@/lib/format'
@@ -97,12 +97,11 @@ const expired = computed(() => {
  * browser rather than an anonymous device row.
  */
 function providerUrl(provider: string): string {
-  const query = new URLSearchParams({
+  return buildUrl(`/auth/login/${encodeURIComponent(provider)}`, {
     flow: 'login',
     returnUrl: providerReturnUrl.value,
     deviceId: deviceIdentity().id,
   })
-  return `/api/auth/login/${encodeURIComponent(provider)}?${query.toString()}`
 }
 async function loadProviders() {
   if (!socialServed.value) {

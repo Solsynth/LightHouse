@@ -29,6 +29,9 @@ type Config struct {
 	// enables it for the repo layout and the Docker image (/app/web/dist).
 	Web struct {
 		DistPath string `toml:"distPath"`
+		// APIBase is the prefix for every console API call (for example
+		// `https://api.solian.app/stargate`). Empty keeps same-origin /api.
+		APIBase string `toml:"apiBase"`
 	} `toml:"web"`
 
 	// Landing configures cloud-updated startup splash artwork served at
@@ -526,6 +529,7 @@ func Default() *Config {
 	cfg.SiteUrl = "http://localhost:3000"
 	cfg.BaseUrl = "http://localhost:5011"
 	cfg.HTTP.Port = "8080"
+	cfg.Web.APIBase = "https://api.solian.app/stargate"
 	cfg.GRPC.Port = "9090"
 	cfg.Auth.Issuer = "solar-network"
 	cfg.Auth.Provider = "database"
@@ -613,6 +617,7 @@ func applyEnvOverrides(cfg *Config) {
 	setStr("STARGATE_BASE_URL", &cfg.BaseUrl)
 	setStr("STARGATE_HTTP_PORT", &cfg.HTTP.Port)
 	setStr("STARGATE_WEB_DISTPATH", &cfg.Web.DistPath)
+	setStr("STARGATE_WEB_APIBASE", &cfg.Web.APIBase)
 	setStr("STARGATE_GRPC_PORT", &cfg.GRPC.Port)
 	setStr("STARGATE_DATABASE__DSN", &cfg.Database.DSN)
 	setStr("STARGATE_REDIS_ADDR", &cfg.Redis.Addr)
