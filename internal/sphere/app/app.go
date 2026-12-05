@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"log/slog"
 
-	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/migrate"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/modules/standard"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Run boots the Sphere service.
@@ -36,8 +38,16 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 		Base:      &cfg.Base,
 		Factories: factories,
 		Migrate:   migrate.Run,
-		Build: func(_ context.Context, env *platformapp.Env) (*core.Services, error) {
-			return &core.Services{Env: env, Config: cfg}, nil
+		Build: func(ctx context.Context, env *platformapp.Env) (*core.Services, error) {
+			proxy, err := mediaproxy.New(cfg.MediaProxy, log)
+			if err != nil {
+				return nil, fmt.Errorf("sphere: media proxy: %w", err)
+			}
+			proxy.Start(ctx)
+			// Store conversions rewrite external file references through this
+			// hook; a disabled or relay-less proxy leaves it a no-op.
+			store.MediaURL = proxy.URL
+			return &core.Services{Env: env, Config: cfg, MediaProxy: proxy}, nil
 		},
 	})
 }

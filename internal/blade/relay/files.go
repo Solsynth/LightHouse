@@ -44,6 +44,10 @@ type FileServer struct {
 	client       *http.Client
 	cache        *diskCache
 	flights      *keyedMutex
+	proxyKey     []byte
+	proxyClient  *http.Client
+	proxySem     chan struct{}
+	selfHosts    []string
 
 	mu     sync.Mutex
 	srv    *http.Server
@@ -97,7 +101,7 @@ func NewFileServer(cfg Config, stats *Stats) (*FileServer, error) {
 	if stats == nil {
 		stats = NewStats()
 	}
-	return &FileServer{
+	server := &FileServer{
 		cfg:          cfg,
 		stats:        stats,
 		origin:       origin,
@@ -105,7 +109,14 @@ func NewFileServer(cfg Config, stats *Stats) (*FileServer, error) {
 		client:       client,
 		cache:        cache,
 		flights:      newKeyedMutex(),
-	}, nil
+		selfHosts:    proxySelfHosts(cfg.Relay, publicBase),
+	}
+	if files.Proxy.Enabled {
+		server.proxyKey = []byte(files.Proxy.SigningKey)
+		server.proxySem = make(chan struct{}, files.Proxy.MaxConcurrentFetches)
+		server.proxyClient = newProxyHTTPClient(files)
+	}
+	return server, nil
 }
 
 // Handler returns the cache handler; Serve uses it, tests call it directly.
@@ -176,37 +187,51 @@ func (f *FileServer) handle(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stripped, ok := f.stripPublicPrefix(r.URL.Path)
+	remainder, ok := f.stripDeploymentPrefix(r.URL.Path)
 	if !ok {
 		http.NotFound(w, r)
 		return
 	}
-	query := canonicalQuery(r.URL.Query())
-	key := stripped
-	if query != "" {
-		key += "?" + query
-	}
+	switch {
+	case strings.HasPrefix(remainder, cdnFilesPrefix):
+		stripped, ok := stripFilesPath(remainder)
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		query := canonicalQuery(r.URL.Query())
+		key := stripped
+		if query != "" {
+			key += "?" + query
+		}
 
-	if r.Method == http.MethodHead {
-		f.serveHead(w, r, stripped, query, key)
-		return
+		if r.Method == http.MethodHead {
+			f.serveHead(w, r, stripped, query, key)
+			return
+		}
+		f.serveGet(w, r, stripped, query, key)
+	case f.proxyKey != nil && strings.HasPrefix(remainder, proxyPathPrefix):
+		f.handleProxy(w, r, remainder)
+	default:
+		http.NotFound(w, r)
 	}
-	f.serveGet(w, r, stripped, query, key)
 }
 
-// stripPublicPrefix removes the deployment's public path prefix and enforces
-// the single allowed shape: /files/<one-segment-id>. Anything else would turn
-// the listener into an open proxy.
-func (f *FileServer) stripPublicPrefix(requestPath string) (string, bool) {
+// stripDeploymentPrefix removes the deployment's public path prefix. What
+// remains is either a file path or a signed proxy path; each has its own
+// shape check, so one listener cannot become an open proxy for the other.
+func (f *FileServer) stripDeploymentPrefix(requestPath string) (string, bool) {
 	if f.publicPrefix != "" {
 		if !strings.HasPrefix(requestPath, f.publicPrefix+"/") {
 			return "", false
 		}
 		requestPath = requestPath[len(f.publicPrefix):]
 	}
-	if !strings.HasPrefix(requestPath, cdnFilesPrefix) {
-		return "", false
-	}
+	return requestPath, true
+}
+
+// stripFilesPath enforces the single allowed file shape: /files/<one-segment-id>.
+func stripFilesPath(requestPath string) (string, bool) {
 	if cleaned := path.Clean(requestPath); cleaned != requestPath {
 		return "", false
 	}

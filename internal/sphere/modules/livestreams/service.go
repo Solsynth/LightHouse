@@ -124,7 +124,7 @@ func streamToModel(entity *store.LiveStreamEntity, publisher *store.PublisherEnt
 		PeakViewerCount:        entity.PeakViewerCount,
 		TotalAwardScore:        entity.TotalAwardScore,
 		DistributedAwardAmount: entity.DistributedAwardAmount,
-		Thumbnail:              filejson.FileValue(entity.Thumbnail),
+		Thumbnail:              store.ProxyFileValue(filejson.FileValue(entity.Thumbnail)),
 		Metadata:               store.JSONValue(entity.Metadata),
 		PublisherID:            store.UUIDPtrString(entity.PublisherID),
 		CreatedAt:              store.TimePtr(&entity.CreatedAt),

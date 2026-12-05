@@ -199,6 +199,12 @@ func writeCounters(stats *relay.Stats) {
 		Int64("fileStored", snapshot.FileStored).
 		Int64("fileBytes", snapshot.FileBytes).
 		Int64("fileErrors", snapshot.FileErrors).
+		Int64("proxyHits", snapshot.ProxyHits).
+		Int64("proxyMisses", snapshot.ProxyMisses).
+		Int64("proxyStored", snapshot.ProxyStored).
+		Int64("proxyBytes", snapshot.ProxyBytes).
+		Int64("proxyErrors", snapshot.ProxyErrors).
+		Int64("proxyRejects", snapshot.ProxyRejects).
 		Int64("uptimeSeconds", stats.UptimeSeconds()).
 		Msg("Relay counters")
 }

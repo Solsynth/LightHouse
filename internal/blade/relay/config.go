@@ -22,6 +22,10 @@ const (
 	defaultSNITimeout          = 5 * time.Second
 	defaultDialTimeout         = 5 * time.Second
 	defaultMaxClientHelloBytes = 8192
+	defaultProxyObjectBytes    = int64(32 << 20)
+	defaultProxyConcurrency    = 16
+	minProxySigningKeyBytes    = 32
+	maxProxyConcurrentFetches  = 1024
 )
 
 const (
@@ -80,6 +84,18 @@ type FilesConfig struct {
 	HealthPath     string        `mapstructure:"healthPath"`
 	HealthURL      string        `mapstructure:"healthUrl"`
 	TLSSkipVerify  bool          `mapstructure:"tlsSkipVerify"`
+	Proxy          ProxyConfig   `mapstructure:"proxy"`
+}
+
+// ProxyConfig opts the file listener into serving HMAC-signed third-party
+// images. A URL is usable only when signed with SigningKey, so the listener
+// cannot be driven as an open proxy; outbound fetches are still guarded by the
+// SSRF predicate, a content-type allowlist and the concurrency bound.
+type ProxyConfig struct {
+	Enabled              bool   `mapstructure:"enabled"`
+	SigningKey           string `mapstructure:"signingKey"`
+	MaxObjectBytes       int64  `mapstructure:"maxObjectBytes"`
+	MaxConcurrentFetches int    `mapstructure:"maxConcurrentFetches"`
 }
 
 // UpstreamRule maps one SNI to one host:port origin. The target must carry an
@@ -149,6 +165,11 @@ func Load(path string) (*Config, error) {
 	viper.SetDefault("relay.files.healthPath", defaultFilesHealthPath)
 	viper.SetDefault("relay.files.healthUrl", "")
 	viper.SetDefault("relay.files.tlsSkipVerify", false)
+
+	viper.SetDefault("relay.files.proxy.enabled", false)
+	viper.SetDefault("relay.files.proxy.signingKey", "")
+	viper.SetDefault("relay.files.proxy.maxObjectBytes", defaultProxyObjectBytes)
+	viper.SetDefault("relay.files.proxy.maxConcurrentFetches", defaultProxyConcurrency)
 
 	viper.SetDefault("discovery.enabled", false)
 	viper.SetDefault("discovery.url", "")
@@ -277,6 +298,9 @@ func (c *Config) Validate() error {
 			return fmt.Errorf("relay.id is required when discovery is enabled and the hostname is unavailable")
 		}
 	}
+	if err := validateProxyConfig(c.Relay.Files); err != nil {
+		return err
+	}
 	if err := validateFilesConfig(c.Relay.Files); err != nil {
 		return err
 	}
@@ -319,6 +343,29 @@ func validateFilesConfig(files FilesConfig) error {
 		}
 	} else if !strings.HasPrefix(files.HealthPath, "/") {
 		return fmt.Errorf("relay.files.healthPath must start with /")
+	}
+	return nil
+}
+
+// validateProxyConfig checks the opt-in third-party media proxy. It runs
+// before the file-cache early return because the proxy requires the file
+// listener: it is an add-on to a file-cache node, not a standalone listener.
+func validateProxyConfig(files FilesConfig) error {
+	proxy := files.Proxy
+	if !proxy.Enabled {
+		return nil
+	}
+	if !files.Enabled {
+		return fmt.Errorf("relay.files.proxy.enabled requires relay.files.enabled")
+	}
+	if len(proxy.SigningKey) < minProxySigningKeyBytes {
+		return fmt.Errorf("relay.files.proxy.signingKey must be at least %d bytes", minProxySigningKeyBytes)
+	}
+	if proxy.MaxObjectBytes <= 0 || proxy.MaxObjectBytes > files.MaxObjectBytes {
+		return fmt.Errorf("relay.files.proxy.maxObjectBytes must be positive and at most relay.files.maxObjectBytes")
+	}
+	if proxy.MaxConcurrentFetches < 1 || proxy.MaxConcurrentFetches > maxProxyConcurrentFetches {
+		return fmt.Errorf("relay.files.proxy.maxConcurrentFetches must be between 1 and %d", maxProxyConcurrentFetches)
 	}
 	return nil
 }

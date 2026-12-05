@@ -22,6 +22,23 @@ type actorWithFollowStatus struct {
 	IsFollowing bool `json:"is_following"`
 }
 
+// externalAvatarURL resolves a stored file reference for a wire response and
+// proxies it only when the reference is external. A local DysonFS file keeps
+// its own URL: the relay serves third-party images, not the fleet's files.
+func externalAvatarURL(raw []byte, base string) *string {
+	reference, ok := decodeFileReference(raw)
+	if !ok {
+		return nil
+	}
+	value := reference.Url
+	if value == "" {
+		value = strings.TrimRight(base, "/") + "/" + reference.Id
+	} else if reference.Id == "" {
+		value = store.ProxyURL(value)
+	}
+	return &value
+}
+
 func (s *server) primaryPublisher(c *gin.Context, accountID uuid.UUID) (*store.PublisherEntity, error) {
 	var publisher store.PublisherEntity
 	err := s.db.WithContext(c.Request.Context()).
@@ -273,7 +290,7 @@ func (s *server) handleFollowCheckActor(c *gin.Context) {
 			"username":          deref(existing.Username),
 			"display_name":      existing.Nick,
 			"bio":               deref(existing.Bio),
-			"avatar_url":        fileReferenceURL(existing.Picture, s.fileBase),
+			"avatar_url":        externalAvatarURL(existing.Picture, s.fileBase),
 			"instance_domain":   deref(existing.InstanceDomain),
 			"public_key_exists": existing.PublicKey != nil && *existing.PublicKey != "",
 			"is_local":          false,
@@ -327,7 +344,7 @@ func (s *server) handleFollowCheckActor(c *gin.Context) {
 		"username":          username,
 		"display_name":      actor.Nick,
 		"bio":               deref(actor.Bio),
-		"avatar_url":        fileReferenceURL(actor.Picture, s.fileBase),
+		"avatar_url":        externalAvatarURL(actor.Picture, s.fileBase),
 		"instance_domain":   domain,
 		"public_key_exists": actor.PublicKey != nil && *actor.PublicKey != "",
 		"is_discoverable":   true,

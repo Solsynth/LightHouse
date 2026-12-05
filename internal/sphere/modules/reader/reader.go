@@ -94,6 +94,10 @@ func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Servic
 
 type readerPort struct{ svc *instance }
 
+// GetLinkPreview is the internal preview resolver. It returns canonical URLs:
+// its consumer (the posts module) stores the embed in the post's metadata, and
+// a signed relay URL must never reach a database write. The wire surfaces
+// (scrapLink, gRPC) apply the media proxy rewrite themselves.
 func (p *readerPort) GetLinkPreview(ctx context.Context, rawURL string) (model.LinkEmbed, error) {
 	return p.svc.getLinkPreview(ctx, rawURL, false)
 }
@@ -192,7 +196,7 @@ func (i *instance) scrapLink(c *gin.Context) {
 			"An unexpected error occurred while processing the link.", http.StatusInternalServerError))
 		return
 	}
-	httpx.OK(c, linkEmbedWire(embed))
+	httpx.OK(c, linkEmbedWire(embed, i.core.MediaURL))
 }
 
 func (i *instance) invalidateLinkCache(c *gin.Context) {
@@ -360,14 +364,27 @@ type linkEmbedResponse struct {
 	PublishedDate *time.Time `json:"published_date"`
 }
 
-func linkEmbedWire(embed model.LinkEmbed) linkEmbedResponse {
+// proxyMediaURL rewrites one optional media URL through the media proxy hook so
+// clients fetch link-preview images from the edge instead of the page's origin.
+func proxyMediaURL(rewrite func(string) string, value *string) *string {
+	if rewrite == nil || value == nil || *value == "" {
+		return value
+	}
+	rewritten := rewrite(*value)
+	if rewritten == *value {
+		return value
+	}
+	return &rewritten
+}
+
+func linkEmbedWire(embed model.LinkEmbed, rewrite func(string) string) linkEmbedResponse {
 	return linkEmbedResponse{
 		Type:        "link",
 		URL:         embed.URL,
 		Title:       embed.Title,
 		Description: embed.Description,
-		ImageURL:    embed.Image,
-		FaviconURL:  embed.Icon,
+		ImageURL:    proxyMediaURL(rewrite, embed.Image),
+		FaviconURL:  proxyMediaURL(rewrite, embed.Icon),
 		SiteName:    embed.SiteName,
 		ContentType: embed.Type,
 	}

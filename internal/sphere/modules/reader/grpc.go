@@ -30,7 +30,7 @@ func (s *grpcServer) ScrapeArticle(ctx context.Context, request *gen.DyScrapeArt
 		return nil, mapGRPCError(err)
 	}
 
-	proto := &gen.DyScrapedArticle{LinkEmbed: linkEmbedToProto(article.LinkEmbed)}
+	proto := &gen.DyScrapedArticle{LinkEmbed: linkEmbedToProto(article.LinkEmbed, s.svc.core.MediaURL)}
 	if article.Content != nil {
 		proto.Content = article.Content
 	}
@@ -47,7 +47,7 @@ func (s *grpcServer) GetLinkPreview(ctx context.Context, request *gen.DyGetLinkP
 	if err != nil {
 		return nil, mapGRPCError(err)
 	}
-	return &gen.DyGetLinkPreviewResponse{Preview: linkEmbedToProto(embed)}, nil
+	return &gen.DyGetLinkPreviewResponse{Preview: linkEmbedToProto(embed, s.svc.core.MediaURL)}, nil
 }
 
 func (s *grpcServer) InvalidateLinkPreviewCache(ctx context.Context, request *gen.DyInvalidateLinkPreviewCacheRequest) (*gen.DyInvalidateLinkPreviewCacheResponse, error) {
@@ -70,13 +70,13 @@ func mapGRPCError(err error) error {
 	return status.Error(codes.Internal, err.Error())
 }
 
-func linkEmbedToProto(embed model.LinkEmbed) *gen.DyLinkEmbed {
+func linkEmbedToProto(embed model.LinkEmbed, rewrite func(string) string) *gen.DyLinkEmbed {
 	return &gen.DyLinkEmbed{
 		Url:         embed.URL,
 		Title:       embed.Title,
 		Description: embed.Description,
-		ImageUrl:    embed.Image,
-		FaviconUrl:  embed.Icon,
+		ImageUrl:    proxyMediaURL(rewrite, embed.Image),
+		FaviconUrl:  proxyMediaURL(rewrite, embed.Icon),
 		SiteName:    embed.SiteName,
 		ContentType: embed.Type,
 	}

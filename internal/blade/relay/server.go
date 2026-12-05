@@ -17,36 +17,48 @@ import (
 // Stats are the relay's live counters. All fields are atomic: handlers on the
 // accept path update them without coordination.
 type Stats struct {
-	Active     atomic.Int64
-	Accepted   atomic.Int64
-	Rejected   atomic.Int64
-	DialErrors atomic.Int64
-	SNIRejects atomic.Int64
-	BytesUp    atomic.Int64
-	FileHits   atomic.Int64
-	FileMisses atomic.Int64
-	FileStored atomic.Int64
-	FileBytes  atomic.Int64
-	FileErrors atomic.Int64
-	BytesDown  atomic.Int64
+	Active       atomic.Int64
+	Accepted     atomic.Int64
+	Rejected     atomic.Int64
+	DialErrors   atomic.Int64
+	SNIRejects   atomic.Int64
+	BytesUp      atomic.Int64
+	FileHits     atomic.Int64
+	FileMisses   atomic.Int64
+	FileStored   atomic.Int64
+	FileBytes    atomic.Int64
+	FileErrors   atomic.Int64
+	ProxyHits    atomic.Int64
+	ProxyMisses  atomic.Int64
+	ProxyStored  atomic.Int64
+	ProxyBytes   atomic.Int64
+	ProxyErrors  atomic.Int64
+	ProxyRejects atomic.Int64
+	BytesDown    atomic.Int64
 
 	start time.Time
 }
 
 // StatsSnapshot is the plain-value form of Stats, safe to serialize.
 type StatsSnapshot struct {
-	Active     int64 `json:"active"`
-	Accepted   int64 `json:"accepted"`
-	Rejected   int64 `json:"rejected"`
-	DialErrors int64 `json:"dial_errors"`
-	SNIRejects int64 `json:"sni_rejects"`
-	BytesUp    int64 `json:"bytes_up"`
-	FileHits   int64 `json:"file_hits"`
-	FileMisses int64 `json:"file_misses"`
-	FileStored int64 `json:"file_stored"`
-	FileBytes  int64 `json:"file_bytes"`
-	FileErrors int64 `json:"file_errors"`
-	BytesDown  int64 `json:"bytes_down"`
+	Active       int64 `json:"active"`
+	Accepted     int64 `json:"accepted"`
+	Rejected     int64 `json:"rejected"`
+	DialErrors   int64 `json:"dial_errors"`
+	SNIRejects   int64 `json:"sni_rejects"`
+	BytesUp      int64 `json:"bytes_up"`
+	FileHits     int64 `json:"file_hits"`
+	FileMisses   int64 `json:"file_misses"`
+	FileStored   int64 `json:"file_stored"`
+	FileBytes    int64 `json:"file_bytes"`
+	FileErrors   int64 `json:"file_errors"`
+	ProxyHits    int64 `json:"proxy_hits"`
+	ProxyMisses  int64 `json:"proxy_misses"`
+	ProxyStored  int64 `json:"proxy_stored"`
+	ProxyBytes   int64 `json:"proxy_bytes"`
+	ProxyErrors  int64 `json:"proxy_errors"`
+	ProxyRejects int64 `json:"proxy_rejects"`
+	BytesDown    int64 `json:"bytes_down"`
 }
 
 // NewStats returns counters with the uptime clock started.
@@ -60,18 +72,24 @@ func (s *Stats) Snapshot() StatsSnapshot {
 		return StatsSnapshot{}
 	}
 	return StatsSnapshot{
-		Active:     s.Active.Load(),
-		Accepted:   s.Accepted.Load(),
-		Rejected:   s.Rejected.Load(),
-		DialErrors: s.DialErrors.Load(),
-		SNIRejects: s.SNIRejects.Load(),
-		BytesUp:    s.BytesUp.Load(),
-		FileHits:   s.FileHits.Load(),
-		FileMisses: s.FileMisses.Load(),
-		FileStored: s.FileStored.Load(),
-		FileBytes:  s.FileBytes.Load(),
-		FileErrors: s.FileErrors.Load(),
-		BytesDown:  s.BytesDown.Load(),
+		Active:       s.Active.Load(),
+		Accepted:     s.Accepted.Load(),
+		Rejected:     s.Rejected.Load(),
+		DialErrors:   s.DialErrors.Load(),
+		SNIRejects:   s.SNIRejects.Load(),
+		BytesUp:      s.BytesUp.Load(),
+		FileHits:     s.FileHits.Load(),
+		FileMisses:   s.FileMisses.Load(),
+		FileStored:   s.FileStored.Load(),
+		FileBytes:    s.FileBytes.Load(),
+		FileErrors:   s.FileErrors.Load(),
+		ProxyHits:    s.ProxyHits.Load(),
+		ProxyMisses:  s.ProxyMisses.Load(),
+		ProxyStored:  s.ProxyStored.Load(),
+		ProxyBytes:   s.ProxyBytes.Load(),
+		ProxyErrors:  s.ProxyErrors.Load(),
+		ProxyRejects: s.ProxyRejects.Load(),
+		BytesDown:    s.BytesDown.Load(),
 	}
 }
 

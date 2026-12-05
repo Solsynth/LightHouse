@@ -176,6 +176,7 @@ func (i *instance) setActivity(c *gin.Context) {
 		return
 	}
 
+	model.ProxySession(session)
 	i.core.PublishSessionUpdate(c.Request.Context(), accountID, session)
 	httpx.OK(c, session)
 }
@@ -231,6 +232,7 @@ func (i *instance) endSession(c *gin.Context) {
 	}
 
 	i.core.PublishSessionUpdate(c.Request.Context(), accountID, nil)
+	model.ProxySession(ended)
 	httpx.OK(c, gin.H{"status": "ended", "session": ended})
 }
 

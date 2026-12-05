@@ -4,6 +4,7 @@ package config
 import (
 	"strings"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 )
 
@@ -72,6 +73,11 @@ type Config struct {
 	Scrap struct {
 		AllowedSchemes []string `toml:"allowedSchemes"`
 	} `toml:"scrap"`
+
+	// MediaProxy rewrites third-party image URLs to signed Blade relay URLs.
+	// It is opt-in: disabled or relay-less deployments keep the original
+	// external URLs in every response.
+	MediaProxy mediaproxy.Config `toml:"mediaProxy"`
 }
 
 // AutomodRuleSeed mirrors the C# Automod:R rules configuration block.
@@ -145,6 +151,12 @@ func applyDefaults(cfg *Config) {
 	if cfg.Analytics.VisitorCookie == "" {
 		cfg.Analytics.VisitorCookie = "sol_visitor"
 	}
+	if cfg.MediaProxy.RefreshInterval == "" {
+		cfg.MediaProxy.RefreshInterval = "30s"
+	}
+	if cfg.MediaProxy.RequestTimeout == "" {
+		cfg.MediaProxy.RequestTimeout = "5s"
+	}
 }
 
 func applyEnv(cfg *Config) {
@@ -189,11 +201,20 @@ func applyEnv(cfg *Config) {
 	config.SetInt("SPHERE_ANALYTICS_RETENTIONDAYS", &cfg.Analytics.RetentionDays)
 	config.SetStr("SPHERE_ANALYTICS_IP_PEPPER", &cfg.Analytics.IPPepper)
 	config.SetStr("SPHERE_ANALYTICS_VISITORCOOKIE", &cfg.Analytics.VisitorCookie)
+	config.SetBool("SPHERE_MEDIAPROXY_ENABLED", &cfg.MediaProxy.Enabled)
+	config.SetStr("SPHERE_MEDIAPROXY_CATALOGURL", &cfg.MediaProxy.CatalogURL)
+	config.SetStr("SPHERE_MEDIAPROXY_SIGNINGKEY", &cfg.MediaProxy.SigningKey)
+	config.SetStr("SPHERE_MEDIAPROXY_REFRESHINTERVAL", &cfg.MediaProxy.RefreshInterval)
+	config.SetStr("SPHERE_MEDIAPROXY_REQUESTTIMEOUT", &cfg.MediaProxy.RequestTimeout)
+	config.SetBool("SPHERE_MEDIAPROXY_TLSSKIPVERIFY", &cfg.MediaProxy.TLSSkipVerify)
 }
 
 func validate(cfg *Config) error {
 	if strings.TrimSpace(cfg.Database.DSN) == "" {
 		return errMissing("database.dsn")
+	}
+	if err := cfg.MediaProxy.Validate(); err != nil {
+		return err
 	}
 	return nil
 }

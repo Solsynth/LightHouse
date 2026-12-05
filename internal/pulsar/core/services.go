@@ -7,6 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
@@ -17,8 +18,9 @@ import (
 // Services holds the Pulsar core dependency graph.
 type Services struct {
 	*app.Env
-	Config *config.Config
-	Store  *store.Store
+	Config     *config.Config
+	Store      *store.Store
+	MediaProxy *mediaproxy.Service
 }
 
 // RequirePermission gates a route on a fleet permission node.
@@ -43,6 +45,11 @@ func (s *Services) PublishSessionUpdate(ctx context.Context, accountID uuid.UUID
 	if s.NATS == nil || !s.NATS.Enabled() {
 		return
 	}
+	// Subscribers receive a copy with relay URLs: the caller keeps its
+	// canonical object, and a later save cannot persist a signed URL.
+	sessionCopy := *session
+	model.ProxySession(&sessionCopy)
+	session = &sessionCopy
 	payload := map[string]any{
 		"account_id": accountID.String(),
 		"session":    session,
@@ -137,6 +144,9 @@ func (s *Services) PublishScrobbleCreated(ctx context.Context, accountID uuid.UU
 	if s.NATS == nil || !s.NATS.Enabled() {
 		return
 	}
+	scrobbleCopy := *scrobble
+	model.ProxyScrobble(&scrobbleCopy)
+	scrobble = &scrobbleCopy
 	if err := s.NATS.Bus.PublishTimeline(ctx, "pulsar", "scrobble.created", accountID.String(), scrobble.PlayedAt, scrobble); err != nil {
 		if s.Log != nil {
 			s.Log.Warn("failed to publish scrobble event", "scrobble_id", scrobble.ID, "error", err)
@@ -175,9 +185,9 @@ func (s *Services) catalogWorkSnapshot(ctx context.Context, catalog *model.Catal
 	if catalog == nil {
 		return WorkSnapshot{}
 	}
-	artwork := catalog.ArtworkURL
+	artwork := model.ProxyURL(catalog.ArtworkURL)
 	if artwork == nil || *artwork == "" {
-		artwork = catalog.BannerURL
+		artwork = model.ProxyURL(catalog.BannerURL)
 	}
 	return WorkSnapshot{
 		WorkTitle:       catalog.Title,

@@ -66,6 +66,9 @@ type relayFilesRegistration struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
 	Healthy bool   `json:"healthy"`
+	// Proxy reports that this file endpoint also serves signed third-party
+	// images; the catalog exposes it as files.proxy.
+	Proxy bool `json:"proxy,omitempty"`
 }
 
 // relayMetrics is the optional operational snapshot a relay reports on its
@@ -88,6 +91,12 @@ type relayMetrics struct {
 	FileCacheBytes    int64 `json:"file_cache_bytes"`
 	FileCacheEntries  int64 `json:"file_cache_entries"`
 	FileCacheMaxBytes int64 `json:"file_cache_max_bytes"`
+	ProxyHits         int64 `json:"proxy_hits"`
+	ProxyMisses       int64 `json:"proxy_misses"`
+	ProxyStored       int64 `json:"proxy_stored"`
+	ProxyBytes        int64 `json:"proxy_bytes"`
+	ProxyErrors       int64 `json:"proxy_errors"`
+	ProxyRejects      int64 `json:"proxy_rejects"`
 }
 
 // upsert registers a relay or renews its lease, carrying the relay's own health
@@ -158,6 +167,7 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 		metadata[metadataFilesEnabled] = "true"
 		metadata[metadataFilesBaseURL] = baseURL
 		metadata[metadataFilesHealthy] = strconv.FormatBool(body.Files.Healthy)
+		metadata[metadataFilesProxy] = strconv.FormatBool(body.Files.Proxy)
 	}
 	if body.Metrics != nil {
 		encoded, err := json.Marshal(body.Metrics)

@@ -17,10 +17,10 @@ import (
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 )
 
 type publisherServer struct {
@@ -311,6 +311,12 @@ func cloudFileProto(raw datatypes.JSON) *gen.DyCloudFile {
 	if reference == nil {
 		return nil
 	}
+	// The two fields this helper serves are images, so an external reference is
+	// rewritten even when the stored MIME type is empty.
+	url := reference.Url
+	if reference.Id == "" && (reference.MimeType == "" || strings.HasPrefix(strings.ToLower(reference.MimeType), "image/")) {
+		url = store.ProxyURL(url)
+	}
 	file := &gen.DyCloudFile{
 		Id:             reference.Id,
 		Name:           reference.Name,
@@ -318,7 +324,7 @@ func cloudFileProto(raw datatypes.JSON) *gen.DyCloudFile {
 		Hash:           reference.Hash,
 		Size:           reference.Size,
 		HasCompression: reference.HasCompression,
-		Url:            reference.Url,
+		Url:            url,
 	}
 	if reference.Width != nil {
 		file.Width = reference.Width

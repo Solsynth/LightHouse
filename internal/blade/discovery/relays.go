@@ -21,6 +21,7 @@ const (
 	metadataFilesEnabled = "files_enabled"
 	metadataFilesBaseURL = "files_base_url"
 	metadataFilesHealthy = "files_healthy"
+	metadataFilesProxy   = "files_proxy"
 	metadataAPIEnabled   = "api_enabled"
 	metadataMetrics      = "metrics"
 )
@@ -45,6 +46,9 @@ type RelayFiles struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
 	Healthy bool   `json:"healthy"`
+	// Proxy reports that BaseURL also serves signed third-party images under
+	// /proxy/<sig>/<target>. /files keeps working either way.
+	Proxy bool `json:"proxy,omitempty"`
 }
 
 // Catalog projects the registry's relay instances into the shape clients
@@ -126,6 +130,7 @@ func projectRelay(instance *gen.DyServiceInstance) (Relay, bool) {
 			Enabled: true,
 			BaseURL: baseURL,
 			Healthy: instance.GetMetadata()[metadataFilesHealthy] == "true",
+			Proxy:   instance.GetMetadata()[metadataFilesProxy] == "true",
 		}
 	}
 	if raw := instance.GetMetadata()[metadataMetrics]; raw != "" && json.Valid([]byte(raw)) {

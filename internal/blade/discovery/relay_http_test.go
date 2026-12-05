@@ -347,6 +347,88 @@ func TestRelayAPIRegistersFilesCapability(t *testing.T) {
 	}
 }
 
+func TestRelayAPIRegistersProxyCapability(t *testing.T) {
+	router, registry, catalog := newRelayTestRouter(t)
+
+	recorder := relayRequest(t, router, http.MethodPut, "/relays/jp-01", relayTestToken, map[string]any{
+		"endpoint": "relay-jp.solian.app",
+		"port":     443,
+		"healthy":  true,
+		"files": map[string]any{
+			"enabled":  true,
+			"base_url": "https://cdn-jp.solian.app",
+			"healthy":  true,
+			"proxy":    true,
+		},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+
+	instances, err := registry.List(t.Context(), "relay")
+	if err != nil {
+		t.Fatalf("List() error = %v", err)
+	}
+	if len(instances) != 1 || instances[0].GetMetadata()[metadataFilesProxy] != "true" {
+		t.Fatalf("proxy metadata = %+v", instances[0].GetMetadata())
+	}
+
+	relays, err := catalog.ListFiles(t.Context())
+	if err != nil {
+		t.Fatalf("catalog ListFiles() error = %v", err)
+	}
+	if len(relays) != 1 || relays[0].Files == nil || !relays[0].Files.Proxy {
+		t.Fatalf("catalog = %+v, want files.proxy", relays)
+	}
+
+	payload, err := json.Marshal(relays[0])
+	if err != nil {
+		t.Fatalf("marshal relay: %v", err)
+	}
+	var decoded struct {
+		Files *struct {
+			Enabled bool `json:"enabled"`
+			Proxy   bool `json:"proxy"`
+		} `json:"files"`
+	}
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatalf("decode relay: %v", err)
+	}
+	if decoded.Files == nil || !decoded.Files.Enabled || !decoded.Files.Proxy {
+		t.Fatalf("JSON relay = %s, want files.proxy=true", payload)
+	}
+
+	// A relay that does not serve the proxy keeps advertising a plain /files.
+	recorder = relayRequest(t, router, http.MethodPut, "/relays/jp-02", relayTestToken, map[string]any{
+		"endpoint": "relay-jp-02.solian.app",
+		"port":     443,
+		"healthy":  true,
+		"files": map[string]any{
+			"enabled":  true,
+			"base_url": "https://cdn-jp-02.solian.app",
+			"healthy":  true,
+		},
+	})
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d, body = %s", recorder.Code, recorder.Body.String())
+	}
+	relays, err = catalog.ListFiles(t.Context())
+	if err != nil {
+		t.Fatalf("catalog ListFiles() error = %v", err)
+	}
+	if len(relays) != 2 {
+		t.Fatalf("relays = %+v, want both file relays", relays)
+	}
+	for _, relay := range relays {
+		if relay.ID != "jp-02" {
+			continue
+		}
+		if relay.Files == nil || !relay.Files.Enabled || relay.Files.Proxy {
+			t.Fatalf("jp-02 files = %+v, want a plain file cache", relay.Files)
+		}
+	}
+}
+
 func TestRelayAPIRegistersMetrics(t *testing.T) {
 	router, registry, catalog := newRelayTestRouter(t)
 

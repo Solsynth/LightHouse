@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 )
 
@@ -106,6 +107,11 @@ type Config struct {
 		// Zero defaults to 12 hours; Apple caps developer tokens at 180 days (4320h).
 		TokenTTLHours int `toml:"tokenTtlHours"`
 	} `toml:"appleMusic"`
+
+	// MediaProxy rewrites third-party artwork URLs to signed Blade relay URLs.
+	// It is opt-in: disabled or relay-less deployments keep the original
+	// external URLs in every response.
+	MediaProxy mediaproxy.Config `toml:"mediaProxy"`
 }
 
 // Scrobbler carries the auto-scrobble thresholds shared by the sessions and
@@ -145,6 +151,12 @@ func applyDefaults(cfg *Config) {
 	}
 	if cfg.Scrobbler.MaxBatchScrobble <= 0 {
 		cfg.Scrobbler.MaxBatchScrobble = 50
+	}
+	if cfg.MediaProxy.RefreshInterval == "" {
+		cfg.MediaProxy.RefreshInterval = "30s"
+	}
+	if cfg.MediaProxy.RequestTimeout == "" {
+		cfg.MediaProxy.RequestTimeout = "5s"
 	}
 }
 
@@ -235,6 +247,12 @@ func applyEnv(cfg *Config) {
 	config.SetStr("PULSAR_DISCOVERY_GRPC_ENDPOINT", &cfg.Discovery.GrpcEndpoint)
 	config.SetList("PULSAR_MODULES_ENABLED", &cfg.Modules.Enabled)
 	config.SetList("PULSAR_MODULES_DISABLED", &cfg.Modules.Disabled)
+	config.SetBool("PULSAR_MEDIAPROXY_ENABLED", &cfg.MediaProxy.Enabled)
+	config.SetStr("PULSAR_MEDIAPROXY_CATALOGURL", &cfg.MediaProxy.CatalogURL)
+	config.SetStr("PULSAR_MEDIAPROXY_SIGNINGKEY", &cfg.MediaProxy.SigningKey)
+	config.SetStr("PULSAR_MEDIAPROXY_REFRESHINTERVAL", &cfg.MediaProxy.RefreshInterval)
+	config.SetStr("PULSAR_MEDIAPROXY_REQUESTTIMEOUT", &cfg.MediaProxy.RequestTimeout)
+	config.SetBool("PULSAR_MEDIAPROXY_TLSSKIPVERIFY", &cfg.MediaProxy.TLSSkipVerify)
 	config.SetStr("PULSAR_APPLEMUSIC_TEAMID", &cfg.AppleMusic.TeamID)
 	config.SetStr("PULSAR_APPLEMUSIC_KEYID", &cfg.AppleMusic.KeyID)
 	config.SetStr("PULSAR_APPLEMUSIC_PRIVATEKEYPATH", &cfg.AppleMusic.PrivateKeyPath)
@@ -262,6 +280,9 @@ func normalizeAppleMusic(cfg *Config) {
 func validate(cfg *Config) error {
 	if strings.TrimSpace(cfg.Database.DSN) == "" {
 		return errMissing("database.dsn")
+	}
+	if err := cfg.MediaProxy.Validate(); err != nil {
+		return err
 	}
 	return nil
 }

@@ -101,6 +101,27 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 
 func (i *instance) Stop(context.Context) error { return nil }
 
+// proxyUnifiedMedia rewrites the third-party artwork a metadata result carries
+// so clients fetch it from the relay. Every response path goes through it: the
+// same resolve is served as JSON and rendered into the share page.
+func proxyUnifiedMedia(media *metadata.UnifiedMedia) {
+	if media == nil {
+		return
+	}
+	media.ArtworkURL = model.ProxyString(media.ArtworkURL)
+	media.BannerURL = model.ProxyString(media.BannerURL)
+	media.ImageURL = model.ProxyString(media.ImageURL)
+	for index := range media.Albums {
+		media.Albums[index].ArtworkURL = model.ProxyString(media.Albums[index].ArtworkURL)
+	}
+}
+
+func proxyUnifiedMediaList(list []metadata.UnifiedMedia) {
+	for index := range list {
+		proxyUnifiedMedia(&list[index])
+	}
+}
+
 func (i *instance) getMetadata(c *gin.Context) {
 	id := c.Param("id")
 	media, err := i.engine.Resolve(c.Request.Context(), id)
@@ -108,6 +129,7 @@ func (i *instance) getMetadata(c *gin.Context) {
 		httpx.NotFound(c, err.Error())
 		return
 	}
+	proxyUnifiedMedia(media)
 	httpx.OK(c, media)
 }
 
@@ -130,6 +152,7 @@ func (i *instance) getArtistMetadata(c *gin.Context) {
 		metadataFailure(c, err)
 		return
 	}
+	proxyUnifiedMedia(media)
 	httpx.OK(c, media)
 }
 
@@ -150,6 +173,7 @@ func (i *instance) getAlbumMetadata(c *gin.Context) {
 		metadataFailure(c, err)
 		return
 	}
+	proxyUnifiedMedia(media)
 	httpx.OK(c, media)
 }
 
@@ -182,6 +206,7 @@ func (i *instance) searchMetadata(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	proxyUnifiedMediaList(results)
 	httpx.OK(c, results)
 }
 
@@ -196,6 +221,7 @@ func (i *instance) handleShare(c *gin.Context) {
 	// Check if client expects JSON or is an API request
 	accept := c.GetHeader("Accept")
 	if strings.Contains(accept, "application/json") || c.Query("format") == "json" {
+		proxyUnifiedMedia(media)
 		httpx.OK(c, media)
 		return
 	}
@@ -206,6 +232,7 @@ func (i *instance) handleShare(c *gin.Context) {
 			return
 		}
 	}
+	proxyUnifiedMedia(media)
 	renderHTMLShare(c, media)
 }
 

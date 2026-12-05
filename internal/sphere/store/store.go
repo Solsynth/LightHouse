@@ -4,14 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 )
 
 // ErrNotFound is returned when a row does not exist.
@@ -118,6 +119,106 @@ func DeletedPtr(value gorm.DeletedAt) *model.Time {
 	return model.NewTime(value.Time)
 }
 
+// MediaURL rewrites one third-party image URL to a signed Blade relay URL. The
+// app bootstrap installs it; it is nil in tests and in a deployment without the
+// media proxy, which leaves every helper below a no-op.
+var MediaURL func(string) string
+
+// ProxyURL rewrites raw through the installed media proxy hook.
+func ProxyURL(raw string) string {
+	if MediaURL == nil || raw == "" {
+		return raw
+	}
+	return MediaURL(raw)
+}
+
+// ProxyFileValue rewrites the file reference carried by a wire field whose Go
+// type is any: a publisher picture or background, a sticker image. It covers
+// the decoded reference and the raw map shapes; anything else passes through.
+func ProxyFileValue(value any) any {
+	switch typed := value.(type) {
+	case *model.CloudFileReferenceObject:
+		if typed == nil {
+			return value
+		}
+		rewritten, ok := proxyImageValue(*typed)
+		if !ok {
+			return value
+		}
+		return &rewritten
+	case model.CloudFileReferenceObject:
+		if rewritten, ok := proxyImageValue(typed); ok {
+			return rewritten
+		}
+		return value
+	case map[string]any:
+		raw, ok := typed["url"].(string)
+		if !ok || raw == "" {
+			return value
+		}
+		rewritten := ProxyURL(raw)
+		if rewritten == raw {
+			return value
+		}
+		copied := make(map[string]any, len(typed))
+		for key, entry := range typed {
+			copied[key] = entry
+		}
+		copied["url"] = rewritten
+		return copied
+	}
+	return value
+}
+
+// ProxyReferences rewrites the external image references of one wire slice and
+// returns a copy: the caller's backing array is never mutated. Local DysonFS
+// files (non-empty Id) and non-image attachments keep their original URL, so
+// the image-only relay never breaks video or audio playback.
+func ProxyReferences(refs []model.CloudFileReferenceObject) []model.CloudFileReferenceObject {
+	if len(refs) == 0 || MediaURL == nil {
+		return refs
+	}
+	changed := false
+	out := make([]model.CloudFileReferenceObject, len(refs))
+	copy(out, refs)
+	for index := range out {
+		if out[index].Id != "" || out[index].Url == "" {
+			continue
+		}
+		if !strings.HasPrefix(strings.ToLower(out[index].MimeType), "image/") {
+			continue
+		}
+		rewritten := ProxyURL(out[index].Url)
+		if rewritten == out[index].Url {
+			continue
+		}
+		out[index].Url = rewritten
+		changed = true
+	}
+	if !changed {
+		return refs
+	}
+	return out
+}
+
+// proxyImageValue rewrites one reference when it is an external image. An empty
+// MimeType counts as an image: these fields are avatars, pictures and icons.
+func proxyImageValue(reference model.CloudFileReferenceObject) (model.CloudFileReferenceObject, bool) {
+	if reference.Id != "" || reference.Url == "" {
+		return reference, false
+	}
+	mimeType := strings.ToLower(reference.MimeType)
+	if mimeType != "" && !strings.HasPrefix(mimeType, "image/") {
+		return reference, false
+	}
+	rewritten := ProxyURL(reference.Url)
+	if rewritten == reference.Url {
+		return reference, false
+	}
+	reference.Url = rewritten
+	return reference, true
+}
+
 // PostToModel maps a post row to the wire type. Relations and computed fields
 // are filled by the caller.
 func PostToModel(entity *PostEntity) model.Post {
@@ -171,15 +272,47 @@ func PostToModel(entity *PostEntity) model.Post {
 		ReactionsMade:        map[string]bool{},
 		SensitiveMarks:       []model.SensitiveMark{},
 		Mentions:             []model.ContentMention{},
-		Attachments:          filejson.References(entity.Attachments),
+		Attachments:          ProxyReferences(filejson.References(entity.Attachments)),
 	}
 	JSONArray(entity.SensitiveMarks, &post.SensitiveMarks)
+	// Link previews live in the metadata blob with canonical URLs; clients get
+	// the proxied forms so preview images are fetched from the same relay as
+	// every other external image.
+	post.Meta = proxyLinkPreviewEmbeds(post.Meta)
 	JSONArray(entity.Mentions, &post.Mentions)
 	// embed_view is a typed C# jsonb object (PostEmbedView) stored with
 	// PascalCase keys; the client strict-casts its snake_case fields.
 	post.EmbedView = filejson.Value(entity.EmbedView)
 	post.IsShadowbanned = entity.ShadowbanReason != nil && *entity.ShadowbanReason != int(model.ShadowbanNone)
 	return post
+}
+
+// proxyLinkPreviewEmbeds rewrites the image and favicon of every link-preview
+// embed in a decoded metadata blob. The decoded value is a fresh copy per call,
+// so rewriting it in place leaves the stored column untouched.
+func proxyLinkPreviewEmbeds(meta any) any {
+	container, ok := meta.(map[string]any)
+	if !ok || MediaURL == nil {
+		return meta
+	}
+	embeds, ok := container["embeds"].([]any)
+	if !ok {
+		return meta
+	}
+	for _, item := range embeds {
+		embed, ok := item.(map[string]any)
+		if !ok {
+			continue
+		}
+		for _, key := range []string{"image_url", "favicon_url"} {
+			raw, _ := embed[key].(string)
+			if raw == "" {
+				continue
+			}
+			embed[key] = ProxyURL(raw)
+		}
+	}
+	return meta
 }
 
 // PublisherToModel maps a publisher row to the wire type.
@@ -191,8 +324,8 @@ func PublisherToModel(entity *PublisherEntity) model.Publisher {
 		Name:                   entity.Name,
 		Nick:                   entity.Nick,
 		Bio:                    entity.Bio,
-		Picture:                filejson.FileValue(entity.Picture),
-		Background:             filejson.FileValue(entity.Background),
+		Picture:                ProxyFileValue(filejson.FileValue(entity.Picture)),
+		Background:             ProxyFileValue(filejson.FileValue(entity.Background)),
 		Meta:                   JSONValue(entity.Meta),
 		Metadata:               JSONValue(entity.Metadata),
 		AccountID:              UUIDPtrString(entity.AccountID),
@@ -287,7 +420,7 @@ func SurveyToModel(entity *SurveyEntity) model.Survey {
 		HideResults:       entity.HideResults,
 		PublisherID:       entity.PublisherID.String(),
 		Questions:         []model.SurveyQuestion{},
-		Attachments:       filejson.References(entity.Attachments),
+		Attachments:       ProxyReferences(filejson.References(entity.Attachments)),
 		CreatedAt:         model.NewTime(entity.CreatedAt),
 		UpdatedAt:         model.NewTime(entity.UpdatedAt),
 		DeletedAt:         DeletedPtr(entity.DeletedAt),
@@ -310,7 +443,7 @@ func SurveyQuestionToModel(entity *SurveyQuestionEntity) model.SurveyQuestion {
 		MaxValue:      entity.MaxValue,
 		SurveyID:      entity.SurveyID.String(),
 		Options:       []model.SurveyOption{},
-		Attachments:   filejson.References(entity.Attachments),
+		Attachments:   ProxyReferences(filejson.References(entity.Attachments)),
 		CreatedAt:     model.NewTime(entity.CreatedAt),
 		UpdatedAt:     model.NewTime(entity.UpdatedAt),
 		DeletedAt:     DeletedPtr(entity.DeletedAt),
@@ -325,7 +458,7 @@ func StickerToModel(entity *StickerEntity) model.Sticker {
 		ID:                 entity.ID.String(),
 		Slug:               entity.Slug,
 		Name:               entity.Name,
-		Image:              filejson.FileValue(entity.Image),
+		Image:              ProxyFileValue(filejson.FileValue(entity.Image)),
 		Size:               entity.Size,
 		Mode:               entity.Mode,
 		Order:              entity.Order,
@@ -341,7 +474,7 @@ func StickerToModel(entity *StickerEntity) model.Sticker {
 func StickerPackToModel(entity *StickerPackEntity) model.StickerPack {
 	return model.StickerPack{
 		ID:          entity.ID.String(),
-		Icon:        filejson.FileValue(entity.Icon),
+		Icon:        ProxyFileValue(filejson.FileValue(entity.Icon)),
 		Name:        entity.Name,
 		Description: entity.Description,
 		Prefix:      entity.Prefix,

@@ -181,6 +181,7 @@ func (i *instance) reportNowPlaying(c *gin.Context) {
 		return
 	}
 
+	model.ProxySession(session)
 	i.core.PublishSessionUpdate(c.Request.Context(), accountID, session)
 	httpx.OK(c, session)
 }
@@ -218,6 +219,7 @@ func (i *instance) reportPause(c *gin.Context) {
 		return
 	}
 
+	model.ProxySession(session)
 	i.core.PublishSessionUpdate(c.Request.Context(), accountID, session)
 	httpx.OK(c, session)
 }

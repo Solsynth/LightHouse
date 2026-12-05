@@ -13,9 +13,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/migrate"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/modules/standard"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
@@ -41,12 +43,21 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 		Base:      &cfg.Base,
 		Factories: factories,
 		Migrate:   migrate.Run,
-		Build: func(_ context.Context, env *platformapp.Env) (*core.Services, error) {
+		Build: func(ctx context.Context, env *platformapp.Env) (*core.Services, error) {
 			st := store.New(env.DB)
+			proxy, err := mediaproxy.New(cfg.MediaProxy, log)
+			if err != nil {
+				return nil, fmt.Errorf("pulsar: media proxy: %w", err)
+			}
+			proxy.Start(ctx)
+			// Model hooks and response helpers read this at call time, so an
+			// uninstalled proxy leaves them a no-op.
+			model.Proxy = proxy
 			return &core.Services{
-				Env:    env,
-				Config: cfg,
-				Store:  st,
+				Env:        env,
+				Config:     cfg,
+				Store:      st,
+				MediaProxy: proxy,
 			}, nil
 		},
 		RegisterCore: func(_ context.Context, host *module.Host[core.Services]) error {

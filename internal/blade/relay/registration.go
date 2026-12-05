@@ -134,6 +134,9 @@ type relayFilesRegistration struct {
 	Enabled bool   `json:"enabled"`
 	BaseURL string `json:"base_url"`
 	Healthy bool   `json:"healthy"`
+	// Proxy reports that this file endpoint also serves signed third-party
+	// images. Clients treat /files as unchanged when it is false.
+	Proxy bool `json:"proxy,omitempty"`
 }
 
 type relayRegistrationResponse struct {
@@ -203,6 +206,7 @@ func (r *Registration) publish(ctx context.Context) (time.Duration, error) {
 			Enabled: true,
 			BaseURL: r.cfg.Relay.Files.PublicBaseURL,
 			Healthy: healthy,
+			Proxy:   r.cfg.Relay.Files.Proxy.Enabled,
 		}
 	}
 	if r.metrics != nil {

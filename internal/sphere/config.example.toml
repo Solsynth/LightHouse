@@ -128,3 +128,17 @@ priority = 10
 # domain = "spam-instance.example"
 # isEnabled = true
 # priority = 10
+
+[mediaProxy]
+# Optional signed image proxy. External avatars, thumbnails and attachments are
+# rewritten to a Blade relay URL, so clients fetch them from the edge cache
+# instead of the third party. Disabled, or without a proxy-capable relay in the
+# catalog, every response keeps the original external URL.
+enabled = false
+catalogUrl = "https://api.solian.app/relays/files"
+# Required when enabled: >= 32 bytes, identical to every relay's
+# relay.files.proxy.signingKey and to the other services' mediaProxy key.
+signingKey = ""
+refreshInterval = "30s"
+requestTimeout = "5s"
+tlsSkipVerify = false

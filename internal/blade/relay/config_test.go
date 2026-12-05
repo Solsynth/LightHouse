@@ -206,6 +206,51 @@ func TestValidateRelayFilesConfig(t *testing.T) {
 	}
 }
 
+func TestValidateRelayProxyConfig(t *testing.T) {
+	proxy := func(f *FilesConfig) {
+		f.Proxy = ProxyConfig{
+			Enabled:              true,
+			SigningKey:           proxyConformanceKey,
+			MaxObjectBytes:       1 << 20,
+			MaxConcurrentFetches: 8,
+		}
+	}
+
+	cfg := validConfig()
+	cfg.Relay.Files = validFilesConfig(t)
+	proxy(&cfg.Relay.Files)
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("valid proxy config rejected: %v", err)
+	}
+
+	cases := map[string]func(*FilesConfig){
+		"proxy without files": func(f *FilesConfig) { f.Enabled = false },
+		"short signing key":   func(f *FilesConfig) { f.Proxy.SigningKey = "too-short" },
+		"zero max object":     func(f *FilesConfig) { f.Proxy.MaxObjectBytes = 0 },
+		"max object above files": func(f *FilesConfig) {
+			f.Proxy.MaxObjectBytes = f.MaxObjectBytes + 1
+		},
+		"zero fetches":     func(f *FilesConfig) { f.Proxy.MaxConcurrentFetches = 0 },
+		"too many fetches": func(f *FilesConfig) { f.Proxy.MaxConcurrentFetches = maxProxyConcurrentFetches + 1 },
+	}
+	for name, mutate := range cases {
+		cfg := validConfig()
+		cfg.Relay.Files = validFilesConfig(t)
+		proxy(&cfg.Relay.Files)
+		mutate(&cfg.Relay.Files)
+		if err := cfg.Validate(); err == nil {
+			t.Errorf("%s: expected a validation error", name)
+		}
+	}
+
+	// A disabled proxy validates nothing, even beside a disabled file cache.
+	cfg = validConfig()
+	cfg.Relay.Files = FilesConfig{Proxy: ProxyConfig{MaxConcurrentFetches: -1}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("disabled proxy config must be ignored: %v", err)
+	}
+}
+
 func TestValidateRelayFilesConfigDisabledIgnoresFields(t *testing.T) {
 	cfg := validConfig()
 	cfg.Relay.Files = FilesConfig{

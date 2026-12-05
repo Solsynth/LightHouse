@@ -175,6 +175,9 @@ func (i *instance) submitScrobbles(c *gin.Context) {
 		}
 	}
 
+	for index := range created {
+		model.ProxyScrobble(&created[index])
+	}
 	httpx.Created(c, created)
 }
 

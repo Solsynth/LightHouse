@@ -45,6 +45,20 @@ enabled = false
 # healthUrl = ""                            # overrides origin + healthPath
 # tlsSkipVerify = false
 
+# Signed third-party image proxy, served from the same listener as the file
+# cache. Clients may only fetch a URL this relay's signingKey signed, so the
+# listener cannot be used as an open proxy. The key is shared by every relay
+# and by the services that sign (Sphere, Pulsar): rotate it in all of them.
+[relay.files.proxy]
+enabled = false
+# Required when enabled: >= 32 bytes, shared by every relay and by Sphere/Pulsar.
+signingKey = ""
+# Bounds a single proxy object; images default to 32 MiB even though DysonFS
+# files may use the larger relay.files.maxObjectBytes.
+maxObjectBytes = 33554432
+# Bounds simultaneous upstream image fetches; cache hits do not take a slot.
+maxConcurrentFetches = 16
+
 # The allowlist is the only routing input. Targets need an explicit port, and
 # must not point back at this relay's own public address (that would loop).
 [[relay.upstreams]]

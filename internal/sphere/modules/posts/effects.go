@@ -532,7 +532,7 @@ func (h *handler) postNotificationAttachments(ent *store.PostEntity, post *model
 	if post != nil && len(post.Attachments) > 0 {
 		return post.Attachments
 	}
-	return filejson.References(ent.Attachments)
+	return store.ProxyReferences(filejson.References(ent.Attachments))
 }
 
 func (h *handler) postTagSlugs(ctx context.Context, postID uuid.UUID) []string {

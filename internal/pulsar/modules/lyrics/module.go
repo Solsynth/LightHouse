@@ -482,7 +482,9 @@ func fieldValue(item *model.CatalogItem, field string) string {
 	case model.MetadataFieldReleaseDate:
 		return derefString(item.ReleaseDate)
 	case model.MetadataFieldArtworkURL:
-		return derefString(item.ArtworkURL)
+		// Idempotent for an already-proxied row; a freshly resolved item is
+		// rewritten here so the suggestion carries a relay URL.
+		return model.ProxyString(derefString(item.ArtworkURL))
 	case model.MetadataFieldGenre:
 		return strings.Join(item.GetGenres(), ", ")
 	}

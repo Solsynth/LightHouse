@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -14,9 +15,9 @@ import (
 	"google.golang.org/protobuf/types/known/wrapperspb"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 )
 
 type surveyServer struct {
@@ -236,7 +237,7 @@ func surveyToProto(survey *store.SurveyEntity, questions []store.SurveyQuestionE
 	}
 	attachments := filejson.References(survey.Attachments)
 	for _, attachment := range attachments {
-		proto.Attachments = append(proto.Attachments, cloudFileToProto(&attachment))
+		proto.Attachments = append(proto.Attachments, cloudFileToProto(&attachment, false))
 	}
 	for i := range questions {
 		proto.Questions = append(proto.Questions, questionToProto(&questions[i]))
@@ -269,7 +270,7 @@ func questionToProto(question *store.SurveyQuestionEntity) *gen.DySurveyQuestion
 	}
 	attachments := filejson.References(question.Attachments)
 	for _, attachment := range attachments {
-		proto.Attachments = append(proto.Attachments, cloudFileToProto(&attachment))
+		proto.Attachments = append(proto.Attachments, cloudFileToProto(&attachment, false))
 	}
 	return proto
 }
@@ -290,17 +291,23 @@ func publisherToProto(publisher *store.PublisherEntity) *gen.DyPublisher {
 		UpdatedAt: timestamppb.New(publisher.UpdatedAt),
 	}
 	if picture := filejson.Reference(publisher.Picture); picture != nil && picture.Id != "" {
-		proto.Picture = cloudFileToProto(picture)
+		proto.Picture = cloudFileToProto(picture, true)
 	}
 	if background := filejson.Reference(publisher.Background); background != nil && background.Id != "" {
-		proto.Background = cloudFileToProto(background)
+		proto.Background = cloudFileToProto(background, true)
 	}
 	return proto
 }
 
-func cloudFileToProto(file *model.CloudFileReferenceObject) *gen.DyCloudFile {
+func cloudFileToProto(file *model.CloudFileReferenceObject, image bool) *gen.DyCloudFile {
 	if file == nil {
 		return nil
+	}
+	// Only images can travel through the relay: a survey attachment may be a
+	// video or audio file, and proxying it would break playback.
+	url := file.Url
+	if file.Id == "" && (image || strings.HasPrefix(strings.ToLower(file.MimeType), "image/")) {
+		url = store.ProxyURL(url)
 	}
 	proto := &gen.DyCloudFile{
 		Id:             file.Id,
@@ -309,7 +316,7 @@ func cloudFileToProto(file *model.CloudFileReferenceObject) *gen.DyCloudFile {
 		Hash:           file.Hash,
 		Size:           file.Size,
 		HasCompression: file.HasCompression,
-		Url:            file.Url,
+		Url:            url,
 		Width:          file.Width,
 		Height:         file.Height,
 	}

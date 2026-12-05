@@ -136,6 +136,7 @@ func (i *instance) createCollection(c *gin.Context) {
 		return
 	}
 
+	model.ProxyCollection(coll)
 	httpx.Created(c, coll)
 }
 
@@ -162,6 +163,7 @@ func (i *instance) getCollection(c *gin.Context) {
 		}
 	}
 
+	model.ProxyCollection(coll)
 	httpx.OK(c, coll)
 }
 
@@ -211,6 +213,7 @@ func (i *instance) updateCollection(c *gin.Context) {
 		return
 	}
 
+	model.ProxyCollection(coll)
 	httpx.OK(c, coll)
 }
 
@@ -318,6 +321,7 @@ func (i *instance) addItem(c *gin.Context) {
 		i.core.PublishWorkStatusUpdated(c.Request.Context(), accountID, item)
 	}
 
+	model.ProxyCollectionItem(item)
 	httpx.Created(c, item)
 }
 
@@ -424,6 +428,7 @@ func (i *instance) updateItem(c *gin.Context) {
 		i.core.PublishWorkStatusUpdated(c.Request.Context(), accountID, item)
 	}
 
+	model.ProxyCollectionItem(item)
 	httpx.OK(c, item)
 }
 
@@ -499,6 +504,9 @@ func (i *instance) replaceItems(c *gin.Context) {
 		return
 	}
 
+	for index := range saved {
+		model.ProxyCollectionItem(&saved[index])
+	}
 	httpx.OK(c, gin.H{"items": saved, "count": len(saved)})
 }
 
@@ -609,9 +617,11 @@ func (i *instance) setFavourite(c *gin.Context) {
 		return
 	}
 	if created {
+		model.ProxyCollectionItem(item)
 		httpx.Created(c, item)
 		return
 	}
+	model.ProxyCollectionItem(item)
 	httpx.OK(c, item)
 }
 

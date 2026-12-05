@@ -178,6 +178,7 @@ func (i *instance) createCatalogItem(c *gin.Context) {
 		}
 	}
 
+	model.ProxyCatalogItem(saved)
 	httpx.Created(c, saved)
 }
 
