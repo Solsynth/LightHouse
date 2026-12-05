@@ -734,11 +734,13 @@ func (s *Store) GetMediaStats(ctx context.Context, accountID uuid.UUID, domain s
 		Scan(&iRows).Error; err == nil {
 		for _, r := range iRows {
 			stats.TopItems = append(stats.TopItems, TopEntity{
-				Name:       r.Title,
-				Subtitle:   r.Subtitle,
-				Count:      r.Count,
-				Seconds:    r.Seconds,
-				ArtworkURL: r.ArtworkURL,
+				Name:     r.Title,
+				Subtitle: r.Subtitle,
+				Count:    r.Count,
+				Seconds:  r.Seconds,
+				// A stat row is scanned into its own struct, so the model hooks
+				// never see it; the cover is proxied here instead.
+				ArtworkURL: model.ProxyString(r.ArtworkURL),
 			})
 		}
 	}
