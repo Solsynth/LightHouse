@@ -80,6 +80,7 @@ function cachePercent(relay: RelayCatalogEntry): number {
 
 function formatUptime(seconds?: number): string {
   if (!seconds || seconds <= 0) return '—'
+  if (seconds < 60) return `${Math.floor(seconds)}s`
   const days = Math.floor(seconds / 86_400)
   const hours = Math.floor((seconds % 86_400) / 3_600)
   const minutes = Math.floor((seconds % 3_600) / 60)
