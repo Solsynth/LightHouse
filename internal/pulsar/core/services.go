@@ -46,10 +46,13 @@ func (s *Services) PublishSessionUpdate(ctx context.Context, accountID uuid.UUID
 		return
 	}
 	// Subscribers receive a copy with relay URLs: the caller keeps its
-	// canonical object, and a later save cannot persist a signed URL.
-	sessionCopy := *session
-	model.ProxySession(&sessionCopy)
-	session = &sessionCopy
+	// canonical object, and a later save cannot persist a signed URL. A nil
+	// session is the "ended" signal and is published as-is.
+	if session != nil {
+		sessionCopy := *session
+		model.ProxySession(&sessionCopy)
+		session = &sessionCopy
+	}
 	payload := map[string]any{
 		"account_id": accountID.String(),
 		"session":    session,
