@@ -3,31 +3,19 @@ import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 import { probeServiceHealth } from '@/lib/api/services'
-import {
-  SOLAR_SERVICES,
-  getServiceOrigin,
-  setServiceOrigin,
-  type SolarServiceId,
-} from '@/lib/services'
-import { useNoticeStore } from '@/stores/notice'
+import { SOLAR_SERVICES, getServiceOrigin, type SolarServiceId } from '@/lib/services'
 import PageHeader from '@/components/PageHeader.vue'
 import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import CopyButton from '@/components/CopyButton.vue'
 
 const { t } = useI18n()
-const notice = useNoticeStore()
 
 type HealthState = { ok: boolean; status: number; latencyMs: number }
 
-const origins = ref<Record<SolarServiceId, string>>({
-  stargate: getServiceOrigin('stargate'),
-  blade: getServiceOrigin('blade'),
-  filesystem: getServiceOrigin('filesystem'),
-  metoer: getServiceOrigin('metoer'),
-  sphere: getServiceOrigin('sphere'),
-  pulsar: getServiceOrigin('pulsar'),
-  messager: getServiceOrigin('messager'),
-})
+const endpoints = Object.fromEntries(
+  SOLAR_SERVICES.map((svc) => [svc.id, getServiceOrigin(svc.id)]),
+) as Record<SolarServiceId, string>
 
 const health = ref<Partial<Record<SolarServiceId, HealthState>>>({})
 const probing = ref(false)
@@ -44,12 +32,6 @@ async function probeAll() {
   } finally {
     probing.value = false
   }
-}
-
-async function saveOrigin(id: SolarServiceId) {
-  setServiceOrigin(id, origins.value[id])
-  notice.ok(t('network.noticeEndpointSaved', { service: id }))
-  health.value = { ...health.value, [id]: await probeServiceHealth(id) }
 }
 
 onMounted(probeAll)
@@ -81,24 +63,19 @@ onMounted(probeAll)
               : undefined
           "
         >
-        <p class="mb-3 text-xs text-dim">{{ svc.role }}</p>
-        <form class="flex flex-wrap items-end gap-2.5" @submit.prevent="saveOrigin(svc.id)">
-          <div class="min-w-[220px] flex-1">
-            <label :for="`svc-${svc.id}`" class="field-label">
-              {{ t('network.services.endpointLabel') }}
-            </label>
-            <input
-              :id="`svc-${svc.id}`"
-              v-model="origins[svc.id]"
-              type="text"
-              class="input w-full font-mono text-xs"
-              placeholder="https://service.solian.app"
-            />
+          <p class="mb-3 text-xs text-dim">{{ svc.role }}</p>
+          <div>
+            <p class="field-label">{{ t('network.services.endpointLabel') }}</p>
+            <div class="flex items-center gap-2">
+              <code
+                class="min-w-0 flex-1 truncate rounded-chip bg-raised px-2.5 py-1.5 font-mono text-2xs text-dim"
+                :title="endpoints[svc.id] || t('network.services.relative')"
+              >
+                {{ endpoints[svc.id] || t('network.services.relative') }}
+              </code>
+              <CopyButton v-if="endpoints[svc.id]" :value="endpoints[svc.id]" :label="svc.name" />
+            </div>
           </div>
-          <button type="submit" class="btn btn-primary btn-field">
-            {{ t('common.save') }}
-          </button>
-        </form>
         </ConsolePanel>
       </template>
     </div>

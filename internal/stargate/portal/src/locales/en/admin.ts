@@ -718,12 +718,12 @@ export default {
   },
   network: {
     unavailable: 'Service unavailable or endpoint not configured.',
-    noticeEndpointSaved: 'Saved endpoint for {service}.',
     services: {
       title: 'Solar Network Services',
-      description: 'Health probes and runtime endpoint overrides across all Solar Network services.',
+      description: 'Health and automatic API endpoints across all Solar Network services.',
       probeAll: 'Probe all',
-      endpointLabel: 'Base URL (empty = relative)',
+      endpointLabel: 'API base',
+      relative: 'Same origin',
     },
     blade: {
       title: 'Blade Gateway',

@@ -1,6 +1,6 @@
 import { StargateError } from './client'
 import type { Query } from './client'
-import { serviceEndpoint, type SolarServiceId } from '@/lib/services'
+import { serviceEndpoint, serviceHealthUrl, type SolarServiceId } from '@/lib/services'
 
 interface ServiceRequestOptions {
   method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
@@ -58,7 +58,7 @@ export async function probeServiceHealth(
 ): Promise<{ ok: boolean; status: number; latencyMs: number; detail?: unknown }> {
   const start = performance.now()
   try {
-    const url = serviceEndpoint(service, '/health', true)
+    const url = serviceHealthUrl(service)
     const response = await fetch(url, { credentials: 'include' })
     const latencyMs = Math.round(performance.now() - start)
     let detail: unknown

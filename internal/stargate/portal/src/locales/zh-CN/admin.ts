@@ -700,12 +700,12 @@ export default {
   },
   network: {
     unavailable: '服务不可用或尚未配置端点。',
-    noticeEndpointSaved: '已保存 {service} 的端点配置。',
     services: {
       title: 'Solar Network 服务总览',
-      description: '所有 Solar Network 服务的健康检查与运行时端点配置。',
+      description: '所有 Solar Network 服务的健康状态与自动 API 端点。',
       probeAll: '全部探测',
-      endpointLabel: '服务地址（留空使用相对路径）',
+      endpointLabel: 'API 基础地址',
+      relative: '同源地址',
     },
     blade: {
       title: 'Blade 网关',
