@@ -1551,6 +1551,18 @@ func normalizePasskeyCredentialId(value string) (string, bool) {
 	return base64.StdEncoding.EncodeToString(raw), true
 }
 
+// passkeyCredentialDescriptorID converts the stored standard-base64 credential
+// id into the unpadded base64url form WebAuthn JSON requires. Descriptors carry
+// the raw id, and clients reject one that still has '=' padding (or '+'/'/'),
+// so the conversion belongs at the API boundary, not in storage.
+func passkeyCredentialDescriptorID(value string) (string, bool) {
+	raw, err := decodeBase64OrBase64Url(value)
+	if err != nil {
+		return "", false
+	}
+	return base64.RawURLEncoding.EncodeToString(raw), true
+}
+
 func parsePasskeyCredential(credentialJSON string) *model.PasskeyCredential {
 	var cred model.PasskeyCredential
 	if err := json.Unmarshal([]byte(credentialJSON), &cred); err != nil {
@@ -1814,11 +1826,22 @@ func (h *handler) startPasskeyChallenge(c *gin.Context) {
 	}
 	credentials := make([]passkeyCredentialDescriptor, 0, len(passkeys))
 	for _, pk := range passkeys {
+		// WebAuthn descriptors carry the raw credential id as unpadded
+		// base64url; the stored value is standard base64.
+		credentialId, ok := passkeyCredentialDescriptorID(pk.CredentialId)
+		if !ok {
+			h.logError("decode passkey credential id", fmt.Errorf("passkey %s has invalid credential id", pk.Id))
+			continue
+		}
 		credentials = append(credentials, passkeyCredentialDescriptor{
 			Type:       "public-key",
-			Id:         pk.CredentialId,
+			Id:         credentialId,
 			Transports: []string{"internal", "hybrid", "usb", "nfc", "ble"},
 		})
+	}
+	if len(credentials) == 0 {
+		c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
+		return
 	}
 	c.JSON(http.StatusOK, passkeyAuthenticationStartResponse{
 		Challenge:        assertionChallenge,

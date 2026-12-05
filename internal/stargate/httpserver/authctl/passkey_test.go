@@ -1,12 +1,14 @@
 package authctl
 
 import (
+	"bytes"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"src.solsynth.dev/sosys/stargate/model"
@@ -329,5 +331,39 @@ func TestVerifyPasskeyAssertionSignatureKeySize(t *testing.T) {
 	cJSON, aData, sig := signAssertion(t, priv, authData, string(clientDataJSON), false)
 	if !verifyAssertion(cred, cred.CredentialId, cJSON, aData, sig, storedChallenge, passkeyTestRpID, passkeyTestOrigins) {
 		t.Fatal("verifyPasskeyAssertionSignature rejected a valid assertion with short coordinates")
+	}
+}
+
+// TestPasskeyCredentialDescriptorID pins the wire format of passkey descriptor
+// ids. They are stored as standard base64, but WebAuthn JSON — and the Flutter
+// passkeys client — require unpadded base64url. Sending the padded form made
+// the client throw "Please make sure that all the CredentialIDs are a valid
+// Base64URL encoded string without padding" before the system sheet appeared.
+func TestPasskeyCredentialDescriptorID(t *testing.T) {
+	raw := []byte{0xfb, 0xef, 0xbe, 0xad, 0xde, 0xad, 0xbe, 0xef, 0x00, 0x01, 0x02}
+	stored := base64.StdEncoding.EncodeToString(raw)
+
+	id, ok := passkeyCredentialDescriptorID(stored)
+	if !ok {
+		t.Fatal("expected stored standard-base64 credential id to decode")
+	}
+	want := base64.RawURLEncoding.EncodeToString(raw)
+	if id != want {
+		t.Fatalf("descriptor id = %q, want %q", id, want)
+	}
+	if strings.ContainsAny(id, "=+/") {
+		t.Fatalf("descriptor id %q is not unpadded base64url", id)
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(id)
+	if err != nil || !bytes.Equal(decoded, raw) {
+		t.Fatalf("descriptor id %q does not round-trip: %v", id, err)
+	}
+
+	// Clients that already send base64url must keep working unchanged.
+	if again, ok := passkeyCredentialDescriptorID(id); !ok || again != id {
+		t.Fatalf("base64url input not preserved: %q, %v", again, ok)
+	}
+	if _, ok := passkeyCredentialDescriptorID("not base64!"); ok {
+		t.Fatal("expected invalid credential id to be rejected")
 	}
 }
