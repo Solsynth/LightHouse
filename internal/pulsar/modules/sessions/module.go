@@ -10,6 +10,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -36,9 +37,9 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 
 	// Clean direct API routes (no /v1)
 	r := host.API.Group("/sessions")
-	r.POST("/now-playing", authn.RequireAuth(), i.reportNowPlaying)
-	r.POST("/pause", authn.RequireAuth(), i.reportPause)
-	r.POST("/end", authn.RequireAuth(), i.endSession)
+	r.POST("/now-playing", authn.RequireAuth(), i.core.RequirePermission(permissions.SessionsManage), i.reportNowPlaying)
+	r.POST("/pause", authn.RequireAuth(), i.core.RequirePermission(permissions.SessionsManage), i.reportPause)
+	r.POST("/end", authn.RequireAuth(), i.core.RequirePermission(permissions.SessionsManage), i.endSession)
 	r.GET("/active", authn.RequireAuth(), i.getActiveSessions)
 
 	// User public now-playing endpoint

@@ -29,9 +29,9 @@ import (
 	"src.solsynth.dev/sosys/stargate/permission"
 )
 
-// permAdminWalletsOrdersView is PermissionKeys.AdminWalletsOrdersView.
-const permAdminWalletsOrdersView = "admin.wallets.orders.view"
-
+// Payment admin order reads are gated on the platform-admin key from the
+// shared registry (admin.wallets.orders.view), not the user-scoped orders.*
+// keys the `default` group grants every account.
 type paymentAdminController struct {
 	d *Deps
 }
@@ -44,10 +44,10 @@ func registerPaymentAdminHTTP(api *gin.RouterGroup, d *Deps) {
 		requireWalletPerm(d, permission.WalletsTransactionsManage), c.listTransactions)
 	group.GET("/transactions/:id",
 		requireWalletPerm(d, permission.WalletsTransactionsManage), c.getTransaction)
-	group.GET("/orders", requireWalletPerm(d, permAdminWalletsOrdersView), c.listOrders)
-	group.GET("/orders/:id", requireWalletPerm(d, permAdminWalletsOrdersView), c.getOrder)
-	group.GET("/inbound-orders", requireWalletPerm(d, permAdminWalletsOrdersView), c.listInboundOrders)
-	group.GET("/inbound-orders/:id", requireWalletPerm(d, permAdminWalletsOrdersView), c.getInboundOrder)
+	group.GET("/orders", requireWalletPerm(d, permission.AdminWalletsOrdersView), c.listOrders)
+	group.GET("/orders/:id", requireWalletPerm(d, permission.AdminWalletsOrdersView), c.getOrder)
+	group.GET("/inbound-orders", requireWalletPerm(d, permission.AdminWalletsOrdersView), c.listInboundOrders)
+	group.GET("/inbound-orders/:id", requireWalletPerm(d, permission.AdminWalletsOrdersView), c.getInboundOrder)
 	group.POST("/balance", requireWalletPerm(d, permission.WalletsBalanceModify), c.modifyBalance)
 }
 

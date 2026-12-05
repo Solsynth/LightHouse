@@ -9,6 +9,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
@@ -39,7 +40,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 
 	host.API.GET("/catalog", i.listCatalog)
 	host.API.GET("/catalog/:id", i.getCatalogItem)
-	host.API.POST("/catalog", authn.RequireAuth(), i.createCatalogItem)
+	host.API.POST("/catalog", authn.RequireAuth(), i.core.RequirePermission(permissions.CatalogCreate), i.createCatalogItem)
 
 	// Creators are the people and organisations behind catalog items —
 	// artists, authors, directors, developers, studios, publishers — reached

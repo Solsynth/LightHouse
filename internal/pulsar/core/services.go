@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
@@ -18,6 +19,20 @@ type Services struct {
 	*app.Env
 	Config *config.Config
 	Store  *store.Store
+}
+
+// RequirePermission gates a route on a fleet permission node.
+//
+// A Pulsar process without an authenticator is a standalone/test build (the
+// app bootstrap always wires one when Stargate is configured), so the gate
+// passes through there, matching the other services' "no permission provider"
+// standalone mode. A configured authenticator with an unreachable permission
+// service still fails closed inside authn.
+func (s *Services) RequirePermission(key string) gin.HandlerFunc {
+	if s == nil || s.Env == nil || s.Auth == nil {
+		return func(c *gin.Context) { c.Next() }
+	}
+	return s.Auth.RequirePermission(key)
 }
 
 // PublishSessionUpdate pushes live playback session changes to WebSocket

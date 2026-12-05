@@ -9,6 +9,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
@@ -34,15 +35,16 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	i.core = host.Core
 
 	r := host.API.Group("/collections")
+	manage := i.core.RequirePermission(permissions.CollectionsManage)
 	r.GET("", authn.RequireAuth(), i.listCollections)
-	r.POST("", authn.RequireAuth(), i.createCollection)
+	r.POST("", authn.RequireAuth(), manage, i.createCollection)
 	r.GET("/:id", i.getCollection)
-	r.PUT("/:id", authn.RequireAuth(), i.updateCollection)
-	r.DELETE("/:id", authn.RequireAuth(), i.deleteCollection)
-	r.POST("/:id/items", authn.RequireAuth(), i.addItem)
-	r.PUT("/:id/items", authn.RequireAuth(), i.replaceItems)
-	r.PATCH("/:id/items/:itemId", authn.RequireAuth(), i.updateItem)
-	r.DELETE("/:id/items/:itemId", authn.RequireAuth(), i.removeItem)
+	r.PUT("/:id", authn.RequireAuth(), manage, i.updateCollection)
+	r.DELETE("/:id", authn.RequireAuth(), manage, i.deleteCollection)
+	r.POST("/:id/items", authn.RequireAuth(), manage, i.addItem)
+	r.PUT("/:id/items", authn.RequireAuth(), manage, i.replaceItems)
+	r.PATCH("/:id/items/:itemId", authn.RequireAuth(), manage, i.updateItem)
+	r.DELETE("/:id/items/:itemId", authn.RequireAuth(), manage, i.removeItem)
 
 	host.API.GET("/users/:identifier/shelves", i.getUserShelves)
 
@@ -51,8 +53,8 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	// reached by name rather than by id so a client never has to find them
 	// in a list it may have filtered.
 	r.GET("/favourites", authn.RequireAuth(), i.getFavourites)
-	r.PUT("/favourites", authn.RequireAuth(), i.setFavourite)
-	r.DELETE("/favourites/:catalogId", authn.RequireAuth(), i.unsetFavourite)
+	r.PUT("/favourites", authn.RequireAuth(), manage, i.setFavourite)
+	r.DELETE("/favourites/:catalogId", authn.RequireAuth(), manage, i.unsetFavourite)
 
 	return nil
 }

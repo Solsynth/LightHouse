@@ -14,6 +14,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
@@ -42,7 +43,10 @@ type instance struct {
 func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]) error {
 	i.core = host.Core
 
-	group := host.API.Group("/sync/keys", authn.RequireAuth())
+	group := host.API.Group("/sync/keys",
+		authn.RequireAuth(),
+		i.core.RequirePermission(permissions.SyncManage),
+	)
 	group.POST("", i.createKey)
 	group.GET("", i.listKeys)
 	group.DELETE("/:id", i.revokeKey)

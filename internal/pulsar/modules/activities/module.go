@@ -10,6 +10,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -34,12 +35,13 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	i.core = host.Core
 
 	r := host.API.Group("/activities")
+	manage := i.core.RequirePermission(permissions.ActivitiesManage)
 	r.GET("", authn.RequireAuth(), i.listActivities)
 	r.GET("/catalog", i.listCatalog)
 	r.GET("/stats", authn.RequireAuth(), i.stats)
-	r.POST("/sessions/start", authn.RequireAuth(), i.startSession)
-	r.POST("/sessions/end", authn.RequireAuth(), i.endSession)
-	r.POST("", authn.RequireAuth(), i.setActivity)
+	r.POST("/sessions/start", authn.RequireAuth(), manage, i.startSession)
+	r.POST("/sessions/end", authn.RequireAuth(), manage, i.endSession)
+	r.POST("", authn.RequireAuth(), manage, i.setActivity)
 	r.GET("/:identifier", i.activitiesByAccount)
 
 	return nil
@@ -152,18 +154,18 @@ func (i *instance) setActivity(c *gin.Context) {
 	}
 
 	session := &model.ActiveSession{
-		AccountID:       accountID,
-		CatalogID:       catID,
-		Domain:          domain,
-		ManualID:        manualID,
-		Title:           title,
-		Subtitle:        req.Subtitle,
-		Caption:         req.Caption,
-		LargeImage:      req.LargeImage,
-		SmallImage:      req.SmallImage,
-		ArtworkURL:      req.LargeImage,
-		LeaseMinutes:    leaseMin,
-		StartedAt:       time.Now().UTC(),
+		AccountID:    accountID,
+		CatalogID:    catID,
+		Domain:       domain,
+		ManualID:     manualID,
+		Title:        title,
+		Subtitle:     req.Subtitle,
+		Caption:      req.Caption,
+		LargeImage:   req.LargeImage,
+		SmallImage:   req.SmallImage,
+		ArtworkURL:   req.LargeImage,
+		LeaseMinutes: leaseMin,
+		StartedAt:    time.Now().UTC(),
 	}
 	if req.Meta != nil {
 		session.Meta = model.ToJSON(req.Meta)

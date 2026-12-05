@@ -14,6 +14,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
@@ -32,7 +33,7 @@ func (i *instance) registerRoutes(host *module.Host[core.Services]) {
 
 	guards := []gin.HandlerFunc{
 		authn.RequireAuth(),
-		host.Core.Auth.RequirePermission("library.sync"),
+		host.Core.RequirePermission(permissions.LibrarySync),
 	}
 	if header := strings.TrimSpace(i.core.Config.LibrarySync.DevAccountHeader); header != "" {
 		i.log.Warn("pulsar library sync dev account header enabled; fleet auth bypassed", "header", header)

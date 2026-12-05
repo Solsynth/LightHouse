@@ -1,6 +1,7 @@
-// Code generated from DysonNetwork.Shared/Auth/PermissionKeys.cs. Do not edit by hand;
-// regenerate from the C# source. Entries reference the ported constants in
-// internal/permission so the manifest can never drift from the enforced registry.
+// Code generated from DysonNetwork.Shared/Auth/PermissionKeys.cs, then extended
+// with the Go-only keys declared in internal/stargate/permission. Entries
+// reference the ported constants so the manifest can never drift from the
+// enforced registry.
 package wellknownctl
 
 import "src.solsynth.dev/sosys/stargate/permission"
@@ -12,8 +13,9 @@ type permissionItem struct {
 	Name string `json:"name"`
 }
 
-// permissionEntries is the complete PermissionKeys.cs registry (298 constants) in
-// C# source order. The endpoint sorts by key, mirroring the reflection query.
+// permissionEntries is the complete registry in C# source order, followed by
+// the Go-only extensions. The endpoint sorts by key, mirroring the reflection
+// query.
 var permissionEntries = []permissionItem{
 	{Key: permission.PermissionsCheck, Name: "PermissionsCheck"},
 	{Key: permission.PermissionsManage, Name: "PermissionsManage"},
@@ -313,4 +315,46 @@ var permissionEntries = []permissionItem{
 	{Key: permission.FlywheelAppsManage, Name: "FlywheelAppsManage"},
 	{Key: permission.FlywheelBlobsManage, Name: "FlywheelBlobsManage"},
 	{Key: permission.FlywheelBlobsDelete, Name: "FlywheelBlobsDelete"},
+
+	// ── Go-only extensions ──
+	// These keys are part of the Go registry (internal/stargate/permission)
+	// but have no C# counterpart in PermissionKeys.cs. They stay here so the
+	// manifest reflects every node the permission service can evaluate.
+	{Key: permission.AccountsActionLogsView, Name: "AccountsActionLogsView"},
+	{Key: permission.AccountsProfileManage, Name: "AccountsProfileManage"},
+	{Key: permission.AccountsConnectionsManage, Name: "AccountsConnectionsManage"},
+	{Key: permission.AccountsPasskeysView, Name: "AccountsPasskeysView"},
+	{Key: permission.AccountsPasskeysManage, Name: "AccountsPasskeysManage"},
+	{Key: permission.AccountsRelationshipsView, Name: "AccountsRelationshipsView"},
+	{Key: permission.FilesManage, Name: "FilesManage"},
+	{Key: permission.LibrarySync, Name: "LibrarySync"},
+	{Key: permission.PulsarCatalogCreate, Name: "PulsarCatalogCreate"},
+	{Key: permission.PulsarScrobblesCreate, Name: "PulsarScrobblesCreate"},
+	{Key: permission.PulsarScrobblesDelete, Name: "PulsarScrobblesDelete"},
+	{Key: permission.PulsarSessionsManage, Name: "PulsarSessionsManage"},
+	{Key: permission.PulsarCollectionsManage, Name: "PulsarCollectionsManage"},
+	{Key: permission.PulsarActivitiesManage, Name: "PulsarActivitiesManage"},
+	{Key: permission.PulsarReviewsManage, Name: "PulsarReviewsManage"},
+	{Key: permission.PulsarLyricsContribute, Name: "PulsarLyricsContribute"},
+	{Key: permission.PulsarMetadataSuggest, Name: "PulsarMetadataSuggest"},
+	{Key: permission.PulsarSyncManage, Name: "PulsarSyncManage"},
+	{Key: permission.DistributionArtifactsUpload, Name: "DistributionArtifactsUpload"},
+	{Key: permission.DistributionReleasesManage, Name: "DistributionReleasesManage"},
+	{Key: permission.DistributionReleasesPublish, Name: "DistributionReleasesPublish"},
+	{Key: permission.DistributionChannelsManage, Name: "DistributionChannelsManage"},
+	{Key: permission.DistributionUploadKeysManage, Name: "DistributionUploadKeysManage"},
+	{Key: permission.DistributionMetricsRead, Name: "DistributionMetricsRead"},
+	{Key: permission.DistributionReviewsManage, Name: "DistributionReviewsManage"},
+	{Key: permission.DistributionSyncManage, Name: "DistributionSyncManage"},
+	{Key: permission.AdminWalletsOrdersView, Name: "AdminWalletsOrdersView"},
+	{Key: permission.AdminWalletsOrdersManage, Name: "AdminWalletsOrdersManage"},
+	{Key: permission.AdminWalletsProductsView, Name: "AdminWalletsProductsView"},
+	{Key: permission.PersonalityBillingManage, Name: "PersonalityBillingManage"},
+	{Key: permission.TicketsAdmin, Name: "TicketsAdmin"},
+	{Key: permission.ProgressionBadgesAdmin, Name: "ProgressionBadgesAdmin"},
+	{Key: permission.AdminView, Name: "AdminView"},
+	{Key: permission.AdminAccountsFactorsManage, Name: "AdminAccountsFactorsManage"},
+	{Key: permission.AdminAccountsSessionsManage, Name: "AdminAccountsSessionsManage"},
+	{Key: permission.AdminAccountsDevicesManage, Name: "AdminAccountsDevicesManage"},
+	{Key: permission.AdminAccountsContactsManage, Name: "AdminAccountsContactsManage"},
 }

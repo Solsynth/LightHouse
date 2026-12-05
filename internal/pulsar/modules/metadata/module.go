@@ -13,6 +13,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/metadata"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
@@ -87,8 +88,9 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	host.API.GET("/metadata/album", i.getAlbumMetadata)
 	host.API.GET("/m/:id", i.getMetadata) // shorthand endpoint
 	host.API.GET("/metadata/:id/scrobbles", i.getMediaScrobbles)
-	host.API.PUT("/scrobbles/:id/link", authn.RequireAuth(), i.linkScrobble)
-	host.API.POST("/scrobbles/batch-link", authn.RequireAuth(), i.batchLinkScrobbles)
+	linkScrobble := i.core.RequirePermission(permissions.ScrobblesCreate)
+	host.API.PUT("/scrobbles/:id/link", authn.RequireAuth(), linkScrobble, i.linkScrobble)
+	host.API.POST("/scrobbles/batch-link", authn.RequireAuth(), linkScrobble, i.batchLinkScrobbles)
 
 	// Public share routes (under /share and /m directly on engine)
 	host.Engine.GET("/share/m/:id", i.handleShare)

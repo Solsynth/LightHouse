@@ -84,6 +84,9 @@ const (
 
 	// ── Files ──
 	FilesUpload = "files.upload"
+	// FilesManage gates the platform storage administration surface
+	// (/api/admin/storage, /api/admin/uploads, /api/admin/reanalysis).
+	FilesManage = "files.manage"
 
 	// ── Chat ──
 	ChatCreate         = "chat.create"
@@ -108,6 +111,21 @@ const (
 	ChatGroupsManage   = "chat.groups.manage"
 	ChatPinsManage     = "chat.pins.manage"
 	ChatReadAll        = "chat.read.all"
+
+	// ── Pulsar (music / media) ──
+	// LibrarySync (above) gates the device-to-device library mirror. These
+	// nodes gate the remaining per-account and community Pulsar writes; they
+	// are self-service and seeded into the default group.
+	PulsarCatalogCreate     = "pulsar.catalog.create"
+	PulsarScrobblesCreate   = "pulsar.scrobbles.create"
+	PulsarScrobblesDelete   = "pulsar.scrobbles.delete"
+	PulsarSessionsManage    = "pulsar.sessions.manage"
+	PulsarCollectionsManage = "pulsar.collections.manage"
+	PulsarActivitiesManage  = "pulsar.activities.manage"
+	PulsarReviewsManage     = "pulsar.reviews.manage"
+	PulsarLyricsContribute  = "pulsar.lyrics.contribute"
+	PulsarMetadataSuggest   = "pulsar.metadata.suggest"
+	PulsarSyncManage        = "pulsar.sync.manage"
 
 	// ── Posts ──
 	PostsView            = "posts.view"
@@ -160,6 +178,18 @@ const (
 	PublishersRewardsSettle       = "publishers.rewards.settle"
 	PublishersRewardsResettle     = "publishers.rewards.resettle"
 	PublishersSubscriptionsManage = "publishers.subscriptions.manage"
+
+	// ── Distribution (Express marketplace) ──
+	// Publisher membership scopes these operations to one product/publisher;
+	// the node grants the account the capability itself.
+	DistributionArtifactsUpload  = "distribution.artifacts.upload"
+	DistributionReleasesManage   = "distribution.releases.manage"
+	DistributionReleasesPublish  = "distribution.releases.publish"
+	DistributionChannelsManage   = "distribution.channels.manage"
+	DistributionUploadKeysManage = "distribution.upload_keys.manage"
+	DistributionMetricsRead      = "distribution.metrics.read"
+	DistributionReviewsManage    = "distribution.reviews.manage"
+	DistributionSyncManage       = "distribution.sync.manage"
 
 	// ── Timelines ──
 	TimelinesFeedback      = "timelines.feedback"
@@ -229,6 +259,15 @@ const (
 	WalletsTransferRequestsManage = "wallets.transfer.requests.manage"
 	WalletsPublicIdManage         = "wallets.public.id.manage"
 
+	// ── Wallet platform-admin ──
+	// Platform-admin payment routes must never be gated on the user-scoped
+	// orders.* keys: the `default` group grants every account orders.view /
+	// orders.pay, which would expose the station-wide payment listings and let
+	// any account apply paid wallet product orders.
+	AdminWalletsOrdersView   = "admin.wallets.orders.view"
+	AdminWalletsOrdersManage = "admin.wallets.orders.manage"
+	AdminWalletsProductsView = "admin.wallets.products.view"
+
 	// ── Orders ──
 	OrdersCreate        = "orders.create"
 	OrdersUpdate        = "orders.update"
@@ -271,6 +310,9 @@ const (
 	// ── Social Credits ──
 	CreditsValidatePerform = "credits.validate.perform"
 	CreditsManage          = "credits.manage"
+
+	// ── Personality (Persona billing administration) ──
+	PersonalityBillingManage = "personality.billing.manage"
 
 	// ── Presence ──
 	PresencesScan           = "presences.scan"
@@ -516,6 +558,7 @@ var AllKeys = []string{
 	QuotasManage,
 
 	FilesUpload,
+	FilesManage,
 
 	ChatCreate,
 	ChatUpdate,
@@ -539,6 +582,17 @@ var AllKeys = []string{
 	ChatGroupsManage,
 	ChatPinsManage,
 	ChatReadAll,
+
+	PulsarCatalogCreate,
+	PulsarScrobblesCreate,
+	PulsarScrobblesDelete,
+	PulsarSessionsManage,
+	PulsarCollectionsManage,
+	PulsarActivitiesManage,
+	PulsarReviewsManage,
+	PulsarLyricsContribute,
+	PulsarMetadataSuggest,
+	PulsarSyncManage,
 
 	PostsView,
 	PostsCreateBlog,
@@ -586,6 +640,15 @@ var AllKeys = []string{
 	PublishersRewardsSettle,
 	PublishersRewardsResettle,
 	PublishersSubscriptionsManage,
+
+	DistributionArtifactsUpload,
+	DistributionReleasesManage,
+	DistributionReleasesPublish,
+	DistributionChannelsManage,
+	DistributionUploadKeysManage,
+	DistributionMetricsRead,
+	DistributionReviewsManage,
+	DistributionSyncManage,
 
 	TimelinesFeedback,
 	TimelinesWeightsManage,
@@ -645,6 +708,10 @@ var AllKeys = []string{
 	WalletsTransferRequestsManage,
 	WalletsPublicIdManage,
 
+	AdminWalletsOrdersView,
+	AdminWalletsOrdersManage,
+	AdminWalletsProductsView,
+
 	OrdersCreate,
 	OrdersUpdate,
 	OrdersPay,
@@ -680,6 +747,8 @@ var AllKeys = []string{
 
 	CreditsValidatePerform,
 	CreditsManage,
+
+	PersonalityBillingManage,
 
 	PresencesScan,
 	PresencesManage,

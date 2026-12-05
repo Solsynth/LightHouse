@@ -12,9 +12,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
-	"google.golang.org/grpc"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"

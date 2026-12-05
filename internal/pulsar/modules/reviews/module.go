@@ -10,6 +10,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -34,11 +35,12 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	i.core = host.Core
 
 	r := host.API.Group("/reviews")
+	manage := i.core.RequirePermission(permissions.ReviewsManage)
 	r.GET("", i.listReviews)
 	r.GET("/stats", i.getStats)
 	r.GET("/me", authn.RequireAuth(), i.getMyReview)
-	r.PUT("", authn.RequireAuth(), i.setReview)
-	r.DELETE("/:id", authn.RequireAuth(), i.deleteReview)
+	r.PUT("", authn.RequireAuth(), manage, i.setReview)
+	r.DELETE("/:id", authn.RequireAuth(), manage, i.deleteReview)
 
 	return nil
 }

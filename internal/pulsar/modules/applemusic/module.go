@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -48,7 +49,11 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	// Authenticated fleet endpoint: protects the deployment's Apple MusicKit
 	// quota while letting signed-in GroovyBox clients fetch a fresh developer
 	// token on demand.
-	host.API.GET("/apple-music/developer-token", authn.RequireAuth(), i.getDeveloperToken)
+	host.API.GET("/apple-music/developer-token",
+		authn.RequireAuth(),
+		host.Core.RequirePermission(permissions.SyncManage),
+		i.getDeveloperToken,
+	)
 	return nil
 }
 

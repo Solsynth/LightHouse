@@ -14,6 +14,7 @@ import (
 	"gorm.io/gorm"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
@@ -27,10 +28,13 @@ const provider = "bangumi"
 var errNotLinked = errors.New("bangumi is not linked to this account")
 
 func (i *instance) registerRoutes(host *gin.RouterGroup) {
-	r := host.Group("/bangumi")
-	r.GET("/connection", authn.RequireAuth(), i.getConnection)
-	r.PATCH("/connection", authn.RequireAuth(), i.updateConnection)
-	r.POST("/sync", authn.RequireAuth(), i.syncNow)
+	r := host.Group("/bangumi",
+		authn.RequireAuth(),
+		i.core.RequirePermission(permissions.SyncManage),
+	)
+	r.GET("/connection", i.getConnection)
+	r.PATCH("/connection", i.updateConnection)
+	r.POST("/sync", i.syncNow)
 }
 
 // stargateLink is what Stargate knows about the account's Bangumi grant. The

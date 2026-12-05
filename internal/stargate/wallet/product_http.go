@@ -22,14 +22,10 @@ import (
 	"src.solsynth.dev/sosys/stargate/permission"
 )
 
-// Admin wallet-product permission keys (DysonNetwork.Shared PermissionKeys).
-// The shared Go permission registry does not declare the admin.wallets.*
-// family yet, so they are spelled out here.
-const (
-	permAdminWalletsOrdersManage = "admin.wallets.orders.manage"
-	permAdminWalletsProductsView = "admin.wallets.products.view"
-)
-
+// Admin wallet-product routes are gated on the platform-admin
+// admin.wallets.* nodes from the shared permission registry. They must never
+// be gated on the user-scoped orders.* keys, which the `default` group grants
+// every account.
 type productController struct {
 	d        *Deps
 	products *Products
@@ -49,8 +45,8 @@ func registerProductHTTP(api *gin.RouterGroup, d *Deps) {
 	checkout.POST("/golds-resupply-pack/checkout/afdian", c.afdianCheckout)
 
 	admin := api.Group("/admin/wallet-products", middleware.RequireAuth())
-	admin.GET("/golds-resupply-pack", requireWalletPerm(d, permAdminWalletsProductsView), c.adminGoldsResupplyPack)
-	admin.POST("/orders/:orderId/apply", requireWalletPerm(d, permAdminWalletsOrdersManage), c.applyPaidOrder)
+	admin.GET("/golds-resupply-pack", requireWalletPerm(d, permission.AdminWalletsProductsView), c.adminGoldsResupplyPack)
+	admin.POST("/orders/:orderId/apply", requireWalletPerm(d, permission.AdminWalletsOrdersManage), c.applyPaidOrder)
 }
 
 // walletProductSummary is WalletProductCatalogItem and

@@ -10,6 +10,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -34,9 +35,9 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	i.core = host.Core
 
 	// Scrobble submission & management
-	host.API.POST("/scrobbles", authn.RequireAuth(), i.submitScrobbles)
+	host.API.POST("/scrobbles", authn.RequireAuth(), i.core.RequirePermission(permissions.ScrobblesCreate), i.submitScrobbles)
 	host.API.GET("/history", authn.RequireAuth(), i.myHistory)
-	host.API.DELETE("/scrobbles/:id", authn.RequireAuth(), i.deleteScrobble)
+	host.API.DELETE("/scrobbles/:id", authn.RequireAuth(), i.core.RequirePermission(permissions.ScrobblesDelete), i.deleteScrobble)
 
 	// User public playback history
 	host.API.GET("/users/:identifier/history", i.userHistory)

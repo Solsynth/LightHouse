@@ -12,6 +12,7 @@ import (
 	"github.com/gin-gonic/gin"
 
 	"src.solsynth.dev/sosys/stargate/config"
+	"src.solsynth.dev/sosys/stargate/permission"
 )
 
 func newTestEngine() *gin.Engine {
@@ -176,7 +177,8 @@ func TestPermissionEntriesVerbatim(t *testing.T) {
 	}
 	sorted := append([]string(nil), keys...)
 	sort.Strings(sorted)
-	// source order is irrelevant; the endpoint sorts. Just assert no dupes.
+	// source order is irrelevant; the endpoint sorts. Assert the manifest lists
+	// the registry exactly once per key, and covers the whole registry.
 	seen := map[string]bool{}
 	for _, k := range keys {
 		if seen[k] {
@@ -184,8 +186,13 @@ func TestPermissionEntriesVerbatim(t *testing.T) {
 		}
 		seen[k] = true
 	}
-	if len(seen) != 298 {
-		t.Fatalf("permission registry has %d keys, want 298", len(seen))
+	if len(seen) != len(permission.AllKeys) {
+		t.Fatalf("permission manifest has %d keys, registry has %d", len(seen), len(permission.AllKeys))
+	}
+	for _, key := range permission.AllKeys {
+		if !seen[key] {
+			t.Fatalf("permission manifest is missing registry key %q", key)
+		}
 	}
 }
 

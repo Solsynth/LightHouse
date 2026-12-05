@@ -192,6 +192,14 @@ func (s *Service) RequirePermission(key string) gin.HandlerFunc {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, errs.Unauthorized(""))
 			return
 		}
+		// OAuth tokens are narrowed by the scopes the app was granted. The
+		// scope is a filter, never a grant: it does not replace the permission
+		// lookup below. Preset scopes (openid/profile/email) match nothing.
+		if !ScopeAllows(c, key) {
+			c.AbortWithStatusJSON(http.StatusForbidden,
+				errs.Forbidden("Permission "+key+" was omitted by token scope."))
+			return
+		}
 		if user.GetIsSuperuser() {
 			c.Next()
 			return

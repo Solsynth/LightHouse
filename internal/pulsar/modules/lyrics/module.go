@@ -23,6 +23,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/permissions"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
@@ -103,22 +104,24 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	// Translation is one request for lines and a target language. Pulsar owns
 	// the prompt, the batching and the AI call, which travels over Persona's
 	// gRPC contract with the listener's account.
-	host.API.POST("/lyrics/translate", authn.RequireAuth(), i.translateLyrics)
+	lyricWrite := i.core.RequirePermission(permissions.LyricsContribute)
+	host.API.POST("/lyrics/translate", authn.RequireAuth(), lyricWrite, i.translateLyrics)
 
 	// Writing needs an account: a contribution is an opinion attributed to
 	// somebody, and a vote from nobody would let one client stuff the ballot.
-	host.API.PUT("/lyrics", authn.RequireAuth(), i.putLyric)
-	host.API.DELETE("/lyrics/:id", authn.RequireAuth(), i.deleteLyric)
-	host.API.POST("/lyrics/:id/adopt", authn.RequireAuth(), i.adoptLyric)
-	host.API.POST("/lyrics/:id/vote", authn.RequireAuth(), i.voteLyric)
+	host.API.PUT("/lyrics", authn.RequireAuth(), lyricWrite, i.putLyric)
+	host.API.DELETE("/lyrics/:id", authn.RequireAuth(), lyricWrite, i.deleteLyric)
+	host.API.POST("/lyrics/:id/adopt", authn.RequireAuth(), lyricWrite, i.adoptLyric)
+	host.API.POST("/lyrics/:id/vote", authn.RequireAuth(), lyricWrite, i.voteLyric)
 
 	// Metadata corrections ride the same rules: public to read, gated to
 	// propose. They live outside the /metadata group the metadata module owns
 	// because they are contributions, not resolved upstream records.
+	suggest := i.core.RequirePermission(permissions.MetadataSuggest)
 	host.API.GET("/metadata/suggestions", i.listSuggestions)
 	host.API.GET("/metadata/suggestions/leaders", i.listLeaders)
-	host.API.PUT("/metadata/suggestions", authn.RequireAuth(), i.putSuggestion)
-	host.API.POST("/metadata/suggestions/:id/vote", authn.RequireAuth(), i.voteSuggestion)
+	host.API.PUT("/metadata/suggestions", authn.RequireAuth(), suggest, i.putSuggestion)
+	host.API.POST("/metadata/suggestions/:id/vote", authn.RequireAuth(), suggest, i.voteSuggestion)
 
 	return nil
 }
