@@ -4,64 +4,112 @@ import { useI18n } from 'vue-i18n'
 import { Renew16 } from '@carbon/icons-vue'
 import { RouterLink } from 'vue-router'
 
-import { adminApi } from '@/lib/api'
+import { adminApi, ticketApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { CacheStats, GeographyBucket } from '@/lib/api/types'
-import { bytes, compactNumber } from '@/lib/format'
+import type { AdminDashboard, CacheStats } from '@/lib/api/types'
+import { bytes, compactNumber, utcStamp } from '@/lib/format'
+import { MODULES } from '@/lib/modules'
+import { useModulesStore } from '@/stores/modules'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import IconButton from '@/components/IconButton.vue'
-import { SkeletonBox } from 'skullet/vue'
+import ActivityBars from '@/components/charts/ActivityBars.vue'
+import StatTile from '@/components/charts/StatTile.vue'
 
 const { t } = useI18n()
+const modules = useModulesStore()
 
-const stats = ref<CacheStats | null>(null)
-const buckets = ref<GeographyBucket[]>([])
-const accounts = ref(0)
-const suspended = ref(0)
+const days = ref(30)
+const dashboard = ref<AdminDashboard | null>(null)
+const cache = ref<CacheStats | null>(null)
+const openTickets = ref<number | null>(null)
+const progressTickets = ref<number | null>(null)
 const loading = ref(true)
 const error = ref('')
 
+const ticketsEnabled = computed(() => modules.hasAll([MODULES.tickets]))
+const totals = computed(() => dashboard.value?.totals)
+
+const labels = computed(() => dashboard.value?.series.map((point) => point.day) ?? [])
+const pulseGroups = computed(() => [
+  {
+    key: 'accounts',
+    label: t('admin.overview.seriesAccounts'),
+    values: dashboard.value?.series.map((point) => point.accounts_created) ?? [],
+    tone: 'primary' as const,
+  },
+  {
+    key: 'sessions',
+    label: t('admin.overview.seriesSessions'),
+    values: dashboard.value?.series.map((point) => point.sessions_created) ?? [],
+    tone: 'info' as const,
+  },
+  {
+    key: 'actions',
+    label: t('admin.overview.seriesActions'),
+    values: dashboard.value?.series.map((point) => point.actions_recorded) ?? [],
+    tone: 'success' as const,
+  },
+])
+
+const cacheRatio = computed(() =>
+  cache.value ? `${(cache.value.hit_ratio * 100).toFixed(1)}%` : '',
+)
+
 const topCountries = computed(() => {
-  const totals = new Map<string, number>()
-  for (const bucket of buckets.value) {
-    const key = bucket.country || bucket.country_code
-    totals.set(key, (totals.get(key) ?? 0) + bucket.user_count)
+  const buckets = dashboard.value?.geography.buckets ?? []
+  const merged = new Map<string, { label: string; count: number }>()
+  for (const bucket of buckets) {
+    const key = bucket.country_code
+    const label = bucket.country || bucket.country_code
+    const current = merged.get(key)
+    if (current) current.count += bucket.user_count
+    else merged.set(key, { label, count: bucket.user_count })
   }
-  return [...totals.entries()].sort((a, b) => b[1] - a[1]).slice(0, 6)
+  return [...merged.values()].sort((a, b) => b.count - a.count).slice(0, 7)
 })
 
-const largest = computed(() => topCountries.value[0]?.[1] ?? 1)
+const geographyTotal = computed(() => dashboard.value?.geography.accounts_with_location ?? 0)
+const largestCountry = computed(() => Math.max(1, topCountries.value[0]?.count ?? 1))
 
-const cacheAvailable = computed(() => stats.value !== null)
+const rangeNote = computed(() => t('admin.overview.rangeNote', { days: days.value }))
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [accountPage, punished, geography] = await Promise.all([
-      adminApi.accounts({ take: 1 }),
-      adminApi.accounts({ take: 1, hasPunishment: true }),
-      adminApi
-        .geography('country')
-        .then((stats) => stats.buckets)
-        .catch(() => [] as GeographyBucket[]),
+    const [dashboardResult, cacheResult, openResult, progressResult] = await Promise.all([
+      adminApi.dashboard(days.value),
+      adminApi.cacheStats().catch(() => null),
+      ticketsEnabled.value
+        ? ticketApi
+            .count({ status: 0 })
+            .then((result) => result.count)
+            .catch(() => null)
+        : Promise.resolve(null),
+      ticketsEnabled.value
+        ? ticketApi
+            .count({ status: 1 })
+            .then((result) => result.count)
+            .catch(() => null)
+        : Promise.resolve(null),
     ])
-    accounts.value = accountPage.total
-    suspended.value = punished.total
-    buckets.value = geography
+    dashboard.value = dashboardResult
+    cache.value = cacheResult
+    openTickets.value = openResult
+    progressTickets.value = progressResult
   } catch (caught) {
     error.value = caught instanceof StargateError ? caught.message : t('admin.overview.errorLoad')
   } finally {
-    try {
-      stats.value = await adminApi.cacheStats()
-    } catch {
-      stats.value = null
-    }
     loading.value = false
   }
+}
+
+function setRange(value: number) {
+  if (days.value === value) return
+  days.value = value
+  void load()
 }
 
 onMounted(load)
@@ -71,93 +119,183 @@ onMounted(load)
   <div>
     <PageHeader :title="t('admin.overview.title')" :description="t('admin.overview.description')">
       <template #actions>
+        <div class="flex items-center gap-0.5 rounded-control bg-base-200/60 p-0.5">
+          <button
+            v-for="value in [7, 30, 90]"
+            :key="value"
+            type="button"
+            class="rounded-control px-2.5 py-1 text-2xs transition-colors"
+            :class="
+              days === value
+                ? 'bg-base-300 text-base-content'
+                : 'text-faint hover:text-dim'
+            "
+            :aria-pressed="days === value"
+            @click="setRange(value)"
+          >
+            {{ t('admin.overview.rangeDays', { n: value }) }}
+          </button>
+        </div>
         <IconButton :label="t('common.refresh')" :disabled="loading" @click="load">
           <Renew16 aria-hidden="true" />
         </IconButton>
       </template>
     </PageHeader>
 
-    <AdminNav />
+    <p v-if="error" class="note note-error mb-5">{{ error }}</p>
 
-    <p v-if="error" class="note note-error mb-4">{{ error }}</p>
-
-    <div class="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
-      <div class="rounded-card bg-base-200/50 px-4 py-5">
-        <p class="text-2xs uppercase tracking-[0.14em] text-faint">
-          {{ t('admin.overview.statAccounts') }}
-        </p>
-        <p class="mt-2 text-2xl font-normal numeric text-base-content">
-          <SkeletonBox v-if="loading" height="1.5rem" width="4rem" aria-hidden="true" />
-          <template v-else>{{ compactNumber(accounts) }}</template>
-        </p>
-        <p class="mt-1 text-2xs text-faint">{{ t('admin.overview.statAccountsNote') }}</p>
-      </div>
-      <div class="rounded-card bg-base-200/50 px-4 py-5">
-        <p class="text-2xs uppercase tracking-[0.14em] text-faint">
-          {{ t('admin.overview.statRestricted') }}
-        </p>
-        <p class="mt-2 text-2xl font-normal numeric text-base-content">
-          <SkeletonBox v-if="loading" height="1.5rem" width="4rem" aria-hidden="true" />
-          <template v-else>{{ compactNumber(suspended) }}</template>
-        </p>
-        <p class="mt-1 text-2xs text-faint">{{ t('admin.overview.statRestrictedNote') }}</p>
-      </div>
-      <div class="rounded-card bg-base-200/50 px-4 py-5">
-        <p class="text-2xs uppercase tracking-[0.14em] text-faint">
-          {{ t('admin.overview.statHitRatio') }}
-        </p>
-        <p class="mt-2 text-2xl font-normal numeric text-base-content">
-          {{
-            cacheAvailable
-              ? `${(stats!.hit_ratio * 100).toFixed(1)}%`
-              : t('admin.overview.statOffline')
-          }}
-        </p>
-        <p class="mt-1 text-2xs text-faint">
-          {{
-            cacheAvailable
-              ? t('admin.overview.statHits', { n: compactNumber(stats!.keyspace_hits) })
-              : t('admin.overview.noRedis')
-          }}
-        </p>
-      </div>
-      <div class="rounded-card bg-base-200/50 px-4 py-5">
-        <p class="text-2xs uppercase tracking-[0.14em] text-faint">
-          {{ t('admin.overview.statMemory') }}
-        </p>
-        <p class="mt-2 text-2xl font-normal numeric text-base-content">
-          {{ cacheAvailable ? bytes(stats!.used_memory_bytes) : '—' }}
-        </p>
-        <p class="mt-1 text-2xs text-faint">
-          {{
-            cacheAvailable
-              ? t('admin.overview.statClients', { n: stats!.connected_clients })
-              : t('admin.overview.noCacheService')
-          }}
-        </p>
-      </div>
+    <div class="grid gap-2.5 sm:grid-cols-2 xl:grid-cols-4">
+      <StatTile
+        :label="t('admin.overview.statAccounts')"
+        :value="compactNumber(totals?.total_accounts)"
+        :note="
+          t('admin.overview.statAccountsNote', {
+            active: compactNumber(totals?.activated_accounts),
+            n: compactNumber(totals?.new_accounts_in_range),
+          })
+        "
+        :spark="dashboard?.series.map((point) => point.accounts_created)"
+      />
+      <StatTile
+        :label="t('admin.overview.statSessions')"
+        :value="compactNumber(totals?.new_sessions_in_range)"
+        :note="
+          t('admin.overview.statSessionsNote', {
+            n: compactNumber(totals?.active_sessions),
+            devices: compactNumber(totals?.active_devices),
+          })
+        "
+        :spark="dashboard?.series.map((point) => point.sessions_created)"
+        tone="info"
+      />
+      <StatTile
+        :label="t('admin.overview.statActiveToday')"
+        :value="compactNumber(totals?.active_users_last_day)"
+        :note="
+          t('admin.overview.statActiveNote', {
+            week: compactNumber(totals?.active_users_last_week),
+            month: compactNumber(totals?.active_users_last_month),
+          })
+        "
+        tone="success"
+      />
+      <StatTile
+        :label="t('admin.overview.statRestricted')"
+        :value="compactNumber(totals?.restricted_accounts)"
+        :note="
+          t('admin.overview.statRestrictedNote', {
+            n: compactNumber(totals?.new_punishments_in_range),
+          })
+        "
+        tone="warning"
+      />
     </div>
 
-    <div class="mt-6 grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]">
+    <div class="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_350px]">
+      <ConsolePanel :title="t('admin.overview.pulseTitle')" :note="rangeNote">
+        <LoadingSkeleton v-if="loading && !dashboard" :rows="3" :columns="[5]" :rules="false" />
+        <ActivityBars
+          v-else-if="labels.length"
+          :labels="labels"
+          :groups="pulseGroups"
+          :format-value="compactNumber"
+        />
+        <p v-else class="voice py-6 text-[12px]">{{ t('admin.overview.pulseEmpty') }}</p>
+
+        <template #footer>
+          <div class="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
+            <span>{{ t('admin.overview.pulseFooter', { n: compactNumber(totals?.new_actions_in_range) }) }}</span>
+            <span>{{ t('admin.overview.updated', { stamp: utcStamp(dashboard?.calculated_at) }) }}</span>
+          </div>
+        </template>
+      </ConsolePanel>
+
+      <ConsolePanel :title="t('admin.overview.attentionTitle')" :note="t('admin.overview.attentionNote')">
+        <ul class="space-y-1.5">
+          <li>
+            <RouterLink
+              to="/admin/accounts"
+              class="flex items-center justify-between gap-3 rounded-chip bg-base-100/40 px-3 py-2.5 transition-colors hover:bg-base-100/70"
+            >
+              <span class="text-xs text-dim">{{ t('admin.overview.attentionRestricted') }}</span>
+              <span class="text-sm font-semibold tabular-nums text-warning">
+                {{ compactNumber(totals?.restricted_accounts) }}
+              </span>
+            </RouterLink>
+          </li>
+          <li>
+            <RouterLink
+              to="/admin/audit"
+              class="flex items-center justify-between gap-3 rounded-chip bg-base-100/40 px-3 py-2.5 transition-colors hover:bg-base-100/70"
+            >
+              <span class="text-xs text-dim">{{ t('admin.overview.attentionPunishments') }}</span>
+              <span class="text-sm font-semibold tabular-nums text-base-content">
+                {{ compactNumber(totals?.new_punishments_in_range) }}
+              </span>
+            </RouterLink>
+          </li>
+          <li v-if="ticketsEnabled">
+            <RouterLink
+              to="/admin/tickets"
+              class="flex items-center justify-between gap-3 rounded-chip bg-base-100/40 px-3 py-2.5 transition-colors hover:bg-base-100/70"
+            >
+              <span class="text-xs text-dim">{{ t('admin.overview.attentionTickets') }}</span>
+              <span class="text-right text-2xs tabular-nums text-base-content">
+                {{
+                  openTickets === null || progressTickets === null
+                    ? t('admin.overview.unavailable')
+                    : t('admin.overview.attentionTicketsValue', {
+                        open: openTickets ?? 0,
+                        progress: progressTickets ?? 0,
+                      })
+                }}
+              </span>
+            </RouterLink>
+          </li>
+          <li>
+            <RouterLink
+              to="/admin/cache"
+              class="flex items-center justify-between gap-3 rounded-chip bg-base-100/40 px-3 py-2.5 transition-colors hover:bg-base-100/70"
+            >
+              <span class="text-xs text-dim">{{ t('admin.overview.attentionCache') }}</span>
+              <span class="text-right text-2xs tabular-nums">
+                <span v-if="cache" class="text-success">
+                  {{ t('admin.overview.attentionCacheOk', { ratio: cacheRatio }) }}
+                </span>
+                <span v-else class="text-warning">
+                  {{ t('admin.overview.attentionCacheDown') }}
+                </span>
+              </span>
+            </RouterLink>
+          </li>
+        </ul>
+
+        <p class="voice mt-4 text-[12px] text-faint">
+          {{ t('admin.overview.attentionHint') }}
+        </p>
+      </ConsolePanel>
+    </div>
+
+    <div class="mt-6 grid gap-6 xl:grid-cols-[minmax(0,1fr)_350px]">
       <ConsolePanel
         :title="t('admin.overview.geographyTitle')"
         :note="t('admin.overview.geographyNote')"
       >
-        <LoadingSkeleton v-if="loading" :rows="4" :columns="[4, 2, 2]" header />
-        <p v-else-if="!topCountries.length" class="voice py-6 text-[12px]">
+        <p v-if="!topCountries.length" class="voice py-6 text-[12px]">
           {{ t('admin.overview.geographyEmpty') }}
         </p>
-
         <ul v-else class="space-y-3">
-          <li v-for="[country, count] in topCountries" :key="country">
-            <div class="flex items-baseline justify-between text-xs">
-              <span class="text-dim">{{ country }}</span>
-              <span class="tabular-nums text-faint">{{ count }}</span>
+          <li v-for="country in topCountries" :key="country.label">
+            <div class="flex items-baseline justify-between gap-3 text-xs">
+              <span class="truncate text-dim">{{ country.label }}</span>
+              <span class="shrink-0 tabular-nums text-faint">
+                {{ compactNumber(country.count) }}
+              </span>
             </div>
-            <div class="mt-1.5 h-[3px] w-full bg-base-300">
+            <div class="mt-1.5 h-[3px] w-full overflow-hidden rounded-full bg-base-300/60">
               <div
-                class="h-[3px] bg-primary/70"
-                :style="{ width: `${(count / largest) * 100}%` }"
+                class="h-full rounded-full bg-primary/75"
+                :style="{ width: `${(country.count / largestCountry) * 100}%` }"
               />
             </div>
           </li>
@@ -165,7 +303,7 @@ onMounted(load)
 
         <template #footer>
           <div class="flex flex-wrap items-center justify-between gap-2 text-2xs text-faint">
-            <span>{{ t('admin.overview.countriesReporting', { n: buckets.length }) }}</span>
+            <span>{{ t('admin.overview.countriesReporting', { n: geographyTotal }) }}</span>
             <RouterLink to="/admin/geography" class="link-quiet">
               {{ t('admin.overview.openMap') }}
             </RouterLink>
@@ -173,57 +311,40 @@ onMounted(load)
         </template>
       </ConsolePanel>
 
-      <div class="space-y-6">
-        <ConsolePanel :title="t('admin.overview.shortcuts')">
-          <ul class="space-y-2 text-xs">
-            <li>
-              <RouterLink to="/admin/accounts" class="link-quiet">
-                {{ t('admin.overview.shortcutAccounts') }}
-              </RouterLink>
-              <span class="ml-2 text-faint">{{ t('admin.overview.shortcutAccountsHint') }}</span>
-            </li>
-            <li>
-              <RouterLink to="/admin/permissions" class="link-quiet">
-                {{ t('admin.overview.shortcutGroups') }}
-              </RouterLink>
-              <span class="ml-2 text-faint">{{ t('admin.overview.shortcutGroupsHint') }}</span>
-            </li>
-            <li>
-              <RouterLink to="/admin/cache" class="link-quiet">
-                {{ t('admin.overview.shortcutCache') }}
-              </RouterLink>
-              <span class="ml-2 text-faint">{{ t('admin.overview.shortcutCacheHint') }}</span>
-            </li>
-          </ul>
-        </ConsolePanel>
-
-        <ConsolePanel :title="t('admin.overview.service')">
-          <dl class="space-y-2 text-xs">
-            <div class="flex justify-between">
-              <dt class="text-faint">{{ t('admin.overview.shortcutCache') }}</dt>
-              <dd :class="cacheAvailable ? 'text-success' : 'text-warning'">
-                {{
-                  cacheAvailable ? t('admin.overview.connected') : t('admin.overview.unavailable')
-                }}
-              </dd>
-            </div>
-            <div v-if="cacheAvailable" class="flex justify-between">
-              <dt class="text-faint">{{ t('admin.overview.commands') }}</dt>
-              <dd class="tabular-nums text-dim">
-                {{ compactNumber(stats!.total_commands_processed) }}
-              </dd>
-            </div>
-            <div v-if="cacheAvailable" class="flex justify-between">
-              <dt class="text-faint">{{ t('admin.overview.evicted') }}</dt>
-              <dd class="tabular-nums text-dim">{{ compactNumber(stats!.evicted_keys) }}</dd>
-            </div>
-            <div v-if="cacheAvailable" class="flex justify-between">
-              <dt class="text-faint">{{ t('admin.overview.expired') }}</dt>
-              <dd class="tabular-nums text-dim">{{ compactNumber(stats!.expired_keys) }}</dd>
-            </div>
-          </dl>
-        </ConsolePanel>
-      </div>
+      <ConsolePanel :title="t('admin.overview.service')" :note="t('admin.overview.serviceNote')">
+        <dl class="space-y-1.5 text-xs">
+          <div class="flex items-center justify-between rounded-chip bg-base-100/40 px-3 py-2">
+            <dt class="text-faint">{{ t('admin.overview.cacheHitRatio') }}</dt>
+            <dd :class="cache ? 'text-success' : 'text-warning'">
+              {{ cache ? cacheRatio : t('admin.overview.unavailable') }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between rounded-chip bg-base-100/40 px-3 py-2">
+            <dt class="text-faint">{{ t('admin.overview.cacheMemory') }}</dt>
+            <dd class="tabular-nums text-dim">
+              {{ cache ? bytes(cache.used_memory_bytes) : '—' }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between rounded-chip bg-base-100/40 px-3 py-2">
+            <dt class="text-faint">{{ t('admin.overview.commands') }}</dt>
+            <dd class="tabular-nums text-dim">
+              {{ cache ? compactNumber(cache.total_commands_processed) : '—' }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between rounded-chip bg-base-100/40 px-3 py-2">
+            <dt class="text-faint">{{ t('admin.overview.evicted') }}</dt>
+            <dd class="tabular-nums text-dim">
+              {{ cache ? compactNumber(cache.evicted_keys) : '—' }}
+            </dd>
+          </div>
+          <div class="flex items-center justify-between rounded-chip bg-base-100/40 px-3 py-2">
+            <dt class="text-faint">{{ t('admin.overview.expired') }}</dt>
+            <dd class="tabular-nums text-dim">
+              {{ cache ? compactNumber(cache.expired_keys) : '—' }}
+            </dd>
+          </div>
+        </dl>
+      </ConsolePanel>
     </div>
   </div>
 </template>

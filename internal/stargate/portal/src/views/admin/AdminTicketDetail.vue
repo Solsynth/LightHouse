@@ -4,7 +4,6 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, RouterLink } from 'vue-router'
 
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import TicketWorkspace from '@/components/tickets/TicketWorkspace.vue'
 
 const { t } = useI18n()
@@ -25,7 +24,6 @@ const id = computed(() => String(route.params.id ?? ''))
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <TicketWorkspace :id="id" admin />
   </div>

@@ -15,6 +15,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/permission"
+	"src.solsynth.dev/sosys/stargate/store"
 )
 
 // accountGeographyBucket mirrors AccountGeographyBucket.
@@ -70,58 +71,7 @@ func getUserGeography(d Deps) gin.HandlerFunc {
 			return
 		}
 
-		type bucketAgg struct {
-			location geoLocationRef
-			count    int64
-			latSum   float64
-			lonSum   float64
-		}
-		grouped := map[string]*bucketAgg{}
-		var order []string
-		for _, entry := range locations {
-			loc := entry.Location
-			if strings.TrimSpace(loc.CountryCode) == "" || loc.Latitude == nil || loc.Longitude == nil {
-				continue
-			}
-			if precision == "city" && strings.TrimSpace(loc.City) == "" {
-				continue
-			}
-			key := strings.ToUpper(loc.CountryCode)
-			if precision == "city" {
-				key = key + ":" + strings.TrimSpace(loc.City)
-			}
-			agg, ok := grouped[key]
-			if !ok {
-				agg = &bucketAgg{location: geoLocationRef{countryCode: loc.CountryCode, country: &loc.Country, city: loc.City}}
-				grouped[key] = agg
-				order = append(order, key)
-			}
-			agg.count++
-			agg.latSum += *loc.Latitude
-			agg.lonSum += *loc.Longitude
-		}
-
-		buckets := make([]accountGeographyBucket, 0, len(order))
-		for _, key := range order {
-			agg := grouped[key]
-			bucket := accountGeographyBucket{
-				CountryCode: strings.ToUpper(agg.location.countryCode),
-				Latitude:    round1(agg.latSum / float64(agg.count)),
-				Longitude:   round1(agg.lonSum / float64(agg.count)),
-				UserCount:   agg.count,
-			}
-			if agg.location.country != nil {
-				bucket.Country = agg.location.country
-			}
-			if precision == "city" {
-				city := strings.TrimSpace(agg.location.city)
-				bucket.City = &city
-			}
-			buckets = append(buckets, bucket)
-		}
-		// Order by user count desc, then country code, then city (the C#
-		// ordering; city comparison applies only for city precision).
-		sortGeographyBuckets(buckets, precision)
+		buckets := aggregateGeography(locations, precision)
 
 		c.JSON(http.StatusOK, accountGeographyStatsResponse{
 			CalculatedAt:         model.Time(now),
@@ -131,6 +81,63 @@ func getUserGeography(d Deps) gin.HandlerFunc {
 			Buckets:              buckets,
 		})
 	}
+}
+
+// aggregateGeography folds one latest-location row per account into country or
+// city buckets. Shared by the geography page and the operations deck so the
+// two surfaces can never disagree about a count.
+func aggregateGeography(locations []store.AdminAccountLocation, precision string) []accountGeographyBucket {
+	type bucketAgg struct {
+		location geoLocationRef
+		count    int64
+		latSum   float64
+		lonSum   float64
+	}
+	grouped := map[string]*bucketAgg{}
+	var order []string
+	for _, entry := range locations {
+		loc := entry.Location
+		if strings.TrimSpace(loc.CountryCode) == "" || loc.Latitude == nil || loc.Longitude == nil {
+			continue
+		}
+		if precision == "city" && strings.TrimSpace(loc.City) == "" {
+			continue
+		}
+		key := strings.ToUpper(loc.CountryCode)
+		if precision == "city" {
+			key = key + ":" + strings.TrimSpace(loc.City)
+		}
+		agg, ok := grouped[key]
+		if !ok {
+			agg = &bucketAgg{location: geoLocationRef{countryCode: loc.CountryCode, country: &loc.Country, city: loc.City}}
+			grouped[key] = agg
+			order = append(order, key)
+		}
+		agg.count++
+		agg.latSum += *loc.Latitude
+		agg.lonSum += *loc.Longitude
+	}
+
+	buckets := make([]accountGeographyBucket, 0, len(order))
+	for _, key := range order {
+		agg := grouped[key]
+		bucket := accountGeographyBucket{
+			CountryCode: strings.ToUpper(agg.location.countryCode),
+			Latitude:    round1(agg.latSum / float64(agg.count)),
+			Longitude:   round1(agg.lonSum / float64(agg.count)),
+			UserCount:   agg.count,
+		}
+		if agg.location.country != nil {
+			bucket.Country = agg.location.country
+		}
+		if precision == "city" {
+			city := strings.TrimSpace(agg.location.city)
+			bucket.City = &city
+		}
+		buckets = append(buckets, bucket)
+	}
+	sortGeographyBuckets(buckets, precision)
+	return buckets
 }
 
 type geoLocationRef struct {

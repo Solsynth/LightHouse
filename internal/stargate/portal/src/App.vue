@@ -14,6 +14,7 @@ import ElevationSheet from '@/components/ElevationSheet.vue'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 import TextField from '@/components/TextField.vue'
 import StatusNotice from '@/components/StatusNotice.vue'
+import AdminRail from '@/components/AdminRail.vue'
 
 const session = useSessionStore()
 const notice = useNoticeStore()
@@ -23,6 +24,7 @@ const route = useRoute()
 
 const booting = computed(() => route.matched.length === 0)
 const fullBleed = computed(() => Boolean(route.meta.fullBleed))
+const isAdmin = computed(() => Boolean(route.meta.admin))
 const cardWidth = computed(() => {
   if (route.meta.narrow) return 'max-w-[460px]'
   if (route.meta.full) return 'max-w-none'
@@ -173,7 +175,7 @@ function changeLocale(event: Event) {
             </div>
           </div>
 
-          <div class="page-region">
+          <div class="page-region" :class="isAdmin ? 'overflow-visible' : ''">
             <div
               v-if="booting"
               class="flex min-h-[260px] flex-col items-center justify-center px-shell py-14 text-center sm:px-shell-wide"
@@ -184,9 +186,20 @@ function changeLocale(event: Event) {
               <p class="mt-3 text-2xs tracking-[0.06em] text-faint">{{ t('common.loading') }}</p>
             </div>
             <div v-else class="px-shell py-7 sm:px-shell-wide sm:py-9">
-              <RouterView v-slot="{ Component }">
-                <component :is="Component" />
-              </RouterView>
+              <div
+                :class="
+                  isAdmin
+                    ? 'mx-auto flex w-full max-w-[1560px] flex-col lg:flex-row lg:gap-7'
+                    : ''
+                "
+              >
+                <AdminRail v-if="isAdmin" />
+                <div :class="isAdmin ? 'min-w-0 flex-1' : ''">
+                  <RouterView v-slot="{ Component }">
+                    <component :is="Component" />
+                  </RouterView>
+                </div>
+              </div>
             </div>
           </div>
         </main>

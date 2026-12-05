@@ -8,7 +8,6 @@ import type { DomainBlock, DomainValidationMetric } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
@@ -101,7 +100,6 @@ onMounted(load)
       :title="t('admin.domainTrust.title')"
       :description="t('admin.domainTrust.description')"
     />
-    <AdminNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2]" />

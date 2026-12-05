@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import { metoerAdminApi } from '@/lib/api/services'
 import { StargateError } from '@/lib/api/client'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import DataBlock from '@/components/data/DataBlock.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
@@ -49,7 +48,6 @@ onMounted(load)
         </button>
       </template>
     </PageHeader>
-    <AdminNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2]" />

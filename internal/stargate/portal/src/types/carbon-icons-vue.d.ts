@@ -2,6 +2,13 @@
 // declarations. Only the glyphs this console imports need typing.
 declare module '@carbon/icons-vue' {
   import type { DefineComponent } from 'vue'
+  export const ChartLine16: DefineComponent
+  export const Dashboard16: DefineComponent
+  export const DataBase16: DefineComponent
+  export const Earth16: DefineComponent
+  export const Security16: DefineComponent
+  export const Time16: DefineComponent
+  export const UserMultiple16: DefineComponent
 
   export const Activity16: DefineComponent
   export const Add16: DefineComponent

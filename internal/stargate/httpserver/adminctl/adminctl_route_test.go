@@ -35,6 +35,7 @@ func TestRegisterRoutes(t *testing.T) {
 		"/api/admin/cache/stats",
 		"/api/admin/cache/groups/foo",
 		"/api/admin/stats/users/geography",
+		"/api/admin/stats/dashboard",
 		"/api/actions",
 		"/api/actions/summary",
 		"/api/accounts/me/punishments",

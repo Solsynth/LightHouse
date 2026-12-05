@@ -47,6 +47,7 @@ func Register(api *gin.RouterGroup, d Deps) {
 	registerPermissionAdmin(admin.Group("/permissions"), d)
 	registerCacheAdmin(admin.Group("/cache"), d)
 	registerGeography(admin.Group("/stats/users/geography"), d)
+	registerDashboard(admin.Group("/stats/dashboard"), d)
 
 	// User-facing routes from the ported controllers (Padlock served these
 	// under /api as well; Stargate keeps the same paths). The overview is the

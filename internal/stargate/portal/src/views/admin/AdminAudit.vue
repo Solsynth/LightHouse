@@ -9,9 +9,9 @@ import { activityApi, adminApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { ActionLogSummary, Punishment, WellbeingActivity, WellbeingStats } from '@/lib/api/types'
 import { punishmentTypeLabel } from '@/lib/enums'
-import { relative, shortId, utcStamp } from '@/lib/format'
+import { compactNumber, relative, shortId, utcStamp } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
+import ActivityBars from '@/components/charts/ActivityBars.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -43,6 +43,16 @@ const maxGroupCount = computed(() => Math.max(1, ...groups.value.map((group) => 
 function share(count: number): string {
   return `${Math.max(1, Math.round((count / maxGroupCount.value) * 100))}%`
 }
+
+const logLabels = computed(() => summary.value?.buckets.map((bucket) => bucket.start) ?? [])
+const logSeries = computed(() => [
+  {
+    key: 'actions',
+    label: t('admin.audit.volumeSeries'),
+    values: summary.value?.buckets.map((bucket) => bucket.count) ?? [],
+    tone: 'primary' as const,
+  },
+])
 
 function percent(count: number): number {
   return windowTotal.value > 0 ? Math.round((count / windowTotal.value) * 100) : 0
@@ -99,7 +109,6 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
@@ -112,7 +121,7 @@ onMounted(load)
             {{ t('admin.audit.statProfiled') }}
           </p>
           <p class="mt-2 text-2xl font-normal numeric text-base-content">
-            {{ stats?.total_profiled_accounts ?? 0 }}
+            {{ compactNumber(stats?.total_profiled_accounts ?? 0) }}
           </p>
           <p class="mt-1 text-2xs text-faint">{{ t('admin.audit.statProfiledNote') }}</p>
         </div>
@@ -121,7 +130,7 @@ onMounted(load)
             {{ t('admin.audit.statDaily') }}
           </p>
           <p class="mt-2 text-2xl font-normal numeric text-base-content">
-            {{ activity?.daily_active_users ?? 0 }}
+            {{ compactNumber(activity?.daily_active_users ?? 0) }}
           </p>
           <p class="mt-1 text-2xs text-faint">
             {{ t('admin.audit.statShare', { percent: activeShare }) }}
@@ -132,10 +141,10 @@ onMounted(load)
             {{ t('admin.audit.statNewToday') }}
           </p>
           <p class="mt-2 text-2xl font-normal numeric text-base-content">
-            {{ activity?.new_accounts_today ?? 0 }}
+            {{ compactNumber(activity?.new_accounts_today ?? 0) }}
           </p>
           <p class="mt-1 text-2xs text-faint">
-            {{ t('admin.audit.statNewWeek', { n: activity?.new_accounts_this_week ?? 0 }) }}
+            {{ t('admin.audit.statNewWeek', { n: compactNumber(activity?.new_accounts_this_week ?? 0) }) }}
           </p>
         </div>
         <div class="rounded-card bg-base-200/50 px-4 py-5">
@@ -143,13 +152,27 @@ onMounted(load)
             {{ t('admin.audit.statWeekly') }}
           </p>
           <p class="mt-2 text-2xl font-normal numeric text-base-content">
-            {{ activity?.weekly_active_users ?? 0 }}
+            {{ compactNumber(activity?.weekly_active_users ?? 0) }}
           </p>
           <p class="mt-1 text-2xs text-faint">
-            {{ t('admin.audit.statMonthly', { n: activity?.monthly_active_users ?? 0 }) }}
+            {{ t('admin.audit.statMonthly', { n: compactNumber(activity?.monthly_active_users ?? 0) }) }}
           </p>
         </div>
       </div>
+
+      <ConsolePanel
+        class="mt-6"
+        :title="t('admin.audit.volumeTitle')"
+        :note="t('admin.audit.volumeNote')"
+      >
+        <ActivityBars
+          v-if="logLabels.length"
+          :labels="logLabels"
+          :groups="logSeries"
+          :format-value="compactNumber"
+        />
+        <p v-else class="voice py-6">{{ t('admin.audit.logsEmpty') }}</p>
+      </ConsolePanel>
 
       <ConsolePanel
         class="mt-6"

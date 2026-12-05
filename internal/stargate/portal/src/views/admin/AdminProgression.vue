@@ -9,7 +9,6 @@ import { StargateError } from '@/lib/api/client'
 import type { ProgressionDefinition } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -257,7 +256,6 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <div class="mb-5 flex flex-wrap items-center justify-between gap-3">
       <TabBox

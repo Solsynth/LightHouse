@@ -10,7 +10,6 @@ import type { AdminAccountDetail } from '@/lib/api/types'
 import { factorTypeLabel, punishmentTypeLabel } from '@/lib/enums'
 import { age, relative, remaining, shortId, utcStamp } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
@@ -179,7 +178,6 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <TabBox
       :tabs="tabs"

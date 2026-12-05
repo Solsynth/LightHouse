@@ -325,6 +325,28 @@ banner running to the card's inner edges and the avatar and panels inset by
 face, and an actions slot. It has no bottom rule; spacing separates it from
 the content.
 
+### Admin rail and operations deck
+
+Admin routes use the full-bleed shell with a persistent grouped rail
+(`AdminRail`) instead of a tab strip. The rail is the surface's map: rail
+groups name the job (operations, identity, support, community, platform,
+network), the current destination takes a `base-300` fill, and the whole rail
+is sticky. Below `lg` it becomes one horizontal scroller under the app bar,
+so the same destinations stay reachable without a drawer.
+
+`/admin` is the operations deck: four compact readings (`StatTile`), one
+stacked activity strip (`ActivityBars`) where accounts, sessions, and recorded
+actions share a time axis, then geography and the attention queue. The range
+control is part of the page header, not a separate filter bar. Charts are
+HTML bars with per-day titles and a "View as table" disclosure; no chart
+library or gradient fills are introduced. `StatSparkline` is reserved for the
+shape inside a reading and carries no axes.
+
+The overview and the audit page both read the same server-side day buckets.
+`GET /api/admin/stats/dashboard` is the aggregate behind them and is gated on
+`accounts.view`; the console never stitches a chart together from page-sized
+list calls.
+
 ### ConsolePanel
 
 `section` with `border border-line bg-base-200/30`, a title/note header, a

@@ -9,7 +9,6 @@ import { StargateError } from '@/lib/api/client'
 import type { CacheGroup, CacheStats } from '@/lib/api/types'
 import { bytes, compactNumber } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -114,7 +113,6 @@ onMounted(load)
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
@@ -124,6 +122,9 @@ onMounted(load)
           {{ t('admin.cache.statHitRatio') }}
         </p>
         <p class="mt-2 text-xl font-normal numeric text-base-content">{{ ratio }}%</p>
+        <div class="mt-3 h-1.5 overflow-hidden rounded-full bg-base-300/60">
+          <div class="h-full rounded-full bg-success" :style="{ width: `${ratio}%` }" />
+        </div>
       </div>
       <div class="rounded-card bg-base-200/50 px-4 py-4">
         <p class="text-2xs uppercase tracking-[0.14em] text-faint">

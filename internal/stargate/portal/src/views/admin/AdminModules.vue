@@ -8,7 +8,6 @@ import { MODULES } from '@/lib/modules'
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -109,7 +108,6 @@ onMounted(load)
       :title="t('admin.modules.title')"
       :description="t('admin.modules.description')"
     />
-    <AdminNav />
 
     <div class="space-y-6">
       <ConsolePanel :title="t('admin.modules.mountedTitle')">

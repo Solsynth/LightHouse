@@ -320,6 +320,46 @@ export interface ActionLogSummary {
   buckets: ActionLogSummaryBucket[]
 }
 
+/** Rolling counters behind the operations deck cards. */
+export interface AdminDashboardTotals {
+  total_accounts: number
+  activated_accounts: number
+  restricted_accounts: number
+  active_sessions: number
+  active_devices: number
+  active_users_last_day: number
+  active_users_last_week: number
+  active_users_last_month: number
+  new_accounts_in_range: number
+  new_accounts_last_day: number
+  new_accounts_last_week: number
+  new_accounts_last_month: number
+  new_sessions_in_range: number
+  new_actions_in_range: number
+  new_punishments_in_range: number
+}
+
+/** One UTC day in the dashboard's activity strip. */
+export interface AdminDashboardPoint {
+  day: string
+  accounts_created: number
+  sessions_created: number
+  actions_recorded: number
+  punishments_created: number
+}
+
+export interface AdminDashboard {
+  calculated_at: string
+  days: number
+  since: string
+  totals: AdminDashboardTotals
+  series: AdminDashboardPoint[]
+  geography: {
+    accounts_with_location: number
+    buckets: GeographyBucket[]
+  }
+}
+
 export interface AdminAccountSummary {
   account: Account
   primary_email?: string

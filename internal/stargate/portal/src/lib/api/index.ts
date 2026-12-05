@@ -8,6 +8,7 @@ import type {
   ActorPermissions,
   AdminAccountDetail,
   AdminAccountSummary,
+  AdminDashboard,
   ApiKey,
   ApiKeyCreated,
   AuthChallenge,
@@ -469,6 +470,7 @@ export type TicketQuery = {
  */
 export const ticketApi = {
   mine: (query: TicketQuery = {}) => request<Ticket[]>('/tickets/me', { query }),
+  count: (query: TicketQuery = {}) => request<{ count: number }>('/tickets/count', { query }),
   list: (query: TicketQuery = {}) => request<Ticket[]>('/tickets', { query }),
   get: (id: string) => request<Ticket>(`/tickets/${encodeURIComponent(id)}`),
   create: (body: {
@@ -557,6 +559,8 @@ export const adminApi = {
     request<void>(`/admin/permissions/groups/${groupId}/members/${actor}`, { method: 'DELETE' }),
   actor: (actor: string) =>
     request<ActorPermissions>(`/admin/permissions/actors/${encodeURIComponent(actor)}`),
+  dashboard: (days = 30) =>
+    request<AdminDashboard>('/admin/stats/dashboard', { query: { days } }),
   cacheStats: () => request<CacheStats>('/admin/cache/stats'),
   cacheGroup: (group: string) =>
     request<CacheGroup>(`/admin/cache/groups/${encodeURIComponent(group)}`),

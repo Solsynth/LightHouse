@@ -12,7 +12,6 @@ import { relative, shortId } from '@/lib/format'
 import { ticketPriorityLabel, ticketStatusLabel, ticketTypeLabel } from '@/lib/enums'
 import { TICKET_PRIORITIES, TICKET_STATUSES, TICKET_TYPES } from '@/lib/tickets'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -154,7 +153,6 @@ onMounted(() => {
       </template>
     </PageHeader>
 
-    <AdminNav />
 
     <TabBox
       :active="view"

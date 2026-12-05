@@ -25,6 +25,22 @@ func adminRouteTables() map[string][]adminRoute {
 		"/api/admin/permissions":           permissionAdminRoutes(Deps{}),
 		"/api/admin/cache":                 cacheAdminRoutes(Deps{}),
 		"/api/admin/stats/users/geography": geographyRoutes(Deps{}),
+		"/api/admin/stats/dashboard":       dashboardRoutes(Deps{}),
+	}
+}
+
+// TestDashboardRequiresAuth pins the operations deck aggregate behind the
+// admin group's authentication, before any permission lookup runs.
+func TestDashboardRequiresAuth(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	Register(engine.Group("/api"), Deps{Log: slog.Default()})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/admin/stats/dashboard", nil)
+	rec := httptest.NewRecorder()
+	engine.ServeHTTP(rec, req)
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("anonymous dashboard: got %d, want 401", rec.Code)
 	}
 }
 

@@ -5,7 +5,6 @@ import { useI18n } from 'vue-i18n'
 import { useNoticeStore } from '@/stores/notice'
 import { accountApi, adminApi } from '@/lib/api'
 import PageHeader from '@/components/PageHeader.vue'
-import AdminNav from '@/components/AdminNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -152,7 +151,6 @@ async function exportEmails() {
 <template>
   <div>
     <PageHeader :title="t('admin.comms.title')" :description="t('admin.comms.description')" />
-    <AdminNav />
 
     <ConsolePanel :title="t('admin.comms.targetTitle')" :note="targetHint">
       <div class="flex flex-wrap items-center gap-2">
