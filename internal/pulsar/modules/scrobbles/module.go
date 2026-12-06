@@ -37,6 +37,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	// Scrobble submission & management
 	host.API.POST("/scrobbles", authn.RequireAuth(), i.core.RequirePermission(permissions.ScrobblesCreate), i.submitScrobbles)
 	host.API.GET("/history", authn.RequireAuth(), i.myHistory)
+	host.API.GET("/history/friends", authn.RequireAuth(), i.friendsHistory)
 	host.API.DELETE("/scrobbles/:id", authn.RequireAuth(), i.core.RequirePermission(permissions.ScrobblesDelete), i.deleteScrobble)
 
 	// User public playback history
@@ -190,6 +191,47 @@ func (i *instance) myHistory(c *gin.Context) {
 	}
 
 	i.renderHistory(c, accountID)
+}
+
+func (i *instance) friendsHistory(c *gin.Context) {
+	accountIDStr := authn.AccountID(c)
+	accountID, err := uuid.Parse(accountIDStr)
+	if err != nil {
+		httpx.Unauthorized(c)
+		return
+	}
+
+	page, ok := httpx.PageQuery(c, i.core.Config.Security.MaxTake)
+	if !ok {
+		return
+	}
+
+	friendIDs, err := i.core.ListFriendIDs(c.Request.Context(), accountID)
+	if err != nil || len(friendIDs) == 0 {
+		httpx.List(c, []model.Scrobble{}, 0)
+		return
+	}
+
+	domain := c.Query("domain")
+	var fromTime, toTime *time.Time
+	if fromStr := c.Query("from"); fromStr != "" {
+		if t, err := time.Parse(time.RFC3339, fromStr); err == nil {
+			fromTime = &t
+		}
+	}
+	if toStr := c.Query("to"); toStr != "" {
+		if t, err := time.Parse(time.RFC3339, toStr); err == nil {
+			toTime = &t
+		}
+	}
+
+	items, total, err := i.core.Store.ListScrobblesByAccounts(c.Request.Context(), friendIDs, domain, fromTime, toTime, page.Offset, page.Take)
+	if err != nil {
+		httpx.Internal(c)
+		return
+	}
+
+	httpx.List(c, items, total)
 }
 
 func (i *instance) userHistory(c *gin.Context) {

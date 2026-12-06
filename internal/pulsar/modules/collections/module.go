@@ -2,10 +2,13 @@ package collections
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"strings"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
@@ -47,6 +50,8 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	r.DELETE("/:id/items/:itemId", authn.RequireAuth(), manage, i.removeItem)
 
 	host.API.GET("/users/:identifier/shelves", i.getUserShelves)
+	host.API.GET("/users/:identifier/collections", i.listUserCollections)
+	host.API.GET("/users/:identifier/favourites", i.getUserFavourites)
 
 	// The account's favourites are a collection of their own, kind
 	// favorites: one per account and domain, made on first use. They are
@@ -701,4 +706,92 @@ func (i *instance) getUserShelves(c *gin.Context) {
 	}
 
 	httpx.List(c, shelves, int64(len(shelves)))
+}
+
+// listUserCollections returns another account's public collections, optionally
+// filtered by domain and kind (e.g. domain=music&kind=playlist).
+func (i *instance) listUserCollections(c *gin.Context) {
+	identifier := strings.TrimSpace(c.Param("identifier"))
+	accountID, err := i.core.ResolveAccount(c.Request.Context(), identifier)
+	if err != nil {
+		httpx.NotFound(c, "user not found")
+		return
+	}
+
+	page, ok := httpx.PageQuery(c, i.core.Config.Security.MaxTake)
+	if !ok {
+		return
+	}
+
+	domain := c.Query("domain")
+	kind := c.Query("kind")
+
+	items, total, err := i.core.Store.ListPublicCollections(c.Request.Context(), accountID, domain, kind, page.Offset, page.Take)
+	if err != nil {
+		httpx.Internal(c)
+		return
+	}
+
+	httpx.List(c, items, total)
+}
+
+// getUserFavourites returns another account's favourites for a domain when the
+// collection is public or the caller is the owner or a friend.
+func (i *instance) getUserFavourites(c *gin.Context) {
+	identifier := strings.TrimSpace(c.Param("identifier"))
+	targetID, err := i.core.ResolveAccount(c.Request.Context(), identifier)
+	if err != nil {
+		httpx.NotFound(c, "user not found")
+		return
+	}
+
+	domain := strings.TrimSpace(c.Query("domain"))
+	if domain == "" {
+		domain = model.DomainMusic
+	}
+
+	coll, err := i.core.Store.GetFavouritesCollection(c.Request.Context(), targetID, domain)
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		httpx.Internal(c)
+		return
+	}
+
+	allowed := coll != nil && coll.IsPublic
+	if !allowed {
+		if viewerID, parseErr := uuid.Parse(authn.AccountID(c)); parseErr == nil {
+			if viewerID == targetID {
+				allowed = true
+			} else if friendIDs, friendErr := i.core.ListFriendIDs(c.Request.Context(), viewerID); friendErr == nil {
+				allowed = slices.Contains(friendIDs, targetID)
+			}
+		}
+	}
+	if !allowed {
+		httpx.Forbidden(c, "private favourites")
+		return
+	}
+
+	if coll == nil {
+		httpx.OK(c, gin.H{
+			"kind":  model.KindFavorites,
+			"items": []model.CollectionItem{},
+			"total": 0,
+		})
+		return
+	}
+
+	items := coll.Items
+	if items == nil {
+		items = []model.CollectionItem{}
+	}
+	for left, right := 0, len(items)-1; left < right; left, right = left+1, right-1 {
+		items[left], items[right] = items[right], items[left]
+	}
+
+	httpx.OK(c, gin.H{
+		"id":    coll.ID,
+		"kind":  coll.Kind,
+		"items": items,
+		"total": len(items),
+	})
 }

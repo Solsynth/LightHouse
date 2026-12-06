@@ -2,6 +2,7 @@ package collections
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
 	"gorm.io/driver/sqlite"
 	"gorm.io/gorm"
 
@@ -19,9 +21,19 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
+
+type fakeProfileClient struct {
+	gen.DyProfileServiceClient
+	friends []string
+}
+
+func (f *fakeProfileClient) ListFriends(_ context.Context, _ *gen.DyListRelationshipSimpleRequest, _ ...grpc.CallOption) (*gen.DyListRelationshipSimpleResponse, error) {
+	return &gen.DyListRelationshipSimpleResponse{AccountsId: f.friends}, nil
+}
 
 // testInstance mounts the module's routes behind a user injected into the
 // context, which is the one thing authn.RequireAuth looks for.
@@ -364,5 +376,72 @@ func TestUserShelvesFiltersFavoritesAndPrivate(t *testing.T) {
 	}
 	if len(items[0].Items) != 1 || items[0].Items[0].Note == nil || *items[0].Items[0].Note != "Great journey" || items[0].Items[0].Rating == nil || *items[0].Items[0].Rating != 9 {
 		t.Fatalf("expected merged review on shelf item, got %+v", items[0].Items)
+	}
+}
+
+func TestUserCollectionsAndFavourites(t *testing.T) {
+	engine, inst, viewer := testInstance(t)
+	friend := uuid.New()
+	stranger := uuid.New()
+	inst.core.Env.Clients = &grpcclient.Clients{
+		Profile: &fakeProfileClient{friends: []string{friend.String()}},
+	}
+
+	// Friend has one public playlist, one private playlist, and one private favourites collection.
+	pub := &model.Collection{AccountID: friend, Name: "Night Drive", Domain: model.DomainMusic, Kind: model.KindPlaylist, IsPublic: true}
+	priv := &model.Collection{AccountID: friend, Name: "Secret Mix", Domain: model.DomainMusic, Kind: model.KindPlaylist, IsPublic: false}
+	for _, col := range []*model.Collection{pub, priv} {
+		if err := inst.core.Store.CreateCollection(t.Context(), col); err != nil {
+			t.Fatalf("create collection: %v", err)
+		}
+	}
+	if err := inst.core.Env.DB.Model(priv).Update("is_public", false).Error; err != nil {
+		t.Fatalf("make priv private: %v", err)
+	}
+
+	fav, err := inst.core.Store.EnsureFavouritesCollection(t.Context(), friend, model.DomainMusic)
+	if err != nil {
+		t.Fatalf("ensure favs: %v", err)
+	}
+	if _, _, err := inst.core.Store.AddFavourite(t.Context(), fav.ID, model.DomainMusic, store.ReplacementItem{
+		Title: "Shelter",
+	}); err != nil {
+		t.Fatalf("add fav: %v", err)
+	}
+
+	// Public playlists endpoint returns only public playlists.
+	rec := call(t, engine, http.MethodGet, "/api/users/"+friend.String()+"/collections?domain=music&kind=playlist", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("collections status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var playlists []model.Collection
+	if err := json.Unmarshal(rec.Body.Bytes(), &playlists); err != nil {
+		t.Fatalf("decode playlists: %v", err)
+	}
+	if len(playlists) != 1 || playlists[0].Name != "Night Drive" {
+		t.Fatalf("unexpected playlists: %+v", playlists)
+	}
+
+	// Friends can read each other's favourites even when IsPublic is false.
+	rec = call(t, engine, http.MethodGet, "/api/users/"+friend.String()+"/favourites?domain=music", nil)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("friend favs status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var favBody struct {
+		Items []model.CollectionItem `json:"items"`
+		Total int                    `json:"total"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &favBody); err != nil {
+		t.Fatalf("decode favs: %v", err)
+	}
+	if favBody.Total != 1 || len(favBody.Items) != 1 || favBody.Items[0].CatalogItem == nil || favBody.Items[0].CatalogItem.Title != "Shelter" {
+		t.Fatalf("unexpected friend favs: %+v", favBody)
+	}
+
+	// Non-friends cannot read a stranger's private favourites.
+	_ = viewer
+	rec = call(t, engine, http.MethodGet, "/api/users/"+stranger.String()+"/favourites?domain=music", nil)
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("stranger favs status = %d, want 403", rec.Code)
 	}
 }

@@ -350,6 +350,37 @@ func (s *Store) ListScrobbles(ctx context.Context, accountID uuid.UUID, domain s
 	return scrobbles, total, nil
 }
 
+// ListScrobblesByAccounts returns paginated scrobble history across a set of
+// accounts (e.g. a user's friends), newest first.
+func (s *Store) ListScrobblesByAccounts(ctx context.Context, accountIDs []uuid.UUID, domain string, from, to *time.Time, offset, take int) ([]model.Scrobble, int64, error) {
+	if len(accountIDs) == 0 {
+		return []model.Scrobble{}, 0, nil
+	}
+
+	db := s.DB.WithContext(ctx).Model(&model.Scrobble{}).Where("account_id IN ?", accountIDs)
+
+	if domain != "" {
+		db = db.Where("domain = ?", domain)
+	}
+	if from != nil && !from.IsZero() {
+		db = db.Where("played_at >= ?", *from)
+	}
+	if to != nil && !to.IsZero() {
+		db = db.Where("played_at <= ?", *to)
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var scrobbles []model.Scrobble
+	if err := db.Preload("CatalogItem").Order("played_at DESC").Offset(offset).Limit(take).Find(&scrobbles).Error; err != nil {
+		return nil, 0, err
+	}
+	return scrobbles, total, nil
+}
+
 // DeleteScrobble removes a scrobble record owned by the account.
 func (s *Store) DeleteScrobble(ctx context.Context, accountID, scrobbleID uuid.UUID) error {
 	res := s.DB.WithContext(ctx).Where("account_id = ? AND id = ?", accountID, scrobbleID).Delete(&model.Scrobble{})
@@ -416,6 +447,50 @@ func (s *Store) ListCollections(ctx context.Context, accountID uuid.UUID, domain
 		return nil, 0, err
 	}
 	return collections, total, nil
+}
+
+// ListPublicCollections returns public collections owned by an account,
+// excluding favourites unless explicitly requested by kind.
+func (s *Store) ListPublicCollections(ctx context.Context, accountID uuid.UUID, domain, kind string, offset, take int) ([]model.Collection, int64, error) {
+	db := s.DB.WithContext(ctx).Model(&model.Collection{}).
+		Where("account_id = ? AND is_public = ?", accountID, true)
+
+	if domain != "" {
+		db = db.Where("domain = ?", domain)
+	}
+	if kind != "" {
+		db = db.Where("kind = ?", kind)
+	} else {
+		db = db.Where("kind != ?", model.KindFavorites)
+	}
+
+	var total int64
+	if err := db.Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+
+	var collections []model.Collection
+	if err := db.Order("updated_at DESC").Offset(offset).Limit(take).Find(&collections).Error; err != nil {
+		return nil, 0, err
+	}
+	return collections, total, nil
+}
+
+// GetFavouritesCollection fetches an account's favourites collection for a
+// domain without creating one when absent.
+func (s *Store) GetFavouritesCollection(ctx context.Context, accountID uuid.UUID, domain string) (*model.Collection, error) {
+	var coll model.Collection
+	err := s.DB.WithContext(ctx).
+		Preload("Items", func(db *gorm.DB) *gorm.DB {
+			return db.Order("position ASC")
+		}).
+		Preload("Items.CatalogItem").
+		Where("account_id = ? AND domain = ? AND kind = ?", accountID, domain, model.KindFavorites).
+		First(&coll).Error
+	if err != nil {
+		return nil, err
+	}
+	return &coll, nil
 }
 
 // UpdateCollection updates collection details.
