@@ -44,9 +44,19 @@ func catalogTitleKey(title string) string {
 	return normalizeCatalogName(title, false)
 }
 
+var catalogArtistConnectorWords = map[string]struct{}{
+	"and":       {},
+	"with":      {},
+	"vs":        {},
+	"x":         {},
+	"feat":      {},
+	"ft":        {},
+	"featuring": {},
+}
+
 // catalogArtistWords splits an artist credit into normalized words, matching
 // the client's `trackArtistWords` so multi-artist credits separated by `/`,
-// `&`, `,` or `、` can be compared across providers (e.g. Apple Music vs NetEase).
+// `&`, `,`, `、`, `and`, `with`, or `x` can be compared across providers.
 func catalogArtistWords(artist string) map[string]struct{} {
 	stripped := catalogFeaturedTail.ReplaceAllString(artist, " ")
 	var b strings.Builder
@@ -56,9 +66,13 @@ func catalogArtistWords(artist string) map[string]struct{} {
 	}
 	words := map[string]struct{}{}
 	for _, part := range catalogNonWord.Split(b.String(), -1) {
-		if part != "" {
-			words[part] = struct{}{}
+		if part == "" {
+			continue
 		}
+		if _, isConnector := catalogArtistConnectorWords[part]; isConnector {
+			continue
+		}
+		words[part] = struct{}{}
 	}
 	return words
 }
