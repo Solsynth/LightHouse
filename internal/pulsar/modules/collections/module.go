@@ -59,6 +59,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	// in a list it may have filtered.
 	r.GET("/favourites", authn.RequireAuth(), i.getFavourites)
 	r.PUT("/favourites", authn.RequireAuth(), manage, i.setFavourite)
+	r.PUT("/favourites/:catalogId", authn.RequireAuth(), manage, i.replaceFavourite)
 	r.DELETE("/favourites/:catalogId", authn.RequireAuth(), manage, i.unsetFavourite)
 
 	return nil
@@ -628,6 +629,53 @@ func (i *instance) setFavourite(c *gin.Context) {
 	if created {
 		model.ProxyCollectionItem(item)
 		httpx.Created(c, item)
+		return
+	}
+	model.ProxyCollectionItem(item)
+	httpx.OK(c, item)
+}
+
+// replaceFavourite overwrites an existing favourite entry's catalog link and
+// metadata in place when the user manually adjusts a match or switches version.
+func (i *instance) replaceFavourite(c *gin.Context) {
+	coll, ok := i.favouritesOf(c)
+	if !ok {
+		return
+	}
+
+	catalogID, err := uuid.Parse(c.Param("catalogId"))
+	if err != nil {
+		httpx.BadRequest(c, "INVALID_ID", "invalid catalog id")
+		return
+	}
+
+	var req favouriteRequest
+	if !httpx.BindJSON(c, &req) {
+		return
+	}
+	entry := store.ReplacementItem{
+		CatalogID:       req.CatalogID,
+		Title:           req.Title,
+		Subtitle:        req.Subtitle,
+		Caption:         req.Caption,
+		ArtworkURL:      req.ArtworkURL,
+		Provider:        req.Provider,
+		ProviderKey:     req.ProviderKey,
+		DurationSeconds: req.DurationSeconds,
+		Kind:            req.Kind,
+	}
+	if entry.CatalogID == nil && strings.TrimSpace(entry.Title) == "" {
+		httpx.BadRequest(c, "INVALID_ARGUMENT", "catalog_id or title is required")
+		return
+	}
+
+	item, err := i.core.Store.ReplaceFavourite(c.Request.Context(), coll.ID, catalogID, coll.Domain, entry)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			httpx.NotFound(c, "favourite not found")
+			return
+		}
+		httpx.Internal(c)
 		return
 	}
 	model.ProxyCollectionItem(item)

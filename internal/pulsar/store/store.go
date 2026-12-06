@@ -1079,6 +1079,114 @@ func (s *Store) DeduplicateFavourites(ctx context.Context, collectionID uuid.UUI
 	return len(dupIDs), nil
 }
 
+// ReplaceFavourite updates an existing favourite entry in place so it points to
+// a new catalog record with the user-chosen metadata and provider_key,
+// preserving the favourite's original created_at ordering.
+func (s *Store) ReplaceFavourite(ctx context.Context, collectionID, oldCatalogID uuid.UUID, domain string, entry ReplacementItem) (*model.CollectionItem, error) {
+	var existing model.CollectionItem
+	if err := s.DB.WithContext(ctx).
+		Where("collection_id = ? AND catalog_id = ?", collectionID, oldCatalogID).
+		First(&existing).Error; err != nil {
+		return nil, err
+	}
+
+	if strings.TrimSpace(entry.Title) == "" && entry.CatalogID == nil {
+		return nil, errors.New("catalog id or title is required")
+	}
+
+	var targetID uuid.UUID
+	if entry.CatalogID != nil {
+		targetID = *entry.CatalogID
+	} else {
+		provider := strings.TrimSpace(entry.Provider)
+		providerKey := strings.TrimSpace(entry.ProviderKey)
+		title := strings.TrimSpace(entry.Title)
+		fp := catalogFingerprint(title, entry.Subtitle)
+		now := time.Now().UTC()
+
+		var target model.CatalogItem
+		found := false
+		if provider != "" && providerKey != "" {
+			err := s.DB.WithContext(ctx).
+				Where("domain = ? AND provider = ? AND provider_key = ?", domain, provider, providerKey).
+				First(&target).Error
+			if err == nil {
+				found = true
+			} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, err
+			}
+		}
+
+		if found {
+			updates := map[string]any{
+				"title":            title,
+				"subtitle":         entry.Subtitle,
+				"caption":          entry.Caption,
+				"artwork_url":      entry.ArtworkURL,
+				"duration_seconds": entry.DurationSeconds,
+				"fingerprint":      fp,
+				"updated_at":       now,
+			}
+			if err := s.DB.WithContext(ctx).
+				Model(&model.CatalogItem{}).
+				Where("id = ?", target.ID).
+				Updates(updates).Error; err != nil {
+				return nil, err
+			}
+			targetID = target.ID
+		} else {
+			created := &model.CatalogItem{
+				ID:              uuid.New(),
+				Domain:          domain,
+				Provider:        provider,
+				ProviderKey:     providerKey,
+				Title:           title,
+				Subtitle:        entry.Subtitle,
+				Caption:         entry.Caption,
+				ArtworkURL:      entry.ArtworkURL,
+				DurationSeconds: entry.DurationSeconds,
+				Fingerprint:     fp,
+				CreatedAt:       now,
+				UpdatedAt:       now,
+			}
+			if err := s.DB.WithContext(ctx).Create(created).Error; err != nil {
+				return nil, err
+			}
+			targetID = created.ID
+		}
+	}
+
+	// If another row in this favourites collection already points to targetID,
+	// drop that duplicate before re-pointing the existing row.
+	if targetID != oldCatalogID {
+		if err := s.DB.WithContext(ctx).
+			Where("collection_id = ? AND catalog_id = ? AND id != ?", collectionID, targetID, existing.ID).
+			Delete(&model.CollectionItem{}).Error; err != nil {
+			return nil, err
+		}
+	}
+
+	now := time.Now().UTC()
+	if err := s.DB.WithContext(ctx).
+		Model(&model.CollectionItem{}).
+		Where("id = ?", existing.ID).
+		Updates(map[string]any{
+			"catalog_id": targetID,
+			"updated_at": now,
+		}).Error; err != nil {
+		return nil, err
+	}
+
+	var updated model.CollectionItem
+	if err := s.DB.WithContext(ctx).
+		Preload("CatalogItem").
+		Where("id = ?", existing.ID).
+		First(&updated).Error; err != nil {
+		return nil, err
+	}
+	return &updated, nil
+}
+
 // RemoveFavourite drops one track from the favourites collection.
 func (s *Store) RemoveFavourite(ctx context.Context, collectionID, catalogID uuid.UUID) error {
 	res := s.DB.WithContext(ctx).

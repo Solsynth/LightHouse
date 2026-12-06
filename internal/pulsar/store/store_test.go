@@ -643,4 +643,24 @@ func TestFavouritesCrossProviderDeduplication(t *testing.T) {
 	if !created || otherItem.ID == first.ID {
 		t.Fatalf("expected unrelated song with different duration to stay separate")
 	}
+
+	// Manually replacing a favourite overwrites its catalog metadata and key
+	// in place while keeping the same CollectionItem ID.
+	newArtist := "米津玄師"
+	replaced, err := s.ReplaceFavourite(ctx, coll.ID, *first.CatalogID, coll.Domain, ReplacementItem{
+		Title:           "Lemon (Studio Master)",
+		Subtitle:        &newArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "netease:536622304",
+		DurationSeconds: 255,
+	})
+	if err != nil {
+		t.Fatalf("ReplaceFavourite: %v", err)
+	}
+	if replaced.ID != first.ID {
+		t.Fatalf("expected in-place replace on item %s, got %s", first.ID, replaced.ID)
+	}
+	if replaced.CatalogItem == nil || replaced.CatalogItem.ProviderKey != "netease:536622304" || replaced.CatalogItem.Title != "Lemon (Studio Master)" {
+		t.Fatalf("expected updated catalog metadata, got %+v", replaced.CatalogItem)
+	}
 }
