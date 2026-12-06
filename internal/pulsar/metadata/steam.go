@@ -43,6 +43,7 @@ func (p *SteamProvider) Domain() string { return model.DomainGaming }
 type steamAppDetailsResponse struct {
 	Success bool `json:"success"`
 	Data    struct {
+		Type             string   `json:"type"`
 		Name             string   `json:"name"`
 		SteamAppID       int      `json:"steam_appid"`
 		ShortDescription string   `json:"short_description"`
@@ -102,6 +103,13 @@ func (p *SteamProvider) FetchByProviderKey(ctx context.Context, appIDStr string)
 	}
 
 	data := appResp.Data
+	// The store lists DLC, soundtracks, tools and other software beside games.
+	// Only a real game belongs in the gaming history, so refuse anything the
+	// store does not classify as a game. An empty type means the upstream did
+	// not classify the app; keep the old permissive behaviour for those.
+	if appType := strings.ToLower(strings.TrimSpace(data.Type)); appType != "" && appType != "game" {
+		return nil, fmt.Errorf("steam app %d is %s, not a game", appID, data.Type)
+	}
 	credits := make([]model.CreatorCredit, 0, len(data.Developers)+len(data.Publishers))
 	for _, name := range data.Developers {
 		credits = append(credits, model.CreatorCredit{Name: name, Role: model.RoleDeveloper})
@@ -109,7 +117,10 @@ func (p *SteamProvider) FetchByProviderKey(ctx context.Context, appIDStr string)
 	for _, name := range data.Publishers {
 		credits = append(credits, model.CreatorCredit{Name: name, Role: model.RolePublisher})
 	}
-	subtitle := ""
+	// The subtitle is the artist line for a game. Prefer the real creator
+	// (developer, then publisher) and fall back to the store name so a game
+	// with no credits still reads "Steam" instead of carrying an empty line.
+	subtitle := "Steam"
 	if len(data.Developers) > 0 {
 		subtitle = strings.Join(data.Developers, ", ")
 	} else if len(data.Publishers) > 0 {

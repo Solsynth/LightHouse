@@ -247,7 +247,7 @@ func steamSessionSpec(accountID uuid.UUID, player steamPlayer, gameID, gameName 
 		Provider:       ServiceSteam,
 		ReferenceID:    trimmedPtr(gameID),
 		Title:          trimmedPtr(gameName),
-		Subtitle:       trimmedPtr("Playing on Steam"),
+		Subtitle:       trimmedPtr("Steam"),
 		TitleURL:       trimmedPtr(titleURL),
 		SubtitleURL:    trimmedPtr(profileURL),
 		QueryableTerms: []string{"steam", strings.ToLower(strings.TrimSpace(gameName)), strings.ToLower(strings.TrimSpace(gameID))},
