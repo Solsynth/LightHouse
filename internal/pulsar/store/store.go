@@ -886,6 +886,7 @@ func (s *Store) AddFavourite(ctx context.Context, collectionID uuid.UUID, domain
 		return nil, false, errors.New("unknown favourite kind: " + kind)
 	}
 	catalogID := entry.CatalogID
+	var resolvedItem *model.CatalogItem
 	if catalogID == nil {
 		if strings.TrimSpace(entry.Title) == "" {
 			return nil, false, errors.New("catalog id or title is required")
@@ -905,6 +906,11 @@ func (s *Store) AddFavourite(ctx context.Context, collectionID uuid.UUID, domain
 			return nil, false, err
 		}
 		catalogID = &resolved.ID
+		resolvedItem = resolved
+	} else {
+		if loaded, err := s.GetCatalogItem(ctx, *catalogID); err == nil {
+			resolvedItem = loaded
+		}
 	}
 
 	var existing model.CollectionItem
@@ -916,6 +922,16 @@ func (s *Store) AddFavourite(ctx context.Context, collectionID uuid.UUID, domain
 	}
 	if !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, false, err
+	}
+
+	// Guard against duplicate tracks/collections pointing at separate catalog
+	// records (e.g. different provider_keys for the same song).
+	if resolvedItem != nil {
+		if dup, found, err := s.findExistingFavouriteMatch(ctx, collectionID, kind, resolvedItem); err != nil {
+			return nil, false, err
+		} else if found {
+			return dup, false, nil
+		}
 	}
 
 	now := time.Now().UTC()
@@ -934,6 +950,133 @@ func (s *Store) AddFavourite(ctx context.Context, collectionID uuid.UUID, domain
 		return nil, false, err
 	}
 	return &row, true, nil
+}
+
+// favouriteDedupeKey returns the canonical deduplication key for a favourite
+// item: tracks collapse on normalized artist+title fingerprint (falling back to
+// provider_key / catalog_id), while collections collapse on kind + provider_key
+// (falling back to catalog_id).
+func favouriteDedupeKey(kind string, cat *model.CatalogItem, catalogID *uuid.UUID) string {
+	if kind == "" {
+		kind = model.FavouriteTrack
+	}
+	if cat != nil {
+		if kind == model.FavouriteTrack {
+			if fp := catalogFingerprint(cat.Title, cat.Subtitle); fp != "" {
+				return "track:fp:" + fp
+			}
+			if pk := strings.TrimSpace(cat.ProviderKey); pk != "" {
+				return "track:pk:" + pk
+			}
+		} else {
+			if pk := strings.TrimSpace(cat.ProviderKey); pk != "" {
+				return kind + ":pk:" + pk
+			}
+		}
+	}
+	if catalogID != nil {
+		return kind + ":id:" + catalogID.String()
+	}
+	return ""
+}
+
+func sameFavouriteItem(kindA string, catA *model.CatalogItem, idA *uuid.UUID, kindB string, catB *model.CatalogItem, idB *uuid.UUID) bool {
+	if kindA == "" {
+		kindA = model.FavouriteTrack
+	}
+	if kindB == "" {
+		kindB = model.FavouriteTrack
+	}
+	if kindA != kindB {
+		return false
+	}
+	if idA != nil && idB != nil && *idA == *idB {
+		return true
+	}
+	if kindA == model.FavouriteTrack {
+		return sameTrackRecording(catA, catB)
+	}
+	keyA := favouriteDedupeKey(kindA, catA, idA)
+	keyB := favouriteDedupeKey(kindB, catB, idB)
+	return keyA != "" && keyA == keyB
+}
+
+func (s *Store) findExistingFavouriteMatch(ctx context.Context, collectionID uuid.UUID, kind string, cat *model.CatalogItem) (*model.CollectionItem, bool, error) {
+	if cat == nil {
+		return nil, false, nil
+	}
+	var items []model.CollectionItem
+	if err := s.DB.WithContext(ctx).
+		Preload("CatalogItem").
+		Where("collection_id = ?", collectionID).
+		Order("created_at DESC, id DESC").
+		Find(&items).Error; err != nil {
+		return nil, false, err
+	}
+	for i := range items {
+		if sameFavouriteItem(items[i].Kind, items[i].CatalogItem, items[i].CatalogID, kind, cat, &cat.ID) {
+			return &items[i], true, nil
+		}
+	}
+	return nil, false, nil
+}
+
+// DeduplicateFavourites removes duplicate entries from a favourites collection,
+// keeping the newest record for each canonical recording (including cross-
+// provider duplicates such as Apple Music vs NetEase Cloud Music) or collection
+// key. Returns the number of duplicate rows removed.
+func (s *Store) DeduplicateFavourites(ctx context.Context, collectionID uuid.UUID) (int, error) {
+	var items []model.CollectionItem
+	if err := s.DB.WithContext(ctx).
+		Preload("CatalogItem").
+		Where("collection_id = ?", collectionID).
+		Order("created_at DESC, id DESC").
+		Find(&items).Error; err != nil {
+		return 0, err
+	}
+	seenKeys := make(map[string]struct{}, len(items))
+	var keptTracks []model.CollectionItem
+	var dupIDs []uuid.UUID
+	for i := range items {
+		item := items[i]
+		kind := item.Kind
+		if kind == "" {
+			kind = model.FavouriteTrack
+		}
+		key := favouriteDedupeKey(kind, item.CatalogItem, item.CatalogID)
+		if key != "" {
+			if _, exists := seenKeys[key]; exists {
+				dupIDs = append(dupIDs, item.ID)
+				continue
+			}
+		}
+		if kind == model.FavouriteTrack && item.CatalogItem != nil {
+			matched := false
+			for j := range keptTracks {
+				if sameTrackRecording(keptTracks[j].CatalogItem, item.CatalogItem) {
+					matched = true
+					break
+				}
+			}
+			if matched {
+				dupIDs = append(dupIDs, item.ID)
+				continue
+			}
+			keptTracks = append(keptTracks, item)
+		}
+		if key != "" {
+			seenKeys[key] = struct{}{}
+		}
+	}
+	if len(dupIDs) == 0 {
+		return 0, nil
+	}
+	if err := s.DB.WithContext(ctx).
+		Where("collection_id = ? AND id IN ?", collectionID, dupIDs).
+		Delete(&model.CollectionItem{}).Error; err != nil {
+		return 0, err
+	}
+	return len(dupIDs), nil
 }
 
 // RemoveFavourite drops one track from the favourites collection.

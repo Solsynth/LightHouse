@@ -471,3 +471,176 @@ func TestFavouritesAreIdempotentAndOnePerDomain(t *testing.T) {
 		t.Fatalf("expected no favourites left, got %d", len(loaded.Items))
 	}
 }
+
+func TestFavouritesDeduplication(t *testing.T) {
+	s := setupTestDB(t)
+	ctx := context.Background()
+	accountID := uuid.New()
+
+	coll, err := s.EnsureFavouritesCollection(ctx, accountID, model.DomainMusic)
+	if err != nil {
+		t.Fatalf("EnsureFavouritesCollection failed: %v", err)
+	}
+
+	// Two distinct catalog rows with different provider keys for the same song
+	// (including a diacritic difference).
+	artist1 := "Björk"
+	artist2 := "Bjork"
+	cat1 := &model.CatalogItem{
+		ID:          uuid.New(),
+		Domain:      model.DomainMusic,
+		Provider:    "groovybox",
+		ProviderKey: "apple:1001",
+		Title:       "Hyperballad",
+		Subtitle:    &artist1,
+		Fingerprint: catalogFingerprint("Hyperballad", &artist1),
+	}
+	cat2 := &model.CatalogItem{
+		ID:          uuid.New(),
+		Domain:      model.DomainMusic,
+		Provider:    "groovybox",
+		ProviderKey: "subsonic:home:2002",
+		Title:       "Hyperballad (Remastered 2011)",
+		Subtitle:    &artist2,
+		Fingerprint: catalogFingerprint("Hyperballad (Remastered 2011)", &artist2),
+	}
+	if err := s.DB.WithContext(ctx).Create(cat1).Error; err != nil {
+		t.Fatalf("create cat1: %v", err)
+	}
+	if err := s.DB.WithContext(ctx).Create(cat2).Error; err != nil {
+		t.Fatalf("create cat2: %v", err)
+	}
+
+	// AddFavourite refuses to create a second row when the same track already
+	// exists under another catalog record.
+	first, created, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{CatalogID: &cat1.ID})
+	if err != nil || !created {
+		t.Fatalf("first AddFavourite: created=%v err=%v", created, err)
+	}
+	second, createdAgain, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{CatalogID: &cat2.ID})
+	if err != nil {
+		t.Fatalf("second AddFavourite: %v", err)
+	}
+	if createdAgain {
+		t.Fatalf("expected duplicate catalog record to collapse onto existing favourite")
+	}
+	if second.ID != first.ID {
+		t.Fatalf("expected existing item %s, got %s", first.ID, second.ID)
+	}
+
+	// Pre-existing duplicates in the DB are cleaned up by DeduplicateFavourites,
+	// keeping the newest entry.
+	olderTime := first.CreatedAt.Add(-time.Hour)
+	dupRow := model.CollectionItem{
+		ID:           uuid.New(),
+		CollectionID: coll.ID,
+		CatalogID:    &cat2.ID,
+		Position:     0,
+		Kind:         model.FavouriteTrack,
+		CreatedAt:    olderTime,
+		UpdatedAt:    olderTime,
+	}
+	if err := s.DB.WithContext(ctx).Create(&dupRow).Error; err != nil {
+		t.Fatalf("insert pre-existing dup: %v", err)
+	}
+
+	removed, err := s.DeduplicateFavourites(ctx, coll.ID)
+	if err != nil {
+		t.Fatalf("DeduplicateFavourites: %v", err)
+	}
+	if removed != 1 {
+		t.Fatalf("expected 1 duplicate removed, got %d", removed)
+	}
+
+	loaded, err := s.GetCollection(ctx, coll.ID)
+	if err != nil {
+		t.Fatalf("GetCollection: %v", err)
+	}
+	if len(loaded.Items) != 1 || loaded.Items[0].ID != first.ID {
+		t.Fatalf("expected only newest favourite %s to remain, got %+v", first.ID, loaded.Items)
+	}
+}
+
+func TestFavouritesCrossProviderDeduplication(t *testing.T) {
+	s := setupTestDB(t)
+	ctx := context.Background()
+	accountID := uuid.New()
+
+	coll, err := s.EnsureFavouritesCollection(ctx, accountID, model.DomainMusic)
+	if err != nil {
+		t.Fatalf("EnsureFavouritesCollection failed: %v", err)
+	}
+
+	// Same recording on Apple Music (romanized artist) and NetEase Cloud Music
+	// (CJK artist + full-width bracketed subtitle), duration within 1s.
+	appleArtist := "Kenshi Yonezu"
+	neteaseArtist := "米津玄師"
+	first, created, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{
+		Title:           "Lemon",
+		Subtitle:        &appleArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "apple:1440892",
+		DurationSeconds: 256,
+	})
+	if err != nil || !created {
+		t.Fatalf("apple AddFavourite: created=%v err=%v", created, err)
+	}
+
+	second, createdAgain, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{
+		Title:           "Lemon（电视剧《非自然死亡》主题曲）",
+		Subtitle:        &neteaseArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "netease:536622304",
+		DurationSeconds: 255,
+	})
+	if err != nil {
+		t.Fatalf("netease AddFavourite: %v", err)
+	}
+	if createdAgain || second.ID != first.ID {
+		t.Fatalf("expected NetEase copy to deduplicate onto Apple Music entry %s, got created=%v id=%s", first.ID, createdAgain, second.ID)
+	}
+
+	// Multi-artist separator difference across providers: "周杰伦 & 费玉清" vs "周杰伦".
+	duoArtist := "周杰伦 & 费玉清"
+	soloArtist := "周杰伦"
+	duoItem, created, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{
+		Title:           "千里之外",
+		Subtitle:        &duoArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "apple:9991",
+		DurationSeconds: 256,
+	})
+	if err != nil || !created {
+		t.Fatalf("duo AddFavourite: created=%v err=%v", created, err)
+	}
+	soloItem, createdAgain, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{
+		Title:           "千里之外",
+		Subtitle:        &soloArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "netease:8881",
+		DurationSeconds: 258,
+	})
+	if err != nil {
+		t.Fatalf("solo AddFavourite: %v", err)
+	}
+	if createdAgain || soloItem.ID != duoItem.ID {
+		t.Fatalf("expected overlapping artist credit to deduplicate, got created=%v id=%s", createdAgain, soloItem.ID)
+	}
+
+	// Different song that only happens to share a title (different artist AND
+	// very different duration) must NOT be collapsed.
+	otherArtist := "U2"
+	otherItem, created, err := s.AddFavourite(ctx, coll.ID, coll.Domain, ReplacementItem{
+		Title:           "Lemon",
+		Subtitle:        &otherArtist,
+		Provider:        "groovybox",
+		ProviderKey:     "apple:7777",
+		DurationSeconds: 416,
+	})
+	if err != nil {
+		t.Fatalf("unrelated Lemon AddFavourite: %v", err)
+	}
+	if !created || otherItem.ID == first.ID {
+		t.Fatalf("expected unrelated song with different duration to stay separate")
+	}
+}

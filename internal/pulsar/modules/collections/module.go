@@ -543,6 +543,10 @@ func (i *instance) getFavourites(c *gin.Context) {
 		return
 	}
 
+	// Automatically clean up any duplicate entries (e.g. same recording written
+	// under two different provider keys) before returning the list.
+	_, _ = i.core.Store.DeduplicateFavourites(c.Request.Context(), coll.ID)
+
 	full, err := i.core.Store.GetCollection(c.Request.Context(), coll.ID)
 	if err != nil {
 		httpx.Internal(c)

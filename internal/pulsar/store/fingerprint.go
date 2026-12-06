@@ -4,6 +4,10 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/google/uuid"
+
+	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 )
 
 // Catalog fingerprints.
@@ -22,12 +26,126 @@ import (
 // the exact-title probe that already existed has the same rule.
 
 // Bracketed credits vary by source (`(feat. X)`, `[Remastered 2011]`,
-// `{Live}`) and say nothing about which song it is.
+// `{Live}`, `（Live）`, `【电影主题曲】`) and say nothing about which song it is.
 var (
-	catalogBracketed    = regexp.MustCompile(`[\(\[\{][^\)\]\}]*[\)\]\}]`)
+	catalogBracketed    = regexp.MustCompile(`[\(\[\{（【「『][^\)\]\}）】」』]*[\)\]\}）】」』]`)
 	catalogTitleSuffix  = regexp.MustCompile(`(?i)\s*[-–—/]\s*(?:(?:\d{4}\s+)?remaster(?:ed)?(?:\s*\d{4})?|live(?:\s+.*)?|radio\s+edit|single\s+version|album\s+version|original\s+mix|mono|stereo|deluxe(?:\s+edition)?).*$`)
 	catalogFeaturedTail = regexp.MustCompile(`(?i)\s*(?:[-–—/]\s*)?(?:feat\.?|ft\.?|featuring)\s+.*$`)
+	catalogNonWord      = regexp.MustCompile(`[^\p{L}\p{N}]+`)
 )
+
+// catalogTitleKey returns the normalized title alone, for cross-provider
+// matching where two services spell or romanize the artist differently.
+func catalogTitleKey(title string) string {
+	title = strings.TrimSpace(title)
+	if title == "" {
+		return ""
+	}
+	return normalizeCatalogName(title, false)
+}
+
+// catalogArtistWords splits an artist credit into normalized words, matching
+// the client's `trackArtistWords` so multi-artist credits separated by `/`,
+// `&`, `,` or `、` can be compared across providers (e.g. Apple Music vs NetEase).
+func catalogArtistWords(artist string) map[string]struct{} {
+	stripped := catalogFeaturedTail.ReplaceAllString(artist, " ")
+	var b strings.Builder
+	b.Grow(len(stripped))
+	for _, r := range stripped {
+		b.WriteRune(unicode.ToLower(foldDiacritic(r)))
+	}
+	words := map[string]struct{}{}
+	for _, part := range catalogNonWord.Split(b.String(), -1) {
+		if part != "" {
+			words[part] = struct{}{}
+		}
+	}
+	return words
+}
+
+// couldBeSameAct reports whether two artist credits could name the same act
+// across providers (e.g. "周杰伦 / 费玉清" vs "周杰伦", or "A & B" vs "A").
+func couldBeSameAct(a, b string) bool {
+	wa := catalogArtistWords(a)
+	wb := catalogArtistWords(b)
+	if len(wa) == 0 || len(wb) == 0 {
+		return true
+	}
+	if isSubsetWords(wa, wb) || isSubsetWords(wb, wa) {
+		return true
+	}
+	na := normalizeCatalogName(a, true)
+	nb := normalizeCatalogName(b, true)
+	if na == "" || nb == "" {
+		return true
+	}
+	if strings.Contains(na, nb) || strings.Contains(nb, na) {
+		return true
+	}
+	for w := range wa {
+		if _, ok := wb[w]; ok && len([]rune(w)) >= 4 {
+			return true
+		}
+	}
+	return false
+}
+
+func isSubsetWords(sub, sup map[string]struct{}) bool {
+	for w := range sub {
+		if _, ok := sup[w]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// sameTrackRecording reports whether two catalog items represent the same
+// recording across different media library providers (e.g. Apple Music and
+// NetEase Cloud Music). Mirrors the client's `TrackIdentity.couldBeSameRecording`:
+//   - exact provider_key or exact normalized artist+title fingerprint;
+//   - otherwise, identical normalized title plus either overlapping artist
+//     credits (within 10s duration tolerance) or matching duration within 4s
+//     (handling romanized / translated artist names across providers).
+func sameTrackRecording(a, b *model.CatalogItem) bool {
+	if a == nil || b == nil {
+		return false
+	}
+	if a.ID != uuid.Nil && a.ID == b.ID {
+		return true
+	}
+	if pkA := strings.TrimSpace(a.ProviderKey); pkA != "" && pkA == strings.TrimSpace(b.ProviderKey) {
+		return true
+	}
+	if fpA := catalogFingerprint(a.Title, a.Subtitle); fpA != "" && fpA == catalogFingerprint(b.Title, b.Subtitle) {
+		return true
+	}
+	titleA := catalogTitleKey(a.Title)
+	titleB := catalogTitleKey(b.Title)
+	if titleA == "" || titleA != titleB {
+		return false
+	}
+	artistA, artistB := "", ""
+	if a.Subtitle != nil {
+		artistA = *a.Subtitle
+	}
+	if b.Subtitle != nil {
+		artistB = *b.Subtitle
+	}
+	if a.DurationSeconds > 0 && b.DurationSeconds > 0 {
+		delta := a.DurationSeconds - b.DurationSeconds
+		if delta < 0 {
+			delta = -delta
+		}
+		if delta > 10 {
+			return false
+		}
+		if couldBeSameAct(artistA, artistB) {
+			return true
+		}
+		return delta <= 4
+	}
+	return couldBeSameAct(artistA, artistB)
+}
 
 // catalogFingerprint is the normalized artist+title identity of one record.
 //
@@ -62,9 +180,7 @@ func normalizeCatalogName(value string, isArtist bool) string {
 	var b strings.Builder
 	b.Grow(len(stripped))
 	for _, r := range stripped {
-		if r < unicode.MaxASCII {
-			r = foldDiacritic(r)
-		}
+		r = foldDiacritic(r)
 		r = unicode.ToLower(r)
 		if unicode.IsLetter(r) || unicode.IsDigit(r) {
 			b.WriteRune(r)
