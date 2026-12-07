@@ -2,7 +2,7 @@
 import { inject, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter, RouterLink } from 'vue-router'
-import { ArrowLeft16, Attachment16 } from '@carbon/icons-vue'
+import { Add16, ArrowLeft16, Attachment16 } from '@carbon/icons-vue'
 
 import { ticketApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -19,6 +19,7 @@ import {
   TICKET_TYPE,
 } from '@/lib/tickets'
 import TextField from '@/components/TextField.vue'
+import ConsolePanel from '@/components/ConsolePanel.vue'
 import TicketAttachments from '@/components/tickets/TicketAttachments.vue'
 
 const { t } = useI18n()
@@ -106,86 +107,90 @@ async function submit() {
       {{ t('support.backToRequests') }}
     </RouterLink>
 
-    <h2 class="title text-xl text-base-content">{{ t('support.new.title') }}</h2>
-    <p class="voice mt-2 max-w-xl text-[13.5px]">{{ t('support.new.description') }}</p>
+    <ConsolePanel
+      class="mt-5"
+      :icon="Add16"
+      :title="t('support.new.title')"
+      :description="t('support.new.description')"
+    >
+      <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
-    <p v-if="error" class="note note-error mt-4">{{ error }}</p>
-
-    <form class="mt-5 rounded-card bg-base-200/50 px-5 py-5" @submit.prevent="submit">
-      <TextField
-        id="ticket-title"
-        v-model="title"
-        :label="t('support.new.fieldTitle')"
-        :placeholder="t('support.new.titlePlaceholder')"
-        :hint="t('support.new.titleHint')"
-        maxlength="256"
-        required
-      />
-
-      <div class="mt-4 grid gap-3 sm:grid-cols-2">
+      <form @submit.prevent="submit">
         <TextField
-          id="ticket-type"
-          v-model.number="type"
-          as="select"
-          :label="t('support.typeLabel')"
-        >
-          <option v-for="option in TICKET_TYPES" :key="option" :value="option">
-            {{ ticketTypeLabel(option) }}
-          </option>
-        </TextField>
+          id="ticket-title"
+          v-model="title"
+          :label="t('support.new.fieldTitle')"
+          :placeholder="t('support.new.titlePlaceholder')"
+          :hint="t('support.new.titleHint')"
+          maxlength="256"
+          required
+        />
+
+        <div class="mt-4 grid gap-3 sm:grid-cols-2">
+          <TextField
+            id="ticket-type"
+            v-model.number="type"
+            as="select"
+            :label="t('support.typeLabel')"
+          >
+            <option v-for="option in TICKET_TYPES" :key="option" :value="option">
+              {{ ticketTypeLabel(option) }}
+            </option>
+          </TextField>
+
+          <TextField
+            id="ticket-priority"
+            v-model.number="priority"
+            as="select"
+            :label="t('support.priorityLabel')"
+          >
+            <option v-for="option in TICKET_PRIORITIES" :key="option" :value="option">
+              {{ ticketPriorityLabel(option) }}
+            </option>
+          </TextField>
+        </div>
 
         <TextField
-          id="ticket-priority"
-          v-model.number="priority"
-          as="select"
-          :label="t('support.priorityLabel')"
-        >
-          <option v-for="option in TICKET_PRIORITIES" :key="option" :value="option">
-            {{ ticketPriorityLabel(option) }}
-          </option>
-        </TextField>
-      </div>
+          id="ticket-content"
+          v-model="content"
+          root-class="mt-4"
+          as="textarea"
+          :rows="8"
+          :label="t('support.new.content')"
+          :placeholder="t('support.new.contentPlaceholder')"
+          maxlength="16384"
+          required
+        />
 
-      <TextField
-        id="ticket-content"
-        v-model="content"
-        root-class="mt-4"
-        as="textarea"
-        :rows="8"
-        :label="t('support.new.content')"
-        :placeholder="t('support.new.contentPlaceholder')"
-        maxlength="16384"
-        required
-      />
+        <TicketAttachments
+          v-if="pendingFiles.length"
+          :files="pendingFiles"
+          removable
+          class="mt-4"
+          @remove="removeFile"
+        />
 
-      <TicketAttachments
-        v-if="pendingFiles.length"
-        :files="pendingFiles"
-        removable
-        class="mt-4"
-        @remove="removeFile"
-      />
+        <div class="mt-4">
+          <button
+            type="button"
+            class="btn btn-ghost btn-sm"
+            :disabled="busy || filesBusy"
+            @click="addFiles"
+          >
+            <Attachment16 aria-hidden="true" />
+            {{ filesBusy ? t('support.new.attaching') : t('support.new.attachFiles') }}
+          </button>
+        </div>
 
-      <div class="mt-4">
-        <button
-          type="button"
-          class="btn btn-ghost btn-sm"
-          :disabled="busy || filesBusy"
-          @click="addFiles"
-        >
-          <Attachment16 aria-hidden="true" />
-          {{ filesBusy ? t('support.new.attaching') : t('support.new.attachFiles') }}
-        </button>
-      </div>
-
-      <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
-        <RouterLink :to="{ name: 'support' }" class="btn btn-ghost btn-sm">
-          {{ t('support.new.cancel') }}
-        </RouterLink>
-        <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">
-          {{ busy ? t('support.new.creating') : t('support.new.create') }}
-        </button>
-      </div>
-    </form>
+        <div class="mt-5 flex flex-wrap items-center justify-end gap-2">
+          <RouterLink :to="{ name: 'support' }" class="btn btn-ghost btn-sm">
+            {{ t('support.new.cancel') }}
+          </RouterLink>
+          <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">
+            {{ busy ? t('support.new.creating') : t('support.new.create') }}
+          </button>
+        </div>
+      </form>
+    </ConsolePanel>
   </div>
 </template>

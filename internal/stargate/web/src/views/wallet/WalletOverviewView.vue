@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Money16, Receipt16, Wallet16 } from '@carbon/icons-vue'
 
 import { walletApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -15,7 +16,10 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import TabBox from '@/components/TabBox.vue'
+import type { Tab } from '@/components/tab'
 import TextField from '@/components/TextField.vue'
 import CopyButton from '@/components/CopyButton.vue'
 
@@ -33,6 +37,9 @@ const transactions = ref<WalletTransaction[]>([])
 const exchangeOptions = ref<WalletExchangeOption[]>([])
 
 const newWalletName = ref('')
+const walletOpen = ref(false)
+const fundMode = ref<'transfer' | 'exchange'>('transfer')
+
 const transferForm = ref({
   currency: 'GOLDS',
   amount: '',
@@ -45,6 +52,15 @@ const exchangeForm = ref({
   amount: '',
   remark: '',
 })
+
+const fundTabs = computed<Tab[]>(() => [
+  { key: 'transfer', label: t('wallet.transferTitle') },
+  { key: 'exchange', label: t('wallet.exchangeTitle') },
+])
+
+function selectFund(key: string) {
+  fundMode.value = key === 'exchange' ? 'exchange' : 'transfer'
+}
 
 async function load() {
   loading.value = true
@@ -77,6 +93,7 @@ async function createWallet() {
   try {
     await walletApi.create({ name: newWalletName.value.trim() || undefined })
     newWalletName.value = ''
+    walletOpen.value = false
     notice.ok(t('wallet.noticeCreated'))
     await load()
   } catch (caught) {
@@ -174,122 +191,138 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader :title="t('wallet.title')" :description="t('wallet.description')" />
+    <PageHeader :title="t('wallet.title')" :description="t('wallet.description')">
+      <template #actions>
+        <button type="button" class="btn btn-primary btn-sm" @click="walletOpen = true">
+          {{ t('wallet.createWallet') }}
+        </button>
+      </template>
+    </PageHeader>
     <WalletNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2, 2]" header />
 
     <div v-else class="space-y-6">
-      <div v-if="overview" class="grid gap-3 sm:grid-cols-3">
-        <div class="rounded-card bg-raised px-4 py-3">
-          <p class="text-2xs text-faint">{{ t('wallet.totalIncome') }}</p>
-          <p class="mt-1 font-mono text-lg text-base-content tabular-nums">
-            {{ overview.total_income }}
-          </p>
+      <!--
+        The statement band: the account's net position is the one number a
+        wallet page exists to answer, so it leads. Income and spending sit
+        beside it on the same baseline, in the mono face the ledger uses.
+      -->
+      <section v-if="overview" class="rounded-sheet bg-tint px-5 py-5 sm:px-7 sm:py-6">
+        <div class="flex flex-wrap items-end justify-between gap-x-10 gap-y-5">
+          <div>
+            <p class="text-2xs text-faint">{{ t('wallet.netTotal') }}</p>
+            <p class="mt-1 font-mono text-3xl font-semibold numeric text-primary sm:text-4xl">
+              {{ overview.net_total }}
+            </p>
+          </div>
+          <dl class="flex flex-wrap gap-x-10 gap-y-4">
+            <div>
+              <dt class="text-2xs text-faint">{{ t('wallet.totalIncome') }}</dt>
+              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ overview.total_income }}</dd>
+            </div>
+            <div>
+              <dt class="text-2xs text-faint">{{ t('wallet.totalSpending') }}</dt>
+              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ overview.total_spending }}</dd>
+            </div>
+          </dl>
         </div>
-        <div class="rounded-card bg-raised px-4 py-3">
-          <p class="text-2xs text-faint">{{ t('wallet.totalSpending') }}</p>
-          <p class="mt-1 font-mono text-lg text-base-content tabular-nums">
-            {{ overview.total_spending }}
-          </p>
-        </div>
-        <div class="rounded-card bg-raised px-4 py-3">
-          <p class="text-2xs text-faint">{{ t('wallet.netTotal') }}</p>
-          <p class="mt-1 font-mono text-lg text-base-content tabular-nums">
-            {{ overview.net_total }}
-          </p>
-        </div>
-      </div>
+      </section>
 
-      <ConsolePanel :title="t('wallet.walletsTitle')">
-        <div v-if="wallets.length" class="space-y-3">
-          <div
+      <ConsolePanel :icon="Wallet16" :title="t('wallet.walletsTitle')">
+        <div v-if="wallets.length" class="grid gap-3 md:grid-cols-2">
+          <article
             v-for="wallet in wallets"
             :key="wallet.id"
-            class="rounded-chip bg-raised px-4 py-3"
+            class="rounded-card bg-raised p-4"
           >
-            <div class="flex flex-wrap items-center justify-between gap-2">
-              <div class="flex items-center gap-2">
-                <span class="text-xs font-medium text-base-content">
-                  {{ wallet.name || wallet.id }}
+            <div class="flex items-start justify-between gap-3">
+              <div class="flex min-w-0 items-center gap-3">
+                <span class="monogram" aria-hidden="true">
+                  {{ (wallet.name || 'W').slice(0, 1).toUpperCase() }}
                 </span>
-                <span v-if="wallet.is_primary" class="chip">{{ t('wallet.primary') }}</span>
-                <span v-if="wallet.is_default" class="chip">{{ t('wallet.default') }}</span>
+                <div class="min-w-0">
+                  <p class="truncate text-[13px] font-semibold text-base-content">
+                    {{ wallet.name || wallet.id }}
+                  </p>
+                  <div class="mt-1 flex flex-wrap gap-1">
+                    <span v-if="wallet.is_primary" class="chip">{{ t('wallet.primary') }}</span>
+                    <span v-if="wallet.is_default" class="chip">{{ t('wallet.default') }}</span>
+                  </div>
+                </div>
               </div>
-              <div class="flex flex-wrap items-center gap-1.5">
-                <button
-                  v-if="!wallet.is_default"
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  :disabled="busy"
-                  @click="setDefault(wallet.id)"
-                >
-                  {{ t('wallet.setDefault') }}
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  :disabled="busy"
-                  @click="togglePublicId(wallet)"
-                >
-                  {{ wallet.public_id ? t('wallet.disablePublicId') : t('wallet.enablePublicId') }}
-                </button>
-              </div>
+              <button
+                v-if="!wallet.is_default"
+                type="button"
+                class="btn btn-ghost btn-xs"
+                :disabled="busy"
+                @click="setDefault(wallet.id)"
+              >
+                {{ t('wallet.setDefault') }}
+              </button>
             </div>
 
-            <div v-if="wallet.public_id" class="mt-2 flex items-center gap-2 text-2xs text-faint">
-              <span>{{ t('wallet.publicId') }}:</span>
-              <span class="font-mono text-dim">{{ wallet.public_id }}</span>
-              <CopyButton :value="wallet.public_id" />
-            </div>
-
-            <div v-if="wallet.pockets?.length" class="mt-3 flex flex-wrap gap-2">
+            <div v-if="wallet.pockets?.length" class="mt-3 space-y-1.5">
               <div
                 v-for="pocket in wallet.pockets"
                 :key="pocket.id"
-                class="rounded-chip bg-base-200/70 px-3 py-2 text-xs"
+                class="flex items-baseline justify-between gap-3 rounded-chip bg-base-200/60 px-3 py-2"
               >
-                <span class="font-mono font-medium text-base-content tabular-nums">
-                  {{ pocket.available_amount }}
-                </span>
-                <span class="ml-1.5 text-2xs text-faint">{{ pocket.currency }}</span>
-                <span v-if="Number(pocket.held_amount) > 0" class="ml-2 text-2xs text-warning">
-                  ({{ t('wallet.held') }}: {{ pocket.held_amount }})
+                <span class="text-2xs text-faint">{{ pocket.currency }}</span>
+                <span class="flex items-baseline gap-2">
+                  <span class="font-mono text-sm numeric text-base-content">
+                    {{ pocket.available_amount }}
+                  </span>
+                  <span v-if="Number(pocket.held_amount) > 0" class="text-2xs text-warning">
+                    {{ t('wallet.held') }} {{ pocket.held_amount }}
+                  </span>
                 </span>
               </div>
             </div>
-            <p v-else class="mt-2 text-2xs text-faint">{{ t('wallet.noPockets') }}</p>
-          </div>
-        </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noWallets') }}</p>
+            <p v-else class="mt-3 text-2xs text-faint">{{ t('wallet.noPockets') }}</p>
 
-        <form class="mt-4 flex flex-wrap items-end gap-3" @submit.prevent="createWallet">
-          <TextField
-            id="new-wallet-name"
-            v-model="newWalletName"
-            root-class="min-w-[220px] flex-1"
-            :label="t('wallet.newWalletName')"
-            :placeholder="t('wallet.newWalletPlaceholder')"
-          />
-          <button type="submit" class="btn btn-outline btn-field" :disabled="busy">
+            <div v-if="wallet.public_id" class="mt-3 flex items-center gap-1.5 text-2xs text-faint">
+              <span class="shrink-0">{{ t('wallet.publicId') }}</span>
+              <span class="truncate font-mono text-dim">{{ wallet.public_id }}</span>
+              <CopyButton :value="wallet.public_id" />
+            </div>
+
+            <button
+              type="button"
+              class="btn btn-quiet btn-xs mt-3"
+              :disabled="busy"
+              @click="togglePublicId(wallet)"
+            >
+              {{ wallet.public_id ? t('wallet.disablePublicId') : t('wallet.enablePublicId') }}
+            </button>
+          </article>
+        </div>
+
+        <EmptyState
+          v-else
+          :icon="Wallet16"
+          :title="t('wallet.noWallets')"
+          :body="t('wallet.description')"
+        >
+          <button type="button" class="btn btn-primary btn-sm" @click="walletOpen = true">
             {{ t('wallet.createWallet') }}
           </button>
-        </form>
+        </EmptyState>
       </ConsolePanel>
 
-      <ConsolePanel v-if="pendingTxs.length" :title="t('wallet.pendingTitle')">
+      <ConsolePanel v-if="pendingTxs.length" :icon="Receipt16" :title="t('wallet.pendingTitle')">
         <div class="space-y-2">
           <div
             v-for="tx in pendingTxs"
             :key="tx.id"
             class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
           >
-            <div>
-              <p class="font-mono text-base-content tabular-nums">
+            <div class="min-w-0">
+              <p class="font-mono text-sm numeric text-base-content">
                 {{ tx.amount }} {{ tx.currency }}
               </p>
-              <p v-if="tx.remarks" class="text-2xs text-dim">{{ tx.remarks }}</p>
+              <p v-if="tx.remarks" class="mt-0.5 text-2xs text-dim">{{ tx.remarks }}</p>
             </div>
             <div class="flex items-center gap-2">
               <button
@@ -313,23 +346,31 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <div class="grid gap-6 lg:grid-cols-2">
-        <ConsolePanel :title="t('wallet.transferTitle')">
-          <form class="space-y-3" @submit.prevent="submitTransfer">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <TextField
-                id="transfer-currency"
-                v-model="transferForm.currency"
-                :label="t('wallet.currency')"
-                placeholder="GOLDS"
-              />
-              <TextField
-                id="transfer-amount"
-                v-model="transferForm.amount"
-                :label="t('wallet.amount')"
-                placeholder="10"
-              />
-            </div>
+      <ConsolePanel :icon="Money16" :title="t('wallet.transferTitle')">
+        <TabBox
+          class="!mb-4"
+          :tabs="fundTabs"
+          :active="fundMode"
+          :label="t('wallet.transferTitle')"
+          @select="selectFund"
+        />
+
+        <form v-if="fundMode === 'transfer'" class="space-y-3" @submit.prevent="submitTransfer">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <TextField
+              id="transfer-currency"
+              v-model="transferForm.currency"
+              :label="t('wallet.currency')"
+              placeholder="GOLDS"
+            />
+            <TextField
+              id="transfer-amount"
+              v-model="transferForm.amount"
+              :label="t('wallet.amount')"
+              placeholder="10"
+            />
+          </div>
+          <div class="grid gap-3 sm:grid-cols-2">
             <TextField
               id="transfer-public-id"
               v-model="transferForm.payee_public_id"
@@ -342,23 +383,23 @@ onMounted(load)
               :label="t('wallet.payeeAccountId')"
               placeholder="UUID"
             />
-            <TextField
-              id="transfer-remark"
-              v-model="transferForm.remark"
-              :label="t('wallet.remark')"
-            />
-            <button
-              type="submit"
-              class="btn btn-primary"
-              :disabled="busy || !transferForm.amount.trim()"
-            >
-              {{ t('wallet.sendTransfer') }}
-            </button>
-          </form>
-        </ConsolePanel>
+          </div>
+          <TextField
+            id="transfer-remark"
+            v-model="transferForm.remark"
+            :label="t('wallet.remark')"
+          />
+          <button
+            type="submit"
+            class="btn btn-primary"
+            :disabled="busy || !transferForm.amount.trim()"
+          >
+            {{ t('wallet.sendTransfer') }}
+          </button>
+        </form>
 
-        <ConsolePanel :title="t('wallet.exchangeTitle')">
-          <div v-if="exchangeOptions.length" class="mb-4 flex flex-wrap gap-2">
+        <form v-else class="space-y-3" @submit.prevent="submitExchange">
+          <div v-if="exchangeOptions.length" class="flex flex-wrap gap-1.5">
             <span
               v-for="(opt, idx) in exchangeOptions"
               :key="idx"
@@ -368,38 +409,32 @@ onMounted(load)
               {{ opt.target_currency }}
             </span>
           </div>
-          <form class="space-y-3" @submit.prevent="submitExchange">
-            <div class="grid gap-3 sm:grid-cols-2">
-              <TextField
-                id="exchange-currency"
-                v-model="exchangeForm.currency"
-                :label="t('wallet.currency')"
-                placeholder="GOLDS"
-              />
-              <TextField
-                id="exchange-amount"
-                v-model="exchangeForm.amount"
-                :label="t('wallet.amount')"
-                placeholder="10"
-              />
-            </div>
+          <div class="grid gap-3 sm:grid-cols-2">
             <TextField
-              id="exchange-remark"
-              v-model="exchangeForm.remark"
-              :label="t('wallet.remark')"
+              id="exchange-currency"
+              v-model="exchangeForm.currency"
+              :label="t('wallet.currency')"
+              placeholder="GOLDS"
             />
-            <button
-              type="submit"
-              class="btn btn-outline"
-              :disabled="busy || !exchangeForm.amount.trim()"
-            >
-              {{ t('wallet.exchangeAction') }}
-            </button>
-          </form>
-        </ConsolePanel>
-      </div>
+            <TextField
+              id="exchange-amount"
+              v-model="exchangeForm.amount"
+              :label="t('wallet.amount')"
+              placeholder="10"
+            />
+          </div>
+          <TextField id="exchange-remark" v-model="exchangeForm.remark" :label="t('wallet.remark')" />
+          <button
+            type="submit"
+            class="btn btn-outline"
+            :disabled="busy || !exchangeForm.amount.trim()"
+          >
+            {{ t('wallet.exchangeAction') }}
+          </button>
+        </form>
+      </ConsolePanel>
 
-      <ConsolePanel :title="t('wallet.transactionsTitle')">
+      <ConsolePanel :icon="Receipt16" :title="t('wallet.transactionsTitle')">
         <div v-if="transactions.length" class="overflow-x-auto">
           <table class="ledger w-full text-left text-xs">
             <thead>
@@ -424,8 +459,55 @@ onMounted(load)
             </tbody>
           </table>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noTransactions') }}</p>
+        <EmptyState
+          v-else
+          :icon="Receipt16"
+          :title="t('wallet.noTransactions')"
+          :body="t('wallet.description')"
+        />
       </ConsolePanel>
     </div>
+
+    <dialog
+      v-if="walletOpen"
+      class="modal modal-open"
+      aria-modal="true"
+      aria-labelledby="new-wallet-title"
+    >
+      <div class="modal-box max-w-md overflow-hidden p-0">
+        <div class="bg-base-200/40 px-6 py-5">
+          <h2 id="new-wallet-title" class="text-sm font-semibold text-base-content">
+            {{ t('wallet.createWallet') }}
+          </h2>
+        </div>
+        <form class="px-6 py-5" @submit.prevent="createWallet">
+          <TextField
+            id="new-wallet-name"
+            v-model="newWalletName"
+            :label="t('wallet.newWalletName')"
+            :placeholder="t('wallet.newWalletPlaceholder')"
+          />
+          <div class="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="busy"
+              @click="walletOpen = false"
+            >
+              {{ t('common.cancel') }}
+            </button>
+            <button type="submit" class="btn btn-primary btn-sm" :disabled="busy">
+              {{ busy ? t('common.saving') : t('wallet.createWallet') }}
+            </button>
+          </div>
+        </form>
+      </div>
+      <button
+        type="button"
+        class="modal-backdrop bg-black/60"
+        :aria-label="t('common.close')"
+        @click="walletOpen = false"
+      />
+    </dialog>
   </div>
 </template>

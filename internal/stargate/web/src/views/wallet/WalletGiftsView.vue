@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Gift16 } from '@carbon/icons-vue'
 
 import { subscriptionApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -10,6 +11,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
 import CopyButton from '@/components/CopyButton.vue'
@@ -96,7 +98,7 @@ onMounted(load)
     <LoadingSkeleton v-if="loading" :rows="3" :columns="[3, 2]" />
 
     <div v-else class="space-y-6">
-      <ConsolePanel :title="t('wallet.redeemGiftTitle')">
+      <ConsolePanel :icon="Gift16" :title="t('wallet.redeemGiftTitle')">
         <form class="flex flex-wrap items-end gap-3" @submit.prevent="redeemGift">
           <TextField
             id="gift-code"
@@ -129,15 +131,14 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <div class="grid gap-6 lg:grid-cols-2">
-        <ConsolePanel :title="t('wallet.giftsSentTitle')">
+      <div class="grid items-start gap-6 lg:grid-cols-2">
+        <ConsolePanel :icon="Gift16" :title="t('wallet.giftsSentTitle')">
           <div v-if="sent.length" class="space-y-2">
-            <div
-              v-for="gift in sent"
-              :key="gift.id"
-              class="flex items-center justify-between gap-2 rounded-chip bg-raised px-3.5 py-2.5 text-xs"
-            >
-              <div class="min-w-0">
+            <div v-for="gift in sent" :key="gift.id" class="row-tile text-xs">
+              <span class="icon-tile" aria-hidden="true">
+                <Gift16 />
+              </span>
+              <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
                   <span class="truncate font-mono text-base-content">{{ gift.gift_code }}</span>
                   <CopyButton :value="gift.gift_code" />
@@ -156,24 +157,35 @@ onMounted(load)
               </button>
             </div>
           </div>
-          <p v-else class="text-xs text-faint">{{ t('wallet.noGiftsSent') }}</p>
+          <EmptyState
+            v-else
+            :icon="Gift16"
+            :title="t('wallet.giftsSentTitle')"
+            :body="t('wallet.noGiftsSent')"
+          />
         </ConsolePanel>
 
-        <ConsolePanel :title="t('wallet.giftsReceivedTitle')">
+        <ConsolePanel :icon="Gift16" :title="t('wallet.giftsReceivedTitle')">
           <div v-if="received.length" class="space-y-2">
-            <div
-              v-for="gift in received"
-              :key="gift.id"
-              class="rounded-chip bg-raised px-3.5 py-2.5 text-xs"
-            >
-              <p class="font-mono text-base-content">{{ gift.subscription_identifier }}</p>
-              <p v-if="gift.message" class="mt-0.5 text-2xs text-dim">{{ gift.message }}</p>
-              <p class="mt-0.5 text-2xs text-faint" :title="utcStamp(gift.created_at)">
-                {{ relative(gift.created_at) }}
-              </p>
+            <div v-for="gift in received" :key="gift.id" class="row-tile text-xs">
+              <span class="icon-tile" aria-hidden="true">
+                <Gift16 />
+              </span>
+              <div class="min-w-0 flex-1">
+                <p class="font-mono text-base-content">{{ gift.subscription_identifier }}</p>
+                <p v-if="gift.message" class="mt-0.5 text-2xs text-dim">{{ gift.message }}</p>
+                <p class="mt-0.5 text-2xs text-faint" :title="utcStamp(gift.created_at)">
+                  {{ relative(gift.created_at) }}
+                </p>
+              </div>
             </div>
           </div>
-          <p v-else class="text-xs text-faint">{{ t('wallet.noGiftsReceived') }}</p>
+          <EmptyState
+            v-else
+            :icon="Gift16"
+            :title="t('wallet.giftsReceivedTitle')"
+            :body="t('wallet.noGiftsReceived')"
+          />
         </ConsolePanel>
       </div>
     </div>

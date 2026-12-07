@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Earth16, Receipt16, Time16, Tools16, Wallet16 } from '@carbon/icons-vue'
 
 import { ipCheckApi, nfcApi, purchasesApi, rewindApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -17,6 +18,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
 import CopyButton from '@/components/CopyButton.vue'
@@ -181,8 +183,15 @@ onMounted(load)
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2]" />
 
+    <div
+      v-else-if="!hasNfc && !hasPurchases && !hasRewind && !hasIpCheck"
+      class="rounded-card bg-base-200/50"
+    >
+      <EmptyState :icon="Tools16" :title="t('tools.title')" />
+    </div>
+
     <div v-else class="space-y-6">
-      <ConsolePanel v-if="hasNfc" :title="t('tools.nfcTitle')">
+      <ConsolePanel v-if="hasNfc" :icon="Wallet16" :title="t('tools.nfcTitle')">
         <form class="mb-4 flex flex-wrap items-end gap-3" @submit.prevent="claimNfc">
           <TextField
             id="nfc-uid"
@@ -206,13 +215,12 @@ onMounted(load)
           </button>
         </form>
         <div v-if="nfcTags.length" class="space-y-2">
-          <div
-            v-for="tag in nfcTags"
-            :key="tag.id"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
-              <p class="font-medium text-base-content">
+          <div v-for="tag in nfcTags" :key="tag.id" class="row-tile">
+            <span class="icon-tile">
+              <Wallet16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-base-content">
                 {{ tag.label || tag.name || tag.uid || tag.id }}
               </p>
               <p class="font-mono text-2xs text-faint">{{ tag.uid || tag.tag_uid || tag.id }}</p>
@@ -238,10 +246,15 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('tools.noNfcTags') }}</p>
+        <EmptyState
+          v-else
+          :icon="Wallet16"
+          :title="t('tools.nfcTitle')"
+          :body="t('tools.noNfcTags')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasPurchases" :title="t('tools.purchasesTitle')">
+      <ConsolePanel v-if="hasPurchases" :icon="Receipt16" :title="t('tools.purchasesTitle')">
         <div class="space-y-4">
           <div>
             <div class="mb-2 flex items-center justify-between">
@@ -256,13 +269,12 @@ onMounted(load)
               </button>
             </div>
             <div v-if="affiliations.length" class="space-y-2">
-              <div
-                v-for="aff in affiliations"
-                :key="aff.id"
-                class="flex items-center justify-between gap-2 rounded-chip bg-raised px-3.5 py-2.5 text-xs"
-              >
-                <div class="flex items-center gap-2">
-                  <span class="font-mono text-base-content">{{ aff.spell }}</span>
+              <div v-for="aff in affiliations" :key="aff.id" class="row-tile">
+                <span class="icon-tile">
+                  <Receipt16 aria-hidden="true" />
+                </span>
+                <div class="flex min-w-0 flex-1 items-center gap-2">
+                  <span class="font-mono text-xs text-base-content">{{ aff.spell }}</span>
                   <CopyButton :value="aff.spell" />
                 </div>
                 <button
@@ -275,7 +287,12 @@ onMounted(load)
                 </button>
               </div>
             </div>
-            <p v-else class="text-xs text-faint">{{ t('tools.noAffiliations') }}</p>
+            <EmptyState
+              v-else
+              :icon="Receipt16"
+              :title="t('tools.affiliations')"
+              :body="t('tools.noAffiliations')"
+            />
           </div>
 
           <div class="pt-2">
@@ -305,14 +322,13 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasRewind" :title="t('tools.rewindTitle')">
+      <ConsolePanel v-if="hasRewind" :icon="Time16" :title="t('tools.rewindTitle')">
         <div v-if="rewinds.length" class="space-y-2">
-          <div
-            v-for="item in rewinds"
-            :key="item.year"
-            class="flex items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
+          <div v-for="item in rewinds" :key="item.year" class="row-tile">
+            <span class="icon-tile">
+              <Time16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1 text-xs">
               <span class="font-mono font-medium text-base-content">{{ item.year }}</span>
               <span v-if="item.code" class="ml-2 font-mono text-2xs text-faint">{{ item.code }}</span>
             </div>
@@ -326,10 +342,15 @@ onMounted(load)
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('tools.noRewind') }}</p>
+        <EmptyState
+          v-else
+          :icon="Time16"
+          :title="t('tools.rewindTitle')"
+          :body="t('tools.noRewind')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasIpCheck && ipInfo" :title="t('tools.ipCheckTitle')">
+      <ConsolePanel v-if="hasIpCheck && ipInfo" :icon="Earth16" :title="t('tools.ipCheckTitle')">
         <dl class="grid gap-x-6 gap-y-2 text-xs sm:grid-cols-2">
           <div class="flex justify-between">
             <dt class="text-faint">Client IP</dt>

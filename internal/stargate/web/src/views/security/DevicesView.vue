@@ -30,6 +30,7 @@ import { describeAgent, place, relative, remaining, shortId, utcStamp } from '@/
 import { platformLabel, sessionTypeLabel } from '@/lib/enums'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -232,156 +233,135 @@ onMounted(load)
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
     <ConsolePanel
+      :icon="Devices16"
       :title="t('devices.panelTitle')"
       :note="loading ? undefined : t('devices.note', { total })"
     >
       <LoadingSkeleton v-if="loading" variant="rows" :rows="4" />
 
-      <p v-else-if="!devices.length" class="voice py-6">
-        {{ t('devices.empty') }}
-      </p>
+      <EmptyState
+        v-else-if="!devices.length"
+        :icon="Devices16"
+        :title="t('devices.panelTitle')"
+        :body="t('devices.empty')"
+      />
 
-      <div v-else class="table-bleed overflow-x-auto">
-        <table class="ledger">
-          <thead>
-            <tr>
-              <th scope="col">{{ t('devices.device') }}</th>
-              <th scope="col">{{ t('devices.platform') }}</th>
-              <th scope="col">{{ t('devices.sessions') }}</th>
-              <th scope="col">{{ t('devices.lastActive') }}</th>
-              <th scope="col">{{ t('devices.origin') }}</th>
-              <th scope="col">
-                <span class="sr-only">{{ t('common.actions') }}</span>
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            <template v-for="device in devices" :key="device.id">
-              <tr>
-                <td>
-                  <div class="flex items-center gap-2">
-                    <component
-                      :is="platformIcon(device.platform)"
-                      class="h-4 w-4 shrink-0 text-faint"
-                      aria-hidden="true"
-                    />
-                    <span class="text-xs text-base-content">{{ displayName(device) }}</span>
-                    <span v-if="isThisDevice(device)" class="chip text-primary">
-                      {{ t('devices.thisDevice') }}
-                    </span>
-                    <span
-                      class="dot"
-                      :class="device.is_online ? 'bg-success' : 'bg-line'"
-                      :title="device.is_online ? t('common.online') : t('common.offline')"
-                    />
-                    <span v-if="device.trusted" class="chip chip-active">
-                      {{ t('devices.trusted') }}
-                    </span>
+      <ul v-else class="space-y-2">
+        <li v-for="device in devices" :key="device.id" class="space-y-2">
+          <div class="row-tile">
+            <span class="icon-tile">
+              <component :is="platformIcon(device.platform)" aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
+                <span class="text-xs text-base-content">{{ displayName(device) }}</span>
+                <span v-if="isThisDevice(device)" class="chip text-primary">
+                  {{ t('devices.thisDevice') }}
+                </span>
+                <span
+                  class="dot"
+                  :class="device.is_online ? 'bg-success' : 'bg-line'"
+                  :title="device.is_online ? t('common.online') : t('common.offline')"
+                />
+                <span v-if="device.trusted" class="chip chip-active">
+                  {{ t('devices.trusted') }}
+                </span>
+              </div>
+              <p class="mt-1 text-2xs text-faint" :title="device.device_id">
+                {{ shortId(device.device_id) }}
+              </p>
+              <div class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-dim">
+                <span>{{ platformLabel(device.platform) }}</span>
+                <span class="tabular-nums">
+                  {{ liveSessions(device).length }} {{ t('devices.sessions') }}
+                </span>
+                <span>{{ lastActive(device) }}</span>
+                <span>{{ origin(device).ip }} · {{ origin(device).place }}</span>
+              </div>
+            </div>
+            <div class="flex shrink-0 items-center gap-1">
+              <IconButton
+                :label="isExpanded(device) ? t('devices.collapse') : t('devices.expand')"
+                :disabled="busy"
+                @click="toggle(device)"
+              >
+                <ChevronUp16 v-if="isExpanded(device)" aria-hidden="true" />
+                <ChevronDown16 v-else aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                :label="t('devices.rename')"
+                :disabled="busy"
+                @click="openRename(device)"
+              >
+                <Edit16 aria-hidden="true" />
+              </IconButton>
+              <IconButton
+                v-if="!selfDevice(device)"
+                :label="t('devices.revoke')"
+                tone="danger"
+                :disabled="busy"
+                @click="pending = { kind: 'device', device }"
+              >
+                <TrashCan16 aria-hidden="true" />
+              </IconButton>
+              <span v-else class="text-2xs text-faint">—</span>
+            </div>
+          </div>
+
+          <div v-if="isExpanded(device)" class="rounded-chip bg-base-200/40 px-4 py-3">
+            <div class="text-left">
+              <p class="text-2xs uppercase tracking-[0.14em] text-faint">
+                {{ t('devices.boundSessions') }}
+              </p>
+              <p v-if="!liveSessions(device).length" class="voice mt-2 text-[12px]">
+                {{ t('devices.noSessions') }}
+              </p>
+              <ul v-else class="mt-2 space-y-3">
+                <li
+                  v-for="entry in liveSessions(device)"
+                  :key="entry.id"
+                  class="flex flex-wrap items-center justify-between gap-3"
+                >
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                      <span class="text-xs text-base-content">
+                        {{ describeAgent(entry.user_agent) }}
+                      </span>
+                      <span class="chip">{{
+                        sessionTypeLabel(entry.type) || t('devices.fallbackSessionType')
+                      }}</span>
+                      <span v-if="entry.id === currentSessionId" class="chip text-primary">
+                        {{ t('devices.currentSession') }}
+                      </span>
+                      <span v-if="entry.trusted" class="chip chip-active">
+                        {{ t('devices.trusted') }}
+                      </span>
+                    </div>
+                    <p class="mt-1 text-2xs text-faint" :title="entry.id">
+                      {{ shortId(entry.id) }} · {{ entry.ip_address || '—' }} ·
+                      {{ place(entry.location) }} · {{ relative(entry.last_granted_at) }}
+                    </p>
                   </div>
-                  <p class="mt-1 text-2xs text-faint" :title="device.device_id">
-                    {{ shortId(device.device_id) }}
-                  </p>
-                </td>
-                <td class="text-xs text-dim">
-                  {{ platformLabel(device.platform) }}
-                </td>
-                <td class="text-xs tabular-nums text-dim">
-                  {{ liveSessions(device).length }}
-                </td>
-                <td class="text-xs text-dim">{{ lastActive(device) }}</td>
-                <td class="text-xs text-dim">
-                  <p>{{ origin(device).ip }}</p>
-                  <p class="text-2xs text-faint">{{ origin(device).place }}</p>
-                </td>
-                <td>
-                  <div class="flex items-center justify-end gap-1">
+                  <div class="flex items-center gap-3">
+                    <span class="text-2xs text-faint" :title="utcStamp(entry.expired_at)">
+                      {{ remaining(entry.expired_at) }}
+                    </span>
                     <IconButton
-                      :label="isExpanded(device) ? t('devices.collapse') : t('devices.expand')"
-                      :disabled="busy"
-                      @click="toggle(device)"
-                    >
-                      <ChevronUp16 v-if="isExpanded(device)" aria-hidden="true" />
-                      <ChevronDown16 v-else aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
-                      :label="t('devices.rename')"
-                      :disabled="busy"
-                      @click="openRename(device)"
-                    >
-                      <Edit16 aria-hidden="true" />
-                    </IconButton>
-                    <IconButton
-                      v-if="!selfDevice(device)"
-                      :label="t('devices.revoke')"
+                      v-if="entry.id !== currentSessionId"
+                      :label="t('devices.sessionRevoke')"
                       tone="danger"
                       :disabled="busy"
-                      @click="pending = { kind: 'device', device }"
+                      @click="pending = { kind: 'session', device, session: entry }"
                     >
-                      <TrashCan16 aria-hidden="true" />
+                      <Close16 aria-hidden="true" />
                     </IconButton>
-                    <span v-else class="text-2xs text-faint">—</span>
                   </div>
-                </td>
-              </tr>
-
-              <tr v-if="isExpanded(device)">
-                <td colspan="6">
-                  <div class="text-left">
-                    <p class="text-2xs uppercase tracking-[0.14em] text-faint">
-                      {{ t('devices.boundSessions') }}
-                    </p>
-                    <p v-if="!liveSessions(device).length" class="voice mt-2 text-[12px]">
-                      {{ t('devices.noSessions') }}
-                    </p>
-                    <ul v-else class="mt-2 space-y-3">
-                      <li
-                        v-for="entry in liveSessions(device)"
-                        :key="entry.id"
-                        class="flex flex-wrap items-center justify-between gap-3"
-                      >
-                        <div class="min-w-0">
-                          <div class="flex flex-wrap items-center gap-2">
-                            <span class="text-xs text-base-content">
-                              {{ describeAgent(entry.user_agent) }}
-                            </span>
-                            <span class="chip">{{
-                              sessionTypeLabel(entry.type) || t('devices.fallbackSessionType')
-                            }}</span>
-                            <span v-if="entry.id === currentSessionId" class="chip text-primary">
-                              {{ t('devices.currentSession') }}
-                            </span>
-                            <span v-if="entry.trusted" class="chip chip-active">
-                              {{ t('devices.trusted') }}
-                            </span>
-                          </div>
-                          <p class="mt-1 text-2xs text-faint" :title="entry.id">
-                            {{ shortId(entry.id) }} · {{ entry.ip_address || '—' }} ·
-                            {{ place(entry.location) }} · {{ relative(entry.last_granted_at) }}
-                          </p>
-                        </div>
-                        <div class="flex items-center gap-3">
-                          <span class="text-2xs text-faint" :title="utcStamp(entry.expired_at)">
-                            {{ remaining(entry.expired_at) }}
-                          </span>
-                          <IconButton
-                            v-if="entry.id !== currentSessionId"
-                            :label="t('devices.sessionRevoke')"
-                            tone="danger"
-                            :disabled="busy"
-                            @click="pending = { kind: 'session', device, session: entry }"
-                          >
-                            <Close16 aria-hidden="true" />
-                          </IconButton>
-                        </div>
-                      </li>
-                    </ul>
-                  </div>
-                </td>
-              </tr>
-            </template>
-          </tbody>
-        </table>
-      </div>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </li>
+      </ul>
 
       <template #footer>
         <div class="flex flex-wrap items-center justify-between gap-3 text-2xs text-faint">

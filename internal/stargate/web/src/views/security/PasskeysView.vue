@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Edit16, TrashCan16 } from '@carbon/icons-vue'
+import { Edit16, FingerprintRecognition16, TrashCan16 } from '@carbon/icons-vue'
 import { RouterLink } from 'vue-router'
 
 import { useNoticeStore } from '@/stores/notice'
@@ -13,6 +13,7 @@ import { relative, shortId } from '@/lib/format'
 import { createCredential, passkeyFailure, passkeysSupported } from '@/lib/webauthn'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -156,21 +157,33 @@ onMounted(load)
     </div>
 
     <ConsolePanel
+      :icon="FingerprintRecognition16"
       :title="t('passkeys.panelTitle')"
       :note="loading ? undefined : t('passkeys.note', { n: passkeys.length })"
     >
       <LoadingSkeleton v-if="loading" variant="rows" :rows="3" />
-      <p v-else-if="!passkeys.length" class="voice py-4 text-[12px]">
-        {{ t('passkeys.empty') }}
-      </p>
-
-      <ul v-else>
-        <li
-          v-for="passkey in passkeys"
-          :key="passkey.id"
-          class="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
+      <EmptyState
+        v-else-if="!passkeys.length"
+        :icon="FingerprintRecognition16"
+        :title="t('passkeys.panelTitle')"
+        :body="t('passkeys.empty')"
+      >
+        <button
+          type="button"
+          class="btn btn-primary btn-sm"
+          :disabled="adding || !supported || !factorEnabled"
+          @click="addPasskey"
         >
-          <div class="min-w-0">
+          {{ adding ? t('passkeys.adding') : t('passkeys.add') }}
+        </button>
+      </EmptyState>
+
+      <ul v-else class="space-y-2">
+        <li v-for="passkey in passkeys" :key="passkey.id" class="row-tile">
+          <span class="icon-tile">
+            <FingerprintRecognition16 aria-hidden="true" />
+          </span>
+          <div class="min-w-0 flex-1">
             <p class="text-xs text-base-content">
               {{ passkey.label || t('passkeys.unnamed', { id: shortId(passkey.id) }) }}
             </p>

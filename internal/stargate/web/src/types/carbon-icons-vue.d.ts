@@ -58,4 +58,24 @@ declare module '@carbon/icons-vue' {
   export const Wallet16: DefineComponent
   export const Group16: DefineComponent
   export const WarningAlt16: DefineComponent
+  export const Camera16: DefineComponent
+  export const Calendar16: DefineComponent
+  export const CertificateCheck16: DefineComponent
+  export const Currency16: DefineComponent
+  export const Earth16: DefineComponent
+  export const Email16: DefineComponent
+  export const Gift16: DefineComponent
+  export const Link16: DefineComponent
+  export const Location16: DefineComponent
+  export const Money16: DefineComponent
+  export const Password16: DefineComponent
+  export const Receipt16: DefineComponent
+  export const Security16: DefineComponent
+  export const Settings16: DefineComponent
+  export const Star16: DefineComponent
+  export const Tag16: DefineComponent
+  export const Time16: DefineComponent
+  export const Trophy16: DefineComponent
+  export const UserMultiple16: DefineComponent
+  export const UserProfile16: DefineComponent
 }

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Receipt16, Wallet16 } from '@carbon/icons-vue'
 
 import { orderApi, walletProductApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -10,6 +11,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -79,12 +81,19 @@ onMounted(load)
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2, 2]" header />
 
     <div v-else class="space-y-6">
-      <ConsolePanel v-if="products.length" :title="t('wallet.productsTitle')">
-        <div class="grid gap-3 md:grid-cols-2">
-          <div v-for="prod in products" :key="prod.key" class="rounded-chip bg-raised px-4 py-3">
-            <p class="text-xs font-medium text-base-content">{{ prod.display_name }}</p>
-            <p class="font-mono text-2xs text-faint">{{ prod.identifier }} · {{ prod.currency }}</p>
-            <div class="mt-3 flex gap-2">
+      <ConsolePanel v-if="products.length" :icon="Wallet16" :title="t('wallet.productsTitle')">
+        <div class="space-y-2">
+          <div v-for="prod in products" :key="prod.key" class="row-tile flex-wrap">
+            <span class="icon-tile" aria-hidden="true">
+              <Wallet16 />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-[13px] font-semibold text-base-content">{{ prod.display_name }}</p>
+              <p class="font-mono text-2xs text-faint">
+                {{ prod.identifier }} · {{ prod.currency }}
+              </p>
+            </div>
+            <div class="flex gap-2">
               <button
                 type="button"
                 class="btn btn-outline btn-xs"
@@ -106,14 +115,13 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <ConsolePanel :title="t('wallet.myOrders')">
-        <div v-if="orders.length" class="space-y-2.5">
-          <div
-            v-for="order in orders"
-            :key="order.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
+      <ConsolePanel :icon="Receipt16" :title="t('wallet.myOrders')">
+        <div v-if="orders.length" class="space-y-2">
+          <div v-for="order in orders" :key="order.id" class="row-tile flex-wrap text-xs">
+            <span class="icon-tile" aria-hidden="true">
+              <Receipt16 />
+            </span>
+            <div class="min-w-0 flex-1">
               <p class="font-mono text-base-content tabular-nums">
                 {{ order.amount }} {{ order.currency }}
                 <span v-if="order.product_identifier" class="ml-2 text-2xs text-dim">
@@ -138,7 +146,12 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noOrders') }}</p>
+        <EmptyState
+          v-else
+          :icon="Receipt16"
+          :title="t('wallet.myOrders')"
+          :body="t('wallet.noOrders')"
+        />
       </ConsolePanel>
     </div>
   </div>

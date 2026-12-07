@@ -2,6 +2,7 @@
 import { computed, onMounted, provide, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { RouterLink, RouterView, useRoute } from 'vue-router'
+import { HelpDesk16 } from '@carbon/icons-vue'
 
 import { ticketApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -9,7 +10,9 @@ import type { Ticket } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import { ticketStatusLabel } from '@/lib/enums'
 import { TICKET_REFRESH, TICKET_STATUS, statusRail } from '@/lib/tickets'
+
 import PageHeader from '@/components/PageHeader.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TicketPriority from '@/components/tickets/TicketPriority.vue'
 
@@ -126,28 +129,28 @@ onMounted(() => {
           <LoadingSkeleton variant="rows" :rows="4" :rules="true" />
         </div>
 
-        <div v-else-if="!tickets.length" class="mt-3 rounded-card bg-base-200/50 px-5 py-6">
-          <p class="text-sm font-semibold text-base-content">
-            {{ isFiltered ? t('support.queue.emptyFiltered') : t('support.queue.emptyTitle') }}
-          </p>
-          <p v-if="!isFiltered" class="voice mt-2 text-[13px]">
-            {{ t('support.queue.emptyBody') }}
-          </p>
-          <RouterLink
-            v-if="!isFiltered"
-            :to="{ name: 'support-new' }"
-            class="btn btn-primary btn-sm mt-4"
+        <div v-else-if="!tickets.length" class="mt-3 rounded-card bg-base-200/50">
+          <EmptyState
+            :icon="HelpDesk16"
+            :title="isFiltered ? t('support.queue.emptyFiltered') : t('support.queue.emptyTitle')"
+            :body="isFiltered ? '' : t('support.queue.emptyBody')"
           >
-            {{ t('support.newRequest') }}
-          </RouterLink>
+            <RouterLink
+              v-if="!isFiltered"
+              :to="{ name: 'support-new' }"
+              class="btn btn-primary btn-sm"
+            >
+              {{ t('support.newRequest') }}
+            </RouterLink>
+          </EmptyState>
         </div>
 
-        <div v-else class="mt-3 flex flex-col gap-1.5">
+        <div v-else class="mt-3 flex flex-col gap-2">
           <RouterLink
             v-for="ticket in tickets"
             :key="ticket.id"
             :to="{ name: 'support-ticket', params: { id: ticket.id } }"
-            class="group relative block rounded-chip bg-raised py-3 pl-4 pr-3 transition-colors hover:bg-raised-hover"
+            class="relative row-tile pl-4"
             :class="activeId === ticket.id ? 'bg-raised-hover' : ''"
             :aria-current="activeId === ticket.id ? 'page' : undefined"
           >
@@ -156,15 +159,19 @@ onMounted(() => {
               :class="statusRail(ticket.status)"
               aria-hidden="true"
             />
-            <div class="flex items-start justify-between gap-3">
-              <p class="line-clamp-2 text-[13px] font-semibold leading-snug text-base-content">
-                {{ ticket.title }}
-              </p>
-              <TicketPriority :priority="ticket.priority" class="mt-0.5 shrink-0" />
-            </div>
-            <div class="mt-2 flex items-center justify-between gap-2 text-2xs text-faint">
-              <span class="truncate">{{ ticketStatusLabel(ticket.status) }}</span>
-              <span class="shrink-0">{{ relative(ticket.updated_at) }}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-start justify-between gap-3">
+                <p class="line-clamp-2 text-[13px] font-semibold leading-snug text-base-content">
+                  {{ ticket.title }}
+                </p>
+                <TicketPriority :priority="ticket.priority" class="mt-0.5 shrink-0" />
+              </div>
+              <div class="mt-2 flex items-center justify-between gap-2">
+                <span class="chip">{{ ticketStatusLabel(ticket.status) }}</span>
+                <span class="shrink-0 text-2xs text-faint">
+                  {{ relative(ticket.updated_at) }}
+                </span>
+              </div>
             </div>
           </RouterLink>
 

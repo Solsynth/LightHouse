@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Calendar16, Gift16, Receipt16, Tag16 } from '@carbon/icons-vue'
 
 import { subscriptionApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -10,6 +11,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -102,15 +104,14 @@ onMounted(load)
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2, 2]" header />
 
     <div v-else class="space-y-6">
-      <ConsolePanel :title="t('wallet.mySubscriptions')">
-        <div v-if="mine.length" class="space-y-2.5">
-          <div
-            v-for="sub in mine"
-            :key="sub.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
-              <div class="flex items-center gap-2">
+      <ConsolePanel :icon="Calendar16" :title="t('wallet.mySubscriptions')">
+        <div v-if="mine.length" class="space-y-2">
+          <div v-for="sub in mine" :key="sub.id" class="row-tile flex-wrap text-xs">
+            <span class="icon-tile" aria-hidden="true">
+              <Calendar16 />
+            </span>
+            <div class="min-w-0 flex-1">
+              <div class="flex flex-wrap items-center gap-2">
                 <span class="font-mono font-medium text-base-content">{{ sub.identifier }}</span>
                 <span class="chip">{{ sub.is_active ? t('wallet.active') : t('wallet.inactive') }}</span>
                 <span v-if="sub.is_free_trial" class="chip">{{ t('wallet.trial') }}</span>
@@ -133,17 +134,21 @@ onMounted(load)
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noSubscriptions') }}</p>
+        <EmptyState
+          v-else
+          :icon="Calendar16"
+          :title="t('wallet.mySubscriptions')"
+          :body="t('wallet.noSubscriptions')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="pending.length" :title="t('wallet.pendingActivations')">
+      <ConsolePanel v-if="pending.length" :icon="Gift16" :title="t('wallet.pendingActivations')">
         <div class="space-y-2">
-          <div
-            v-for="sub in pending"
-            :key="sub.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <span class="font-mono text-base-content">{{ sub.identifier }}</span>
+          <div v-for="sub in pending" :key="sub.id" class="row-tile flex-wrap text-xs">
+            <span class="icon-tile" aria-hidden="true">
+              <Gift16 />
+            </span>
+            <span class="min-w-0 flex-1 font-mono text-base-content">{{ sub.identifier }}</span>
             <button
               v-if="sub.group_identifier"
               type="button"
@@ -157,23 +162,20 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <ConsolePanel :title="t('wallet.catalogTitle')">
-        <div v-if="catalog.length" class="grid gap-3 md:grid-cols-2">
-          <div
-            v-for="item in catalog"
-            :key="item.identifier"
-            class="rounded-chip bg-raised px-4 py-3.5"
-          >
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="text-xs font-medium text-base-content">{{ item.display_name }}</p>
-                <p class="font-mono text-2xs text-faint">{{ item.identifier }}</p>
-              </div>
-              <span class="font-mono text-xs text-primary tabular-nums">
-                {{ item.base_price }} {{ item.currency }}
-              </span>
+      <ConsolePanel :icon="Tag16" :title="t('wallet.catalogTitle')">
+        <div v-if="catalog.length" class="space-y-2">
+          <div v-for="item in catalog" :key="item.identifier" class="row-tile flex-wrap">
+            <span class="icon-tile" aria-hidden="true">
+              <Tag16 />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-[13px] font-semibold text-base-content">{{ item.display_name }}</p>
+              <p class="font-mono text-2xs text-faint">{{ item.identifier }}</p>
             </div>
-            <div class="mt-3 flex flex-wrap gap-2">
+            <span class="font-mono text-xs text-primary tabular-nums">
+              {{ item.base_price }} {{ item.currency }}
+            </span>
+            <div class="flex flex-wrap gap-2">
               <button
                 type="button"
                 class="btn btn-outline btn-xs"
@@ -193,26 +195,37 @@ onMounted(load)
             </div>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noCatalog') }}</p>
+        <EmptyState
+          v-else
+          :icon="Tag16"
+          :title="t('wallet.catalogTitle')"
+          :body="t('wallet.noCatalog')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel :title="t('wallet.billingTitle')">
+      <ConsolePanel :icon="Receipt16" :title="t('wallet.billingTitle')">
         <div v-if="billing.length" class="space-y-2">
-          <div
-            v-for="rec in billing"
-            :key="rec.id"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-chip bg-raised px-4 py-2.5 text-xs"
-          >
-            <div>
+          <div v-for="rec in billing" :key="rec.id" class="row-tile flex-wrap text-xs">
+            <span class="icon-tile" aria-hidden="true">
+              <Receipt16 />
+            </span>
+            <div class="min-w-0 flex-1">
               <span class="font-mono text-base-content">{{ rec.provider }}</span>
-              <span class="ml-2 text-2xs text-dim">{{ rec.product_identifier || rec.external_id }}</span>
+              <span class="ml-2 text-2xs text-dim">
+                {{ rec.product_identifier || rec.external_id }}
+              </span>
             </div>
             <span class="text-2xs text-faint" :title="utcStamp(rec.created_at)">
               {{ relative(rec.created_at) }}
             </span>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noBilling') }}</p>
+        <EmptyState
+          v-else
+          :icon="Receipt16"
+          :title="t('wallet.billingTitle')"
+          :body="t('wallet.noBilling')"
+        />
       </ConsolePanel>
     </div>
   </div>

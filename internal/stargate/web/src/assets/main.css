@@ -337,7 +337,7 @@
   .ledger td {
     padding: 11px 14px;
     vertical-align: middle;
-    background-color: color-mix(in oklab, var(--color-base-200) 45%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-300) 45%, transparent);
     font-variant-numeric: tabular-nums;
     transition: background-color var(--duration-fast) var(--ease-out);
     border: 0;
@@ -365,31 +365,47 @@
   }
 
   .ledger tbody tr:hover td {
-    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-300) 72%, transparent);
   }
 
   /* Full-bleed ledger: cancels the panel body's horizontal padding so the row
      bars meet the card edge, while cell text keeps the panel rhythm. */
   .table-bleed {
-    margin-inline: -1.5rem;
+    margin-inline: -1.25rem;
   }
 
   .table-bleed .ledger th:first-child {
-    padding-left: 1.5rem;
+    padding-left: 1.25rem;
   }
 
   .table-bleed .ledger th:last-child {
-    padding-right: 1.5rem;
+    padding-right: 1.25rem;
   }
 
   .table-bleed .ledger td:first-child {
-    padding-left: 1.5rem;
+    padding-left: 1.25rem;
     border-radius: 0;
   }
 
   .table-bleed .ledger td:last-child {
-    padding-right: 1.5rem;
+    padding-right: 1.25rem;
     border-radius: 0;
+  }
+
+  @media (min-width: 40rem) {
+    .table-bleed {
+      margin-inline: -1.5rem;
+    }
+
+    .table-bleed .ledger th:first-child,
+    .table-bleed .ledger td:first-child {
+      padding-left: 1.5rem;
+    }
+
+    .table-bleed .ledger th:last-child,
+    .table-bleed .ledger td:last-child {
+      padding-right: 1.5rem;
+    }
   }
 
   /* ── Fields ────────────────────────────────────────────────────────────
@@ -768,7 +784,7 @@
      rectangle without an outline, so it sits beside a field without competing
      with a button. Selection lights it rather than outlining it. */
   .chip {
-    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-200/70 px-2 py-0.5 text-2xs text-dim;
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-300/65 px-2 py-0.5 text-2xs text-dim;
     transition:
       background-color var(--duration-base) var(--ease-out),
       color var(--duration-base) var(--ease-out);
@@ -909,8 +925,8 @@
     align-items: center;
     gap: 0.375rem;
     border-radius: var(--radius-control);
-    padding: 0.375rem 0.625rem;
-    font-size: var(--text-2xs);
+    padding: 0.5rem 0.75rem;
+    font-size: 0.75rem;
     letter-spacing: 0.02em;
     color: var(--color-faint);
     transition:
@@ -1052,6 +1068,52 @@
 
   .lift:hover {
     transform: translateY(-2px);
+  }
+}
+
+@layer components {
+  /* ── Entity tiles ─────────────────────────────────────────────────────
+     Solian anchors a settings row with a tinted glyph tile rather than a
+     heading, so the label can stay small and the object stays recognisable
+     at a glance. The tile is the console's equivalent: one shape for a
+     section, a list entry, or an empty state. */
+  .icon-tile {
+    @apply grid size-9 shrink-0 place-items-center rounded-chip bg-base-300/60 text-dim;
+  }
+
+  .icon-tile-primary {
+    @apply bg-primary/12 text-primary;
+  }
+
+  .icon-tile-error {
+    @apply bg-error/12 text-error;
+  }
+
+  /* A realm, app, or wallet without artwork gets a monogram on the brand
+     tint: the same tile shape, carrying a letter instead of a glyph. */
+  .monogram {
+    @apply grid size-10 shrink-0 place-items-center rounded-chip bg-tint text-[15px] font-bold text-primary;
+  }
+
+  /* ── Entity rows ──────────────────────────────────────────────────────
+     One object per row: leading tile or avatar, a title and a second line,
+     trailing actions. Interactive rows take a tone step under the pointer;
+     static rows do not, so a table of settings never pretends to be a list
+     of links. */
+  .row-tile {
+    @apply flex items-center gap-3 rounded-chip bg-raised px-3.5 py-3;
+    transition: background-color var(--duration-base) var(--ease-out);
+  }
+
+  a.row-tile:hover,
+  button.row-tile:hover {
+    @apply bg-raised-hover;
+  }
+
+  /* A row inside a section card, separated by the card's own padding rather
+     than a rule. */
+  .row-flat {
+    @apply flex items-center gap-3 rounded-chip px-1.5 py-3;
   }
 }
 

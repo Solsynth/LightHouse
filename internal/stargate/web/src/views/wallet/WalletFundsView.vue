@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Currency16 } from '@carbon/icons-vue'
 
 import { walletApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -10,6 +11,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -20,6 +22,7 @@ const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 const funds = ref<WalletFund[]>([])
+const fundOpen = ref(false)
 
 const form = ref({
   currency: 'GOLDS',
@@ -54,6 +57,7 @@ async function createFund() {
     })
     form.value.total_amount = ''
     form.value.message = ''
+    fundOpen.value = false
     notice.ok(t('wallet.noticeFundCreated'))
     await load()
   } catch (caught) {
@@ -81,48 +85,26 @@ onMounted(load)
 
 <template>
   <div>
-    <PageHeader :title="t('wallet.fundsTitle')" :description="t('wallet.fundsDescription')" />
+    <PageHeader :title="t('wallet.fundsTitle')" :description="t('wallet.fundsDescription')">
+      <template #actions>
+        <button type="button" class="btn btn-primary btn-sm" @click="fundOpen = true">
+          {{ t('wallet.createFund') }}
+        </button>
+      </template>
+    </PageHeader>
     <WalletNav />
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
     <LoadingSkeleton v-if="loading" :rows="3" :columns="[3, 2]" />
 
     <div v-else class="space-y-6">
-      <ConsolePanel :title="t('wallet.createFundTitle')">
-        <form class="grid gap-3 sm:grid-cols-3" @submit.prevent="createFund">
-          <TextField id="fund-currency" v-model="form.currency" :label="t('wallet.currency')" />
-          <TextField id="fund-amount" v-model="form.total_amount" :label="t('wallet.amount')" />
-          <TextField
-            id="fund-splits"
-            v-model="form.amount_of_splits"
-            :label="t('wallet.splits')"
-          />
-          <TextField
-            id="fund-message"
-            v-model="form.message"
-            root-class="sm:col-span-2"
-            :label="t('wallet.remark')"
-          />
-          <div class="flex items-end">
-            <button
-              type="submit"
-              class="btn btn-primary btn-field w-full"
-              :disabled="busy || !form.total_amount.trim()"
-            >
-              {{ t('wallet.createFund') }}
-            </button>
-          </div>
-        </form>
-      </ConsolePanel>
-
-      <ConsolePanel :title="t('wallet.fundsListTitle')">
-        <div v-if="funds.length" class="space-y-2.5">
-          <div
-            v-for="fund in funds"
-            :key="fund.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
+      <ConsolePanel :icon="Currency16" :title="t('wallet.fundsListTitle')">
+        <div v-if="funds.length" class="space-y-2">
+          <div v-for="fund in funds" :key="fund.id" class="row-tile flex-wrap text-xs">
+            <span class="icon-tile" aria-hidden="true">
+              <Currency16 />
+            </span>
+            <div class="min-w-0 flex-1">
               <p class="font-mono text-base-content tabular-nums">
                 {{ fund.total_amount }} {{ fund.currency }} · {{ fund.amount_of_splits }}
                 {{ t('wallet.splits') }}
@@ -141,8 +123,72 @@ onMounted(load)
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('wallet.noFunds') }}</p>
+        <EmptyState
+          v-else
+          :icon="Currency16"
+          :title="t('wallet.fundsListTitle')"
+          :body="t('wallet.noFunds')"
+        >
+          <button type="button" class="btn btn-primary btn-sm" @click="fundOpen = true">
+            {{ t('wallet.createFund') }}
+          </button>
+        </EmptyState>
       </ConsolePanel>
     </div>
+
+    <dialog
+      v-if="fundOpen"
+      class="modal modal-open"
+      aria-modal="true"
+      aria-labelledby="create-fund-title"
+    >
+      <div class="modal-box max-w-lg overflow-hidden p-0">
+        <div class="bg-base-200/40 px-6 py-5">
+          <h2 id="create-fund-title" class="text-sm font-semibold text-base-content">
+            {{ t('wallet.createFundTitle') }}
+          </h2>
+        </div>
+        <form class="px-6 py-5" @submit.prevent="createFund">
+          <div class="grid gap-3 sm:grid-cols-2">
+            <TextField id="fund-currency" v-model="form.currency" :label="t('wallet.currency')" />
+            <TextField id="fund-amount" v-model="form.total_amount" :label="t('wallet.amount')" />
+            <TextField
+              id="fund-splits"
+              v-model="form.amount_of_splits"
+              :label="t('wallet.splits')"
+            />
+            <TextField
+              id="fund-message"
+              v-model="form.message"
+              root-class="sm:col-span-2"
+              :label="t('wallet.remark')"
+            />
+          </div>
+          <div class="mt-5 flex justify-end gap-2">
+            <button
+              type="button"
+              class="btn btn-ghost btn-sm"
+              :disabled="busy"
+              @click="fundOpen = false"
+            >
+              {{ t('common.cancel') }}
+            </button>
+            <button
+              type="submit"
+              class="btn btn-primary btn-sm"
+              :disabled="busy || !form.total_amount.trim()"
+            >
+              {{ busy ? t('common.saving') : t('wallet.createFund') }}
+            </button>
+          </div>
+        </form>
+      </div>
+      <button
+        type="button"
+        class="modal-backdrop bg-black/60"
+        :aria-label="t('common.close')"
+        @click="fundOpen = false"
+      />
+    </dialog>
   </div>
 </template>

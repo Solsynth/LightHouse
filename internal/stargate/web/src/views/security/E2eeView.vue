@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Email16, Group16, Locked16 } from '@carbon/icons-vue'
 
 import { e2eeApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -9,6 +10,7 @@ import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
 import SecurityNav from '@/components/SecurityNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -50,7 +52,7 @@ onMounted(load)
     <LoadingSkeleton v-if="loading" :rows="3" :columns="[3, 2]" />
 
     <div v-else class="space-y-6">
-      <ConsolePanel :title="t('e2ee.kpStatusTitle')">
+      <ConsolePanel :icon="Locked16" :title="t('e2ee.kpStatusTitle')">
         <div v-if="kpStatus" class="space-y-3 text-xs">
           <p :class="kpStatus.needs_more_kps ? 'text-warning' : 'text-success'">
             {{ kpStatus.needs_more_kps ? t('e2ee.needsMoreKps') : t('e2ee.kpsHealthy') }}
@@ -59,7 +61,7 @@ onMounted(load)
             <div
               v-for="dev in kpStatus.devices_needing_kps"
               :key="dev.device_id"
-              class="flex items-center justify-between rounded-chip bg-raised px-3.5 py-2.5"
+              class="row-tile justify-between"
             >
               <span class="font-mono text-base-content">
                 {{ dev.device_label || dev.device_id }}
@@ -73,21 +75,22 @@ onMounted(load)
         <p v-else class="text-xs text-faint">—</p>
       </ConsolePanel>
 
-      <ConsolePanel :title="t('e2ee.pendingEnvelopesTitle')">
+      <ConsolePanel :icon="Email16" :title="t('e2ee.pendingEnvelopesTitle')">
         <div v-if="envelopes.length" class="space-y-2">
-          <div
-            v-for="env in envelopes"
-            :key="env.id"
-            class="flex items-center justify-between rounded-chip bg-raised px-3.5 py-2.5 text-xs"
-          >
+          <div v-for="env in envelopes" :key="env.id" class="row-tile justify-between text-xs">
             <span class="font-mono text-base-content">{{ env.group_id || env.id }}</span>
             <span class="text-2xs text-faint">{{ relative(env.created_at) }}</span>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('e2ee.noPendingEnvelopes') }}</p>
+        <EmptyState
+          v-else
+          :icon="Email16"
+          :title="t('e2ee.pendingEnvelopesTitle')"
+          :body="t('e2ee.noPendingEnvelopes')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="reshare.length" :title="t('e2ee.reshareTitle')">
+      <ConsolePanel v-if="reshare.length" :icon="Group16" :title="t('e2ee.reshareTitle')">
         <p class="text-xs text-warning">{{ reshare.length }}</p>
       </ConsolePanel>
     </div>

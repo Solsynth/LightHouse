@@ -1,7 +1,16 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { WarningAlt16 } from '@carbon/icons-vue'
+import {
+  Camera16,
+  Edit16,
+  Star16,
+  Time16,
+  User16,
+  UserAvatar16,
+  UserAvatar32,
+  WarningAlt16,
+} from '@carbon/icons-vue'
 import { useRouter } from 'vue-router'
 
 import { useSessionStore } from '@/stores/session'
@@ -12,9 +21,9 @@ import type { AccountStatus, Profile } from '@/lib/api/types'
 import { age, utcStamp } from '@/lib/format'
 import { installMediaElements } from '@/lib/media'
 import { pickImage } from '@/lib/picker'
-import PageHeader from '@/components/PageHeader.vue'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import CopyButton from '@/components/CopyButton.vue'
 import TextField from '@/components/TextField.vue'
 
 // Register the shared element library before the first render.
@@ -41,6 +50,7 @@ const deleteOpen = ref(false)
 const deleteConfirm = ref('')
 const deleting = ref(false)
 const deleteError = ref('')
+const statusOpen = ref(false)
 const router = useRouter()
 
 const currentStatus = ref<AccountStatus | null>(null)
@@ -72,6 +82,7 @@ async function saveStatus() {
       ? await statusApi.update(payload)
       : await statusApi.create(payload)
     notice.ok(t('account.noticeStatusSaved'))
+    statusOpen.value = false
   } catch (caught) {
     notice.fail(caught instanceof Error ? caught.message : t('errors.requestFailed'))
   } finally {
@@ -87,11 +98,20 @@ async function clearStatus() {
     statusLabel.value = ''
     statusSymbol.value = ''
     notice.ok(t('account.noticeStatusCleared'))
+    statusOpen.value = false
   } catch (caught) {
     notice.fail(caught instanceof Error ? caught.message : t('errors.requestFailed'))
   } finally {
     statusBusy.value = false
   }
+}
+
+function openStatus() {
+  if (!currentStatus.value) {
+    statusLabel.value = ''
+    statusSymbol.value = ''
+  }
+  statusOpen.value = true
 }
 
 const profile = computed<Profile | undefined>(() => session.account?.profile)
@@ -103,19 +123,38 @@ const displayName = computed(() => {
   return parts.length ? parts.join(' ') : (session.account?.name ?? '—')
 })
 
-const completion = computed(() => {
+/**
+ * The profile fields, in the order the data sheet reads them. The hero's
+ * completeness meter draws one tick per entry, so the number always explains
+ * itself: six fields, the filled ticks are the ones the account still has.
+ */
+const completionFields = computed(() => {
   const value = profile.value
-  if (!value) return 0
-  const fields = [
-    value.first_name,
-    value.last_name,
-    value.bio,
-    value.location,
-    value.pronouns,
-    value.birthday,
+  return [
+    { key: 'first_name', label: t('account.firstName'), done: Boolean(value?.first_name) },
+    { key: 'last_name', label: t('account.lastName'), done: Boolean(value?.last_name) },
+    { key: 'bio', label: t('account.bio'), done: Boolean(value?.bio) },
+    { key: 'location', label: t('account.location'), done: Boolean(value?.location) },
+    { key: 'pronouns', label: t('account.pronouns'), done: Boolean(value?.pronouns) },
+    { key: 'birthday', label: t('account.birthday'), done: Boolean(value?.birthday) },
   ]
-  return Math.round((fields.filter(Boolean).length / fields.length) * 100)
 })
+
+const completion = computed(() => {
+  const fields = completionFields.value
+  return Math.round((fields.filter((field) => field.done).length / fields.length) * 100)
+})
+
+/** Only the profile facts the account actually filled in, as hero chips. */
+const metaChips = computed(() => {
+  const value = profile.value
+  if (!value) return []
+  return [value.pronouns, value.location, value.time_zone].filter(
+    (entry): entry is string => Boolean(entry),
+  )
+})
+
+const memberSince = computed(() => utcStamp(session.account?.created_at).slice(0, 10))
 
 function loadForm() {
   const value = profile.value
@@ -233,194 +272,113 @@ onMounted(() => {
 
 <template>
   <div>
-    <PageHeader :title="t('account.title')" :description="t('account.description')">
-      <template #actions>
-        <button
-          v-if="!editing"
-          type="button"
-          class="btn btn-primary btn-sm"
-          @click="editing = true"
-        >
-          {{ t('account.editProfile') }}
-        </button>
-      </template>
-    </PageHeader>
+    <!--
+      The identity hero is the page. It borrows the account's own cover and
+      portrait, the way Solian's drawer does, and keeps the facts that make an
+      account recognisable in one band: handle, name, status, standing.
+    -->
+    <section class="overflow-hidden rounded-sheet bg-base-200/60">
+      <div class="relative h-32 bg-tint sm:h-44">
+        <sk-media
+          v-if="profile?.background?.id"
+          :file="profile.background.id"
+          class="block h-full w-full"
+        ></sk-media>
+        <span
+          v-else
+          class="brand-mark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
+          aria-hidden="true"
+        />
+        <div
+          class="absolute inset-0 bg-gradient-to-t from-base-200/85 via-base-200/10 to-transparent"
+        />
+      </div>
 
-    <AccountNav />
+      <div class="px-5 pb-5 sm:px-7 sm:pb-6">
+        <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+          <div
+            class="-mt-11 size-22 shrink-0 overflow-hidden rounded-card bg-base-300 ring-4 ring-base-200 sm:-mt-12 sm:size-24"
+          >
+            <sk-media
+              v-if="profile?.picture?.id"
+              :file="profile.picture.id"
+              class="block h-full w-full"
+            ></sk-media>
+            <span v-else class="grid h-full w-full place-items-center text-faint">
+              <UserAvatar32 aria-hidden="true" />
+            </span>
+          </div>
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <div class="space-y-6">
-        <ConsolePanel :title="t('account.liveStatus')">
-          <form class="flex flex-wrap items-end gap-3" @submit.prevent="saveStatus">
-            <TextField
-              id="status-symbol"
-              v-model="statusSymbol"
-              root-class="w-24"
-              :label="t('account.statusSymbol')"
-              placeholder="✨"
-            />
-            <TextField
-              id="status-label"
-              v-model="statusLabel"
-              root-class="min-w-[200px] flex-1"
-              :label="t('account.statusLabel')"
-              :placeholder="t('account.statusPlaceholder')"
-            />
-            <div class="flex items-center gap-2">
-              <button type="submit" class="btn btn-primary btn-field" :disabled="statusBusy">
-                {{ t('common.save') }}
-              </button>
-              <button
-                v-if="currentStatus"
-                type="button"
-                class="btn btn-ghost btn-field text-error"
-                :disabled="statusBusy"
-                @click="clearStatus"
-              >
-                {{ t('common.clear') }}
-              </button>
-            </div>
-          </form>
-        </ConsolePanel>
-
-        <!-- Profile art is a Drive reference: the picker chooses the file,
-             the profile patch stores its id. -->
-        <ConsolePanel :title="t('account.art')">
-          <div class="grid gap-5 sm:grid-cols-[104px_minmax(0,1fr)]">
-            <div class="space-y-3">
-              <div
-                class="grid h-[104px] w-[104px] place-items-center overflow-hidden rounded-card bg-base-300"
-              >
-                <!-- The picture is a Drive file id: sk-media resolves it and
-                     draws an image, so this panel and every other art surface
-                     share one renderer. -->
-                <sk-media
-                  v-if="profile?.picture?.id"
-                  :file="profile.picture.id"
-                  class="block h-full w-full"
-                ></sk-media>
-                <span v-else class="text-2xs text-faint">{{ t('account.noPicture') }}</span>
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  :disabled="artBusy !== null"
-                  @click="chooseArt('picture')"
-                >
-                  {{ artBusy === 'picture' ? t('account.choosing') : t('account.choosePicture') }}
-                </button>
-                <button
-                  v-if="profile?.picture"
-                  type="button"
-                  class="btn btn-ghost btn-xs text-dim hover:text-error"
-                  :disabled="artBusy !== null"
-                  @click="clearArt('picture')"
-                >
-                  {{ t('common.remove') }}
-                </button>
-              </div>
-            </div>
-
-            <div class="space-y-3">
-              <div
-                class="grid h-[104px] place-items-center overflow-hidden rounded-card bg-base-300"
-              >
-                <sk-media
-                  v-if="profile?.background?.id"
-                  :file="profile.background.id"
-                  class="block h-full w-full"
-                ></sk-media>
-                <span v-else class="text-2xs text-faint">{{ t('account.noBackground') }}</span>
-              </div>
-              <div class="flex flex-wrap gap-1.5">
-                <button
-                  type="button"
-                  class="btn btn-ghost btn-xs"
-                  :disabled="artBusy !== null"
-                  @click="chooseArt('background')"
-                >
-                  {{
-                    artBusy === 'background' ? t('account.choosing') : t('account.chooseBackground')
-                  }}
-                </button>
-                <button
-                  v-if="profile?.background"
-                  type="button"
-                  class="btn btn-ghost btn-xs text-dim hover:text-error"
-                  :disabled="artBusy !== null"
-                  @click="clearArt('background')"
-                >
-                  {{ t('common.remove') }}
-                </button>
-              </div>
+          <div class="min-w-0 flex-1 pt-3">
+            <p class="text-2xs text-faint">@{{ session.account?.name }}</p>
+            <h1 class="title mt-0.5 text-xl text-base-content sm:text-2xl">{{ displayName }}</h1>
+            <div v-if="metaChips.length" class="mt-2 flex flex-wrap gap-1.5">
+              <span v-for="entry in metaChips" :key="entry" class="chip">{{ entry }}</span>
             </div>
           </div>
-          <p class="mt-4 voice text-[12px] text-faint">{{ t('account.artHint') }}</p>
-        </ConsolePanel>
 
+          <div v-if="!editing" class="pt-3">
+            <button type="button" class="btn btn-primary btn-sm" @click="editing = true">
+              {{ t('account.editProfile') }}
+            </button>
+          </div>
+        </div>
+
+        <div class="mt-4 flex flex-wrap items-center gap-1.5">
+          <span class="chip">
+            <span
+              class="dot"
+              :class="session.account?.activated_at ? 'bg-success' : 'bg-warning'"
+            />
+            {{
+              session.account?.activated_at
+                ? t('account.activated')
+                : t('account.pendingActivation')
+            }}
+          </span>
+          <span class="chip">{{ t('account.level') }} {{ profile?.level ?? 0 }}</span>
+          <span v-if="session.account?.is_superuser" class="chip chip-active">
+            {{ t('account.platformAdmin') }}
+          </span>
+          <span class="chip">{{ t('account.memberSince') }} {{ memberSince }}</span>
+        </div>
+
+        <button
+          type="button"
+          class="mt-4 flex w-full items-center gap-3 rounded-card bg-raised px-4 py-3 text-left transition-colors hover:bg-raised-hover"
+          :aria-label="t('account.liveStatus')"
+          @click="openStatus"
+        >
+          <span
+            class="grid size-8 shrink-0 place-items-center rounded-chip bg-base-300/60 text-sm"
+            aria-hidden="true"
+          >
+            {{ statusSymbol || '◌' }}
+          </span>
+          <span class="min-w-0 flex-1">
+            <span class="block text-2xs text-faint">{{ t('account.liveStatus') }}</span>
+            <span
+              class="block truncate text-xs"
+              :class="statusLabel ? 'text-dim' : 'text-faint'"
+            >
+              {{ statusLabel || t('account.statusPlaceholder') }}
+            </span>
+          </span>
+          <Edit16 class="shrink-0 text-faint" aria-hidden="true" />
+        </button>
+      </div>
+    </section>
+
+    <AccountNav class="mt-6" />
+
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <div class="space-y-6">
         <ConsolePanel
-          :title="t('account.identity')"
+          :icon="User16"
+          :title="t('account.profile')"
           :note="t('account.updated', { time: age(profile?.updated_at) })"
         >
-          <dl>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5 first:pt-0">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.name') }}
-              </dt>
-              <dd class="text-xs text-base-content">{{ session.account?.name }}</dd>
-            </div>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.displayName') }}
-              </dt>
-              <dd class="text-xs text-base-content">{{ displayName }}</dd>
-            </div>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.accountId') }}
-              </dt>
-              <dd class="break-all text-xs text-dim">{{ session.account?.id }}</dd>
-            </div>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.status') }}
-              </dt>
-              <dd class="flex flex-wrap items-center gap-2 text-xs">
-                <span class="chip">
-                  <span
-                    class="dot"
-                    :class="session.account?.activated_at ? 'bg-success' : 'bg-warning'"
-                  />
-                  {{
-                    session.account?.activated_at
-                      ? t('account.activated')
-                      : t('account.pendingActivation')
-                  }}
-                </span>
-                <span v-if="session.account?.is_superuser" class="chip chip-active">
-                  {{ t('account.platformAdmin') }}
-                </span>
-              </dd>
-            </div>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.locale') }}
-              </dt>
-              <dd class="text-xs text-dim">
-                {{ session.account?.language }} · {{ session.account?.region }}
-              </dd>
-            </div>
-            <div class="grid grid-cols-[132px_minmax(0,1fr)] gap-4 py-2.5">
-              <dt class="text-2xs uppercase tracking-[0.12em] text-faint">
-                {{ t('account.memberSince') }}
-              </dt>
-              <dd class="text-xs text-dim">{{ utcStamp(session.account?.created_at) }}</dd>
-            </div>
-          </dl>
-        </ConsolePanel>
 
-        <ConsolePanel :title="t('account.profile')">
           <form v-if="editing" class="space-y-4" @submit.prevent="save">
             <div class="grid gap-4 sm:grid-cols-3">
               <TextField
@@ -453,7 +411,7 @@ onMounted(() => {
               :rows="4"
             />
 
-            <div class="mt-4 flex items-center gap-2">
+            <div class="flex items-center gap-2 pt-1">
               <button type="submit" class="btn btn-primary btn-sm" :disabled="saving">
                 {{ saving ? t('common.saving') : t('account.saveProfile') }}
               </button>
@@ -464,88 +422,264 @@ onMounted(() => {
           </form>
 
           <div v-else>
-            <p class="max-w-2xl whitespace-pre-line text-xs leading-relaxed text-dim">
+            <p class="max-w-2xl whitespace-pre-line text-[13px] leading-relaxed text-dim">
               {{ profile?.bio || t('account.noBio') }}
             </p>
-            <dl class="mt-5 grid gap-x-6 gap-y-3 sm:grid-cols-2">
-              <div class="flex justify-between pb-2 text-xs">
-                <dt class="text-faint">{{ t('account.pronouns') }}</dt>
-                <dd class="text-dim">{{ profile?.pronouns || '—' }}</dd>
+            <dl class="mt-5 grid gap-x-8 gap-y-3 sm:grid-cols-2">
+              <div class="flex items-baseline justify-between gap-4 py-1">
+                <dt class="text-2xs text-faint">{{ t('account.pronouns') }}</dt>
+                <dd class="text-xs text-dim">{{ profile?.pronouns || '—' }}</dd>
               </div>
-              <div class="flex justify-between pb-2 text-xs">
-                <dt class="text-faint">{{ t('account.location') }}</dt>
-                <dd class="text-dim">{{ profile?.location || '—' }}</dd>
+              <div class="flex items-baseline justify-between gap-4 py-1">
+                <dt class="text-2xs text-faint">{{ t('account.location') }}</dt>
+                <dd class="text-xs text-dim">{{ profile?.location || '—' }}</dd>
               </div>
-              <div class="flex justify-between pb-2 text-xs">
-                <dt class="text-faint">{{ t('account.timeZone') }}</dt>
-                <dd class="text-dim">{{ profile?.time_zone || '—' }}</dd>
+              <div class="flex items-baseline justify-between gap-4 py-1">
+                <dt class="text-2xs text-faint">{{ t('account.timeZone') }}</dt>
+                <dd class="text-xs text-dim">{{ profile?.time_zone || '—' }}</dd>
               </div>
-              <div class="flex justify-between pb-2 text-xs">
-                <dt class="text-faint">{{ t('account.birthday') }}</dt>
-                <dd class="text-dim">
+              <div class="flex items-baseline justify-between gap-4 py-1">
+                <dt class="text-2xs text-faint">{{ t('account.birthday') }}</dt>
+                <dd class="text-xs text-dim">
                   {{ profile?.birthday ? utcStamp(profile.birthday).slice(0, 10) : '—' }}
                 </dd>
               </div>
             </dl>
           </div>
         </ConsolePanel>
+
+        <!-- Profile art is a Drive reference: the picker chooses the file,
+             the profile patch stores its id. -->
+        <ConsolePanel :icon="Camera16" :title="t('account.art')" :description="t('account.artHint')">
+          <div class="grid gap-4 sm:grid-cols-2">
+            <div>
+              <div class="h-28 overflow-hidden rounded-card bg-base-300">
+                <sk-media
+                  v-if="profile?.picture?.id"
+                  :file="profile.picture.id"
+                  class="block h-full w-full"
+                ></sk-media>
+                <span v-else class="grid h-full w-full place-items-center text-2xs text-faint">
+                  {{ t('account.noPicture') }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-center justify-between gap-2">
+                <p class="text-2xs text-faint">{{ t('account.picture') }}</p>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    :disabled="artBusy !== null"
+                    @click="chooseArt('picture')"
+                  >
+                    {{ artBusy === 'picture' ? t('account.choosing') : t('common.edit') }}
+                  </button>
+                  <button
+                    v-if="profile?.picture"
+                    type="button"
+                    class="btn btn-ghost btn-xs text-dim hover:text-error"
+                    :disabled="artBusy !== null"
+                    @click="clearArt('picture')"
+                  >
+                    {{ t('common.remove') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <div class="h-28 overflow-hidden rounded-card bg-base-300">
+                <sk-media
+                  v-if="profile?.background?.id"
+                  :file="profile.background.id"
+                  class="block h-full w-full"
+                ></sk-media>
+                <span v-else class="grid h-full w-full place-items-center text-2xs text-faint">
+                  {{ t('account.noBackground') }}
+                </span>
+              </div>
+              <div class="mt-2 flex items-center justify-between gap-2">
+                <p class="text-2xs text-faint">{{ t('account.background') }}</p>
+                <div class="flex items-center gap-1">
+                  <button
+                    type="button"
+                    class="btn btn-ghost btn-xs"
+                    :disabled="artBusy !== null"
+                    @click="chooseArt('background')"
+                  >
+                    {{ artBusy === 'background' ? t('account.choosing') : t('common.edit') }}
+                  </button>
+                  <button
+                    v-if="profile?.background"
+                    type="button"
+                    class="btn btn-ghost btn-xs text-dim hover:text-error"
+                    :disabled="artBusy !== null"
+                    @click="clearArt('background')"
+                  >
+                    {{ t('common.remove') }}
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </ConsolePanel>
+
+        <ConsolePanel :icon="UserAvatar16" :title="t('account.identity')">
+          <dl class="space-y-3">
+            <div class="flex items-baseline justify-between gap-4">
+              <dt class="text-2xs text-faint">{{ t('account.name') }}</dt>
+              <dd class="font-mono text-xs text-dim">@{{ session.account?.name }}</dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-4">
+              <dt class="text-2xs text-faint">{{ t('account.displayName') }}</dt>
+              <dd class="text-xs text-dim">{{ displayName }}</dd>
+            </div>
+            <div class="flex items-center justify-between gap-4">
+              <dt class="shrink-0 text-2xs text-faint">{{ t('account.accountId') }}</dt>
+              <dd class="flex min-w-0 items-center gap-1.5">
+                <span class="truncate font-mono text-2xs text-dim">{{ session.account?.id }}</span>
+                <CopyButton :value="session.account?.id ?? ''" />
+              </dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-4">
+              <dt class="text-2xs text-faint">{{ t('account.locale') }}</dt>
+              <dd class="text-xs text-dim">
+                {{ session.account?.language }} / {{ session.account?.region }}
+              </dd>
+            </div>
+            <div class="flex items-baseline justify-between gap-4">
+              <dt class="text-2xs text-faint">{{ t('account.memberSince') }}</dt>
+              <dd class="font-mono text-2xs text-dim">{{ memberSince }}</dd>
+            </div>
+          </dl>
+        </ConsolePanel>
       </div>
 
       <div class="space-y-6">
-        <ConsolePanel :title="t('account.completenessTitle')">
-          <div class="flex items-baseline gap-2">
-            <span class="text-3xl font-normal numeric text-base-content">{{ completion }}</span>
-            <span class="text-2xs text-faint">{{ t('account.percent') }}</span>
+        <ConsolePanel
+          :icon="UserAvatar16"
+          :title="t('account.completenessTitle')"
+          :note="`${completion}%`"
+        >
+          <div class="flex gap-1" role="img" :aria-label="`${completion}%`">
+            <span
+              v-for="field in completionFields"
+              :key="field.key"
+              class="h-1.5 flex-1 rounded-full"
+              :class="field.done ? 'bg-primary' : 'bg-base-300'"
+              :title="field.label"
+            />
           </div>
-          <div class="mt-3 h-px w-full bg-line">
-            <div class="h-px bg-primary" :style="{ width: `${completion}%` }" />
-          </div>
-          <p class="mt-3 voice text-[12px] text-faint">
+          <p class="mt-3 text-2xs leading-relaxed text-faint">
             {{ t('account.completenessHint') }}
           </p>
         </ConsolePanel>
 
-        <ConsolePanel :title="t('account.standing')">
+        <ConsolePanel :icon="Star16" :title="t('account.standing')">
           <dl class="space-y-3">
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.level') }}</dt>
-              <dd class="tabular-nums text-dim">{{ profile?.level ?? 0 }}</dd>
+              <dd class="numeric text-dim">{{ profile?.level ?? 0 }}</dd>
             </div>
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.experience') }}</dt>
-              <dd class="tabular-nums text-dim">{{ profile?.experience ?? 0 }}</dd>
+              <dd class="numeric text-dim">{{ profile?.experience ?? 0 }}</dd>
             </div>
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.socialCredits') }}</dt>
-              <dd class="tabular-nums text-dim">{{ profile?.social_credits ?? 0 }}</dd>
+              <dd class="numeric text-dim">{{ profile?.social_credits ?? 0 }}</dd>
             </div>
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.perkLevel') }}</dt>
-              <dd class="tabular-nums text-dim">{{ session.account?.perk_level ?? 0 }}</dd>
+              <dd class="numeric text-dim">{{ session.account?.perk_level ?? 0 }}</dd>
             </div>
           </dl>
         </ConsolePanel>
 
-        <ConsolePanel :title="t('account.lastSeen')">
+        <ConsolePanel :icon="Time16" :title="t('account.lastSeen')">
           <p class="text-xs text-dim">
             {{ t('account.lastSeenAgo', { time: age(profile?.last_seen_at) }) }}
           </p>
-          <p class="mt-1 text-2xs text-faint">
-            {{ t('account.lastSeenHint') }}
-          </p>
-          <p v-if="profile?.last_seen_at" class="mt-3 text-2xs text-faint">
+          <p v-if="profile?.last_seen_at" class="mt-1 font-mono text-2xs text-faint">
             {{ utcStamp(profile.last_seen_at) }}
+          </p>
+          <p class="mt-3 text-2xs leading-relaxed text-faint">
+            {{ t('account.lastSeenHint') }}
           </p>
         </ConsolePanel>
 
-        <ConsolePanel :title="t('account.dangerZone')">
-          <p class="voice text-[12px]">{{ t('account.dangerZoneHint') }}</p>
+        <ConsolePanel :icon="WarningAlt16" tone="danger" :title="t('account.dangerZone')">
+          <p class="text-xs leading-relaxed text-dim">{{ t('account.dangerZoneHint') }}</p>
           <button type="button" class="btn btn-error btn-sm mt-4 w-full" @click="openDelete">
             {{ t('account.deleteAccount') }}
           </button>
         </ConsolePanel>
       </div>
     </div>
+
+    <dialog
+      v-if="statusOpen"
+      class="modal modal-open"
+      aria-modal="true"
+      aria-labelledby="status-title"
+    >
+      <div class="modal-box max-w-md overflow-hidden p-0">
+        <div class="bg-base-200/40 px-6 py-5">
+          <h2 id="status-title" class="text-sm font-semibold text-base-content">
+            {{ t('account.liveStatus') }}
+          </h2>
+        </div>
+        <form class="px-6 py-5" @submit.prevent="saveStatus">
+          <div class="flex items-end gap-3">
+            <TextField
+              id="status-symbol"
+              v-model="statusSymbol"
+              root-class="w-20"
+              :label="t('account.statusSymbol')"
+              placeholder="✨"
+            />
+            <TextField
+              id="status-label"
+              v-model="statusLabel"
+              root-class="min-w-0 flex-1"
+              :label="t('account.statusLabel')"
+              :placeholder="t('account.statusPlaceholder')"
+            />
+          </div>
+          <div class="mt-5 flex items-center justify-between gap-2">
+            <button
+              v-if="currentStatus"
+              type="button"
+              class="btn btn-ghost btn-sm text-error"
+              :disabled="statusBusy"
+              @click="clearStatus"
+            >
+              {{ t('common.clear') }}
+            </button>
+            <span v-else />
+            <div class="flex items-center gap-2">
+              <button
+                type="button"
+                class="btn btn-ghost btn-sm"
+                :disabled="statusBusy"
+                @click="statusOpen = false"
+              >
+                {{ t('common.cancel') }}
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" :disabled="statusBusy">
+                {{ statusBusy ? t('common.saving') : t('common.save') }}
+              </button>
+            </div>
+          </div>
+        </form>
+      </div>
+      <button
+        type="button"
+        class="modal-backdrop bg-black/60"
+        :aria-label="t('common.close')"
+        @click="statusOpen = false"
+      />
+    </dialog>
 
     <dialog
       v-if="deleteOpen"

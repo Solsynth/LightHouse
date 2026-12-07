@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { SettingsAdjust16, UserProfile16 } from '@carbon/icons-vue'
 
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
@@ -72,8 +73,8 @@ onMounted(load)
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <ConsolePanel :title="t('preferences.mode')">
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+      <ConsolePanel :icon="SettingsAdjust16" :title="t('preferences.mode')">
         <LoadingSkeleton v-if="loading" variant="rows" :rows="3" :rules="false" />
 
         <fieldset v-else class="space-y-2">
@@ -113,7 +114,7 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <ConsolePanel :title="t('preferences.currentSession')">
+      <ConsolePanel :icon="UserProfile16" :title="t('preferences.currentSession')">
         <dl class="space-y-3 text-xs">
           <div class="flex items-baseline justify-between">
             <dt class="text-faint">{{ t('preferences.signedInAs') }}</dt>

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Edit16, TrashCan16 } from '@carbon/icons-vue'
+import { Certificate16, Edit16, Terminal16, TrashCan16 } from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
 import { keysApi } from '@/lib/api'
@@ -10,6 +10,7 @@ import type { PGPKey, SSHKey } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -161,19 +162,26 @@ onMounted(load)
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
     <ConsolePanel
+      :icon="Terminal16"
       :title="t('keys.sshPanel')"
       :note="loading ? undefined : countNote(sshKeys.length)"
     >
       <LoadingSkeleton v-if="loading" variant="rows" :rows="2" />
-      <p v-else-if="!sshKeys.length" class="voice py-4 text-[12px]">
-        {{ t('keys.emptySsh') }}
-      </p>
-      <ul v-else>
-        <li
-          v-for="key in sshKeys"
-          :key="key.id"
-          class="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
-        >
+      <EmptyState
+        v-else-if="!sshKeys.length"
+        :icon="Terminal16"
+        :title="t('keys.sshPanel')"
+        :body="t('keys.emptySsh')"
+      >
+        <button type="button" class="btn btn-primary btn-sm" @click="openAdd('ssh')">
+          {{ t('keys.addSsh') }}
+        </button>
+      </EmptyState>
+      <ul v-else class="space-y-2">
+        <li v-for="key in sshKeys" :key="key.id" class="row-tile">
+          <span class="icon-tile">
+            <Terminal16 aria-hidden="true" />
+          </span>
           <div class="min-w-0 flex-1">
             <p class="text-xs text-base-content">{{ keyName('ssh', key) }}</p>
             <p class="mt-1 text-2xs text-faint">
@@ -200,19 +208,26 @@ onMounted(load)
 
     <ConsolePanel
       class="mt-5"
+      :icon="Certificate16"
       :title="t('keys.pgpPanel')"
       :note="loading ? undefined : countNote(pgpKeys.length)"
     >
       <LoadingSkeleton v-if="loading" variant="rows" :rows="2" />
-      <p v-else-if="!pgpKeys.length" class="voice py-4 text-[12px]">
-        {{ t('keys.emptyPgp') }}
-      </p>
-      <ul v-else>
-        <li
-          v-for="key in pgpKeys"
-          :key="key.id"
-          class="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
-        >
+      <EmptyState
+        v-else-if="!pgpKeys.length"
+        :icon="Certificate16"
+        :title="t('keys.pgpPanel')"
+        :body="t('keys.emptyPgp')"
+      >
+        <button type="button" class="btn btn-ghost btn-sm" @click="openAdd('pgp')">
+          {{ t('keys.addPgp') }}
+        </button>
+      </EmptyState>
+      <ul v-else class="space-y-2">
+        <li v-for="key in pgpKeys" :key="key.id" class="row-tile">
+          <span class="icon-tile">
+            <Certificate16 aria-hidden="true" />
+          </span>
           <div class="min-w-0 flex-1">
             <p class="text-xs text-base-content">{{ keyName('pgp', key) }}</p>
             <p class="mt-1 text-2xs text-faint">

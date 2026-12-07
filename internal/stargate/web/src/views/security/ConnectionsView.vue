@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { Unlink16, View16, ViewOff16 } from '@carbon/icons-vue'
+import { Link16, Plug16, Unlink16, View16, ViewOff16 } from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
 import { appApi, authApi } from '@/lib/api'
@@ -11,6 +11,7 @@ import type { Connection } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import IconButton from '@/components/IconButton.vue'
 import ProviderMark from '@/components/ProviderMark.vue'
@@ -123,26 +124,28 @@ onMounted(async () => {
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
     <ConsolePanel
+      :icon="Link16"
       :title="t('connections.panelTitle')"
       :note="loading ? undefined : t('connections.note', { n: connections.length })"
     >
       <LoadingSkeleton v-if="loading" variant="rows" :rows="3" />
-      <p v-else-if="!connections.length" class="voice py-4 text-[12px]">
-        {{ t('connections.empty') }}
-      </p>
+      <EmptyState
+        v-else-if="!connections.length"
+        :icon="Link16"
+        :title="t('connections.panelTitle')"
+        :body="t('connections.empty')"
+      />
 
       <ul v-else class="flex flex-col gap-2">
-        <li
-          v-for="connection in connections"
-          :key="connection.id"
-          class="flex flex-wrap items-center justify-between gap-3 rounded-card bg-base-200/40 p-3.5"
-        >
-          <div>
+        <li v-for="connection in connections" :key="connection.id" class="row-tile">
+          <span class="icon-tile" aria-hidden="true">
+            <ProviderMark :provider="connection.provider" />
+          </span>
+          <div class="min-w-0 flex-1">
             <div class="flex flex-wrap items-center gap-2">
-              <span class="flex items-center gap-2 text-xs text-base-content">
-                <ProviderMark :provider="connection.provider" />
-                {{ providerLabel(connection.provider) }}
-              </span>
+              <span class="text-xs text-base-content">{{
+                providerLabel(connection.provider)
+              }}</span>
               <span class="chip">{{ connection.provided_identifier }}</span>
               <span v-if="connection.is_public" class="chip">
                 {{ t('connections.public') }}
@@ -155,7 +158,7 @@ onMounted(async () => {
               {{ t('connections.lastUsedAt', { time: relative(connection.last_used_at) }) }}
             </p>
           </div>
-          <div class="flex items-center gap-1">
+          <div class="flex shrink-0 items-center gap-1">
             <IconButton
               :label="connection.is_public ? t('connections.hide') : t('connections.showPublicly')"
               :disabled="busy"
@@ -181,10 +184,11 @@ onMounted(async () => {
     <ConsolePanel
       v-if="connectable.length"
       class="mt-4"
+      :icon="Plug16"
       :title="t('connections.availableTitle')"
+      :description="t('connections.availableIntro')"
       :note="t('connections.availableNote', { n: connectable.length })"
     >
-      <p class="voice pb-3 text-[12px]">{{ t('connections.availableIntro') }}</p>
       <div class="grid grid-cols-2 gap-2">
         <a
           v-for="provider in connectable"

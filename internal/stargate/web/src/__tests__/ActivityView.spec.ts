@@ -7,7 +7,7 @@ import { i18n } from '@/lib/i18n'
 import type { ActionLogSummary } from '@/lib/api/types'
 
 vi.mock('@/lib/api', () => ({
-  activityApi: { summary: vi.fn() },
+  activityApi: { summary: vi.fn<() => Promise<ActionLogSummary>>() },
 }))
 
 const summaryMock = vi.mocked(activityApi.summary)

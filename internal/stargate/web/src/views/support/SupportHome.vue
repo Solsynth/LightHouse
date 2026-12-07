@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import { RouterLink } from 'vue-router'
+import { Add16, Document16, HelpDesk16 } from '@carbon/icons-vue'
 
 import { ticketStatusLabel } from '@/lib/enums'
 import { TICKET_STATUS, statusRail } from '@/lib/tickets'
@@ -8,9 +9,9 @@ import { TICKET_STATUS, statusRail } from '@/lib/tickets'
 const { t } = useI18n()
 
 const quick = [
-  { type: 1, key: 'bug' },
-  { type: 3, key: 'billing' },
-  { type: 2, key: 'feature' },
+  { type: 1, key: 'bug', icon: HelpDesk16 },
+  { type: 3, key: 'billing', icon: Document16 },
+  { type: 2, key: 'feature', icon: Add16 },
 ]
 
 const statusKeys: Record<number, string> = {
@@ -44,17 +45,22 @@ const statuses = [
     <h3 class="mt-7 text-sm font-semibold text-base-content">
       {{ t('support.home.startHeading') }}
     </h3>
-    <ul class="mt-2 divide-y divide-line-soft">
+    <ul class="mt-2 space-y-2">
       <li v-for="entry in quick" :key="entry.key">
         <RouterLink
           :to="{ name: 'support-new', query: { type: entry.type } }"
-          class="block rounded-chip px-2 py-3 transition-colors hover:bg-base-300/50"
+          class="row-tile"
         >
-          <span class="text-[13px] font-semibold text-base-content">
-            {{ t(`support.home.quick.${entry.key}`) }}
+          <span class="icon-tile" aria-hidden="true">
+            <component :is="entry.icon" />
           </span>
-          <span class="mt-0.5 block text-2xs text-faint">
-            {{ t(`support.home.quick.${entry.key}Detail`) }}
+          <span class="min-w-0 flex-1">
+            <span class="block text-[13px] font-semibold text-base-content">
+              {{ t(`support.home.quick.${entry.key}`) }}
+            </span>
+            <span class="mt-0.5 block text-2xs text-faint">
+              {{ t(`support.home.quick.${entry.key}Detail`) }}
+            </span>
           </span>
         </RouterLink>
       </li>

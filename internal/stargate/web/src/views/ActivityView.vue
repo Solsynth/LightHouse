@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Renew16 } from '@carbon/icons-vue'
+import { Activity16, Renew16, Time16 } from '@carbon/icons-vue'
 
 import { activityApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -9,6 +9,7 @@ import type { ActionLogSummary } from '@/lib/api/types'
 import { relative } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import IconButton from '@/components/IconButton.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
@@ -132,6 +133,7 @@ onMounted(load)
 
     <ConsolePanel
       class="mt-6"
+      :icon="Activity16"
       :title="t('activity.breakdown')"
       :note="t('activity.breakdownNote', { n: windowTotal })"
     >
@@ -153,9 +155,12 @@ onMounted(load)
 
       <LoadingSkeleton v-if="loading" :rows="5" :columns="[4, 1]" header />
 
-      <p v-else-if="!groups.length" class="voice py-6 text-[12px]">
-        {{ t('activity.empty') }}
-      </p>
+      <EmptyState
+        v-else-if="!groups.length"
+        :icon="Activity16"
+        :title="t('activity.breakdown')"
+        :body="t('activity.empty')"
+      />
 
       <ul v-else class="divide-y divide-line-soft">
         <li
@@ -186,6 +191,7 @@ onMounted(load)
 
     <ConsolePanel
       class="mt-6"
+      :icon="Time16"
       :title="t('activity.timeline')"
       :note="t('activity.timelineNote', { n: windowTotal })"
     >
@@ -206,7 +212,12 @@ onMounted(load)
         <span>{{ series[0]?.key }}</span>
         <span>{{ series[series.length - 1]?.key }}</span>
       </div>
-      <p v-else class="voice py-6 text-[12px]">{{ t('activity.empty') }}</p>
+      <EmptyState
+        v-else
+        :icon="Time16"
+        :title="t('activity.timeline')"
+        :body="t('activity.empty')"
+      />
     </ConsolePanel>
   </div>
 </template>

@@ -8,10 +8,12 @@ import {
   Edit16,
   Favorite16,
   FavoriteFilled16,
+  Friendship16,
   Locked16,
   Notification16,
   NotificationOff16,
   Renew16,
+  Time16,
   Unlocked16,
   UserFollow16,
   UserMinus16,
@@ -27,6 +29,7 @@ import { relative, remaining, utcStamp } from '@/lib/format'
 import AccountAvatar from '@/components/AccountAvatar.vue'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -446,18 +449,24 @@ onMounted(load)
 
     <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <ConsolePanel
+        :icon="Friendship16"
         :title="panelTitle"
         :note="loading ? undefined : t('relationships.totalNote', { n: current.length })"
       >
         <LoadingSkeleton v-if="loading" variant="rows" :rows="4" />
 
-        <p v-else-if="!current.length" class="voice py-6">{{ emptyCopy }}</p>
+        <EmptyState
+          v-else-if="!current.length"
+          :icon="Friendship16"
+          :title="panelTitle"
+          :body="emptyCopy"
+        />
 
-        <ul v-else>
+        <ul v-else class="space-y-0.5">
           <li
             v-for="row in current"
             :key="row.related_id"
-            class="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
+            class="row-flat flex-wrap items-start justify-between gap-3 transition-colors hover:bg-base-200/40"
           >
             <div class="flex min-w-0 flex-1 items-start gap-3">
               <AccountAvatar :account="counterpart(row)" />
@@ -520,11 +529,11 @@ onMounted(load)
                     {{ t('relationships.lapses', { time: remaining(row.expired_at) }) }}
                   </span>
                 </div>
-                <p class="mt-1 text-2xs text-faint">
+                <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-2xs text-faint">
                   <span v-if="counterpart(row)">@{{ counterpart(row)!.name }}</span>
-                  <template v-if="row.created_at">
-                    · {{ t('relationships.since', { time: relative(row.created_at) }) }}
-                  </template>
+                  <span v-if="row.created_at">
+                    {{ t('relationships.since', { time: relative(row.created_at) }) }}
+                  </span>
                 </p>
               </div>
             </div>
@@ -632,7 +641,7 @@ onMounted(load)
       </ConsolePanel>
 
       <div class="space-y-6">
-        <ConsolePanel :title="t('relationships.find')">
+        <ConsolePanel :icon="UserFollow16" :title="t('relationships.find')">
           <form @submit.prevent="search">
             <div class="flex items-start gap-2">
               <TextField
@@ -657,11 +666,7 @@ onMounted(load)
           <template v-else-if="searched">
             <p v-if="!results.length" class="voice mt-4">{{ t('relationships.noResults') }}</p>
             <ul v-else class="mt-3 flex flex-col gap-2">
-              <li
-                v-for="account in results"
-                :key="account.id"
-                class="flex items-start gap-3 rounded-card bg-base-200/40 p-3"
-              >
+              <li v-for="account in results" :key="account.id" class="row-tile items-start">
                 <AccountAvatar :account="account" />
                 <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
                   <div class="min-w-0">
@@ -699,15 +704,21 @@ onMounted(load)
         </ConsolePanel>
 
         <ConsolePanel
+          :icon="Time16"
           :title="t('relationships.sentRequests')"
           :note="t('relationships.totalNote', { n: outgoing.length })"
         >
-          <p v-if="!outgoing.length" class="voice">{{ t('relationships.emptySent') }}</p>
-          <ul v-else class="space-y-2.5">
+          <EmptyState
+            v-if="!outgoing.length"
+            :icon="Time16"
+            :title="t('relationships.sentRequests')"
+            :body="t('relationships.emptySent')"
+          />
+          <ul v-else class="space-y-2">
             <li
               v-for="row in outgoing"
               :key="row.related_id"
-              class="flex items-center justify-between gap-3"
+              class="row-tile"
             >
               <div class="flex min-w-0 items-center gap-3">
                 <AccountAvatar :account="counterpart(row)" />

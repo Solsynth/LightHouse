@@ -1,7 +1,14 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ChevronLeft16, ChevronRight16, Close16, Renew16 } from '@carbon/icons-vue'
+import {
+  ChevronLeft16,
+  ChevronRight16,
+  Close16,
+  Renew16,
+  Security16,
+  Time16,
+} from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
 import { sessionApi } from '@/lib/api'
@@ -11,6 +18,7 @@ import { describeAgent, place, relative, remaining, shortId, utcStamp } from '@/
 import { sessionTypeLabel } from '@/lib/enums'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
@@ -80,12 +88,19 @@ onMounted(load)
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
-    <ConsolePanel :title="t('sessions.activeSessions')" :note="t('sessions.note', { total })">
+    <ConsolePanel
+      :icon="Security16"
+      :title="t('sessions.activeSessions')"
+      :note="t('sessions.note', { total })"
+    >
       <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2, 2, 2, 1]" header />
 
-      <p v-else-if="!sessions.length" class="voice py-6">
-        {{ t('sessions.empty') }}
-      </p>
+      <EmptyState
+        v-else-if="!sessions.length"
+        :icon="Time16"
+        :title="t('sessions.activeSessions')"
+        :body="t('sessions.empty')"
+      />
 
       <div v-else class="table-bleed overflow-x-auto">
         <table class="ledger">

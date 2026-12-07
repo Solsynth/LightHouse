@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Calendar16, Checkmark16, Gift16, Star16 } from '@carbon/icons-vue'
 
 import { accountEventsApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -9,6 +10,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -24,10 +26,20 @@ const fortune = ref<FortuneSaying | null>(null)
 const events = ref<CalendarEvent[]>([])
 const notableDays = ref<NotableDay[]>([])
 
+/**
+ * A local `datetime-local` value. Seeding the control with the current minute
+ * is what makes its floating caption rise: an empty native date control draws
+ * its own format hint on the value line, which the caption would sit on top of.
+ */
+function localDateTime(date = new Date()): string {
+  const pad = (value: number) => String(value).padStart(2, '0')
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+}
+
 const newEvent = ref({
   title: '',
   description: '',
-  start_at: '',
+  start_at: localDateTime(),
 })
 
 async function load() {
@@ -78,7 +90,7 @@ async function createEvent() {
       description: newEvent.value.description.trim() || undefined,
       start_at: newEvent.value.start_at || new Date().toISOString(),
     })
-    newEvent.value = { title: '', description: '', start_at: '' }
+    newEvent.value = { title: '', description: '', start_at: localDateTime() }
     notice.ok(t('events.noticeEventCreated'))
     await load()
   } catch (caught) {
@@ -114,7 +126,7 @@ onMounted(load)
 
     <div v-else class="space-y-6">
       <div class="grid gap-6 md:grid-cols-2">
-        <ConsolePanel :title="t('events.checkInTitle')">
+        <ConsolePanel :icon="Checkmark16" :title="t('events.checkInTitle')">
           <div class="flex items-center justify-between gap-4">
             <div class="text-xs">
               <p class="text-base-content">
@@ -142,7 +154,7 @@ onMounted(load)
           </div>
         </ConsolePanel>
 
-        <ConsolePanel :title="t('events.fortuneTitle')">
+        <ConsolePanel :icon="Gift16" :title="t('events.fortuneTitle')">
           <div v-if="fortune" class="space-y-2 text-xs">
             <p class="text-base-content">“{{ fortune.content }}”</p>
             <div class="flex items-center justify-between text-2xs text-faint">
@@ -152,11 +164,15 @@ onMounted(load)
               </button>
             </div>
           </div>
-          <p v-else class="text-xs text-faint">—</p>
+          <EmptyState v-else :icon="Gift16" :title="t('events.fortuneTitle')">
+            <button type="button" class="btn btn-ghost btn-xs" @click="refreshFortune">
+              {{ t('events.anotherFortune') }}
+            </button>
+          </EmptyState>
         </ConsolePanel>
       </div>
 
-      <ConsolePanel :title="t('events.calendarTitle')">
+      <ConsolePanel :icon="Calendar16" :title="t('events.calendarTitle')">
         <form class="mb-4 grid gap-3 sm:grid-cols-3" @submit.prevent="createEvent">
           <TextField
             id="event-title"
@@ -181,13 +197,12 @@ onMounted(load)
         </form>
 
         <div v-if="events.length" class="space-y-2">
-          <div
-            v-for="ev in events"
-            :key="ev.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
-              <p class="font-medium text-base-content">{{ ev.title }}</p>
+          <div v-for="ev in events" :key="ev.id" class="row-tile">
+            <span class="icon-tile">
+              <Calendar16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-base-content">{{ ev.title }}</p>
               <p class="text-2xs text-faint">{{ ev.start_at || '—' }}</p>
             </div>
             <button
@@ -200,16 +215,22 @@ onMounted(load)
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('events.noEvents') }}</p>
+        <EmptyState
+          v-else
+          :icon="Calendar16"
+          :title="t('events.calendarTitle')"
+          :body="t('events.noEvents')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="notableDays.length" :title="t('events.notableDaysTitle')">
-        <div class="flex flex-wrap gap-2">
+      <ConsolePanel :icon="Star16" :title="t('events.notableDaysTitle')">
+        <div v-if="notableDays.length" class="flex flex-wrap gap-2">
           <span v-for="day in notableDays" :key="day.id" class="chip text-2xs">
             {{ day.title || day.name }}
             <span v-if="day.date" class="text-faint">· {{ day.date }}</span>
           </span>
         </div>
+        <EmptyState v-else :icon="Star16" :title="t('events.notableDaysTitle')" />
       </ConsolePanel>
     </div>
   </div>

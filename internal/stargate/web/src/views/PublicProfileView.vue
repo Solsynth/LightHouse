@@ -1,11 +1,19 @@
 <script setup lang="ts">
-import { UserAvatar32 } from '@carbon/icons-vue'
+import {
+  Email16,
+  Link16,
+  Location16,
+  Phone16,
+  User16,
+  UserAvatar32,
+  UserProfile16,
+} from '@carbon/icons-vue'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import ConsolePanel from '@/components/ConsolePanel.vue'
-import PageHeader from '@/components/PageHeader.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import { accountApi } from '@/lib/api'
 import { buildUrl, StargateError } from '@/lib/api/client'
 import type { Account, RelationshipSummary } from '@/lib/api/types'
@@ -147,20 +155,22 @@ watch([locale, () => account.value?.name], updateTitle)
     </div>
 
     <template v-else-if="!account">
-      <div class="px-5 py-10">
-        <PageHeader
+      <div class="mx-auto max-w-xl rounded-card bg-base-200/50">
+        <EmptyState
+          :icon="UserProfile16"
           :title="t('publicProfile.notFoundTitle')"
-          :description="t(notFound ? 'publicProfile.notFoundBody' : 'publicProfile.errorLoad')"
-        />
-        <RouterLink to="/" class="link-quiet text-xs">
-          {{ t('publicProfile.goHome') }}
-        </RouterLink>
+          :body="t(notFound ? 'publicProfile.notFoundBody' : 'publicProfile.errorLoad')"
+        >
+          <RouterLink to="/" class="link-quiet text-xs">
+            {{ t('publicProfile.goHome') }}
+          </RouterLink>
+        </EmptyState>
       </div>
     </template>
 
     <template v-else>
       <section class="bg-base-200/30">
-        <div class="relative h-36 overflow-hidden bg-base-300/50">
+        <div class="relative h-36 overflow-hidden bg-tint">
           <img
             v-if="hasBackground && !bannerFailed"
             :src="backgroundUrl"
@@ -168,12 +178,17 @@ watch([locale, () => account.value?.name], updateTitle)
             class="h-full w-full object-cover"
             @error="bannerFailed = true"
           />
+          <span
+            v-else
+            class="brand-mark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
+            aria-hidden="true"
+          />
         </div>
 
         <div class="relative px-5 pb-6">
           <div class="relative z-10 flex flex-wrap items-end gap-4">
             <div
-              class="-mt-8 h-[72px] w-[72px] shrink-0 overflow-hidden rounded-full border-2 border-base-100 bg-base-300"
+              class="-mt-11 size-22 shrink-0 overflow-hidden rounded-card bg-base-300 ring-4 ring-base-200"
             >
               <img
                 v-if="hasPicture && !avatarFailed"
@@ -194,68 +209,92 @@ watch([locale, () => account.value?.name], updateTitle)
 
           <dl
             v-if="showRelationships && summary"
-            class="mt-3 flex flex-wrap items-baseline gap-x-6 gap-y-1 text-xs"
+            class="mt-3 flex flex-wrap items-center gap-1.5"
           >
-            <div class="flex items-baseline gap-1.5">
-              <dt class="text-faint">{{ t('publicProfile.followers') }}</dt>
+            <div class="chip">
+              <dt>{{ t('publicProfile.followers') }}</dt>
               <dd class="tabular-nums text-dim">{{ summary.followers }}</dd>
             </div>
-            <div class="flex items-baseline gap-1.5">
-              <dt class="text-faint">{{ t('publicProfile.following') }}</dt>
+            <div class="chip">
+              <dt>{{ t('publicProfile.following') }}</dt>
               <dd class="tabular-nums text-dim">{{ summary.following }}</dd>
             </div>
-            <div v-if="hasMutual" class="flex items-baseline gap-1.5">
-              <dt class="text-faint">{{ t('publicProfile.mutualFriends') }}</dt>
+            <div v-if="hasMutual" class="chip">
+              <dt>{{ t('publicProfile.mutualFriends') }}</dt>
               <dd class="tabular-nums text-dim">{{ summary.mutual_friends }}</dd>
             </div>
           </dl>
 
           <div
-            class="mt-6 grid gap-6"
+            class="mt-6 grid items-start gap-6"
             :class="hasDetails ? 'lg:grid-cols-[minmax(0,1fr)_320px]' : ''"
           >
             <div class="space-y-6">
-              <ConsolePanel :title="t('publicProfile.about')">
-                <p class="voice max-w-2xl whitespace-pre-line">
-                  {{ profile?.bio || t('publicProfile.noBio') }}
-                </p>
+              <ConsolePanel :icon="User16" :title="t('publicProfile.about')">
+                <EmptyState
+                  v-if="!profile?.bio"
+                  :icon="User16"
+                  :title="t('publicProfile.about')"
+                  :body="t('publicProfile.noBio')"
+                />
+                <p v-else class="voice max-w-2xl whitespace-pre-line">{{ profile?.bio }}</p>
               </ConsolePanel>
 
-              <ConsolePanel v-if="profile?.links?.length" :title="t('publicProfile.links')">
-                <ul class="space-y-3 text-xs">
-                  <li
-                    v-for="link in profile.links"
-                    :key="link.url"
-                    class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-                  >
-                    <span class="text-faint">{{ link.name }}</span>
-                    <a
-                      :href="safeLinkHref(link.url)"
-                      class="link-quiet max-w-full truncate"
-                      target="_blank"
-                      rel="noopener noreferrer nofollow"
-                    >
-                      {{ link.url }}
-                    </a>
+              <ConsolePanel
+                v-if="profile?.links?.length"
+                :icon="Link16"
+                :title="t('publicProfile.links')"
+              >
+                <ul class="space-y-2">
+                  <li v-for="link in profile.links" :key="link.url" class="row-tile">
+                    <span class="icon-tile">
+                      <Link16 aria-hidden="true" />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-2xs text-faint">{{ link.name }}</span>
+                      <a
+                        :href="safeLinkHref(link.url)"
+                        class="link-quiet mt-0.5 block max-w-full truncate text-xs"
+                        target="_blank"
+                        rel="noopener noreferrer nofollow"
+                      >
+                        {{ link.url }}
+                      </a>
+                    </span>
                   </li>
                 </ul>
               </ConsolePanel>
 
-              <ConsolePanel v-if="publicContacts.length" :title="t('publicProfile.contacts')">
-                <ul class="space-y-3 text-xs">
-                  <li
-                    v-for="contact in publicContacts"
-                    :key="contact.id"
-                    class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1"
-                  >
-                    <span class="text-faint">{{ contactTypeLabel(contact.type) }}</span>
-                    <span class="break-all text-dim">{{ contact.content }}</span>
+              <ConsolePanel
+                v-if="publicContacts.length"
+                :icon="Email16"
+                :title="t('publicProfile.contacts')"
+              >
+                <ul class="space-y-2">
+                  <li v-for="contact in publicContacts" :key="contact.id" class="row-tile">
+                    <span class="icon-tile" aria-hidden="true">
+                      <Email16 v-if="contact.type === 0" />
+                      <Phone16 v-else-if="contact.type === 1" />
+                      <Location16 v-else />
+                    </span>
+                    <span class="min-w-0 flex-1">
+                      <span class="block text-2xs text-faint">
+                        {{ contactTypeLabel(contact.type) }}
+                      </span>
+                      <span class="mt-0.5 block break-all text-xs text-dim">
+                        {{ contact.content }}
+                      </span>
+                    </span>
                   </li>
                 </ul>
               </ConsolePanel>
             </div>
 
-            <ConsolePanel v-if="hasDetails" :title="t('publicProfile.details')">
+            <ConsolePanel
+              v-if="hasDetails"
+              :icon="UserProfile16"
+              :title="t('publicProfile.details')"
+            >
               <dl class="space-y-3 text-xs">
                 <div v-if="profile?.pronouns" class="flex items-baseline justify-between gap-4">
                   <dt class="text-faint">{{ t('publicProfile.pronouns') }}</dt>

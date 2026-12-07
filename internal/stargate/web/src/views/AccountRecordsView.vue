@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { Checkmark16, Gift16, Star16, Tag16, Trophy16 } from '@carbon/icons-vue'
 
 import { accountRecordsApi, progressionApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
@@ -12,6 +13,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
@@ -108,15 +110,14 @@ onMounted(load)
         </div>
       </div>
 
-      <ConsolePanel v-if="hasRecords" :title="t('records.badgesTitle')">
+      <ConsolePanel v-if="hasRecords" :icon="Tag16" :title="t('records.badgesTitle')">
         <div v-if="badges.length" class="space-y-2">
-          <div
-            v-for="badge in badges"
-            :key="badge.id"
-            class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-4 py-3 text-xs"
-          >
-            <div>
-              <p class="font-medium text-base-content">
+          <div v-for="badge in badges" :key="badge.id" class="row-tile">
+            <span class="icon-tile">
+              <Tag16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-base-content">
                 {{ badge.label || badge.type }}
                 <span class="ml-1.5 font-mono text-2xs text-faint">{{ badge.type }}</span>
               </p>
@@ -132,53 +133,85 @@ onMounted(load)
             </button>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('records.noBadges') }}</p>
+        <EmptyState
+          v-else
+          :icon="Tag16"
+          :title="t('records.badgesTitle')"
+          :body="t('records.noBadges')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasProgression" :title="t('records.achievementsTitle')">
+      <ConsolePanel
+        v-if="hasProgression"
+        :icon="Trophy16"
+        :title="t('records.achievementsTitle')"
+      >
         <div v-if="achievements.length" class="grid gap-2.5 sm:grid-cols-2">
           <div
             v-for="(item, idx) in achievements"
             :key="String(item.identifier ?? idx)"
-            class="rounded-chip bg-raised px-4 py-3 text-xs"
+            class="row-tile"
           >
-            <p class="font-medium text-base-content">
-              {{ item.title ?? (item.definition as Record<string, unknown>)?.title ?? item.identifier }}
-            </p>
-            <p class="mt-0.5 text-2xs text-dim">
-              {{ item.summary ?? (item.definition as Record<string, unknown>)?.summary ?? '' }}
-            </p>
+            <span class="icon-tile">
+              <Trophy16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-base-content">
+                {{ item.title ?? (item.definition as Record<string, unknown>)?.title ?? item.identifier }}
+              </p>
+              <p class="mt-0.5 text-2xs text-dim">
+                {{ item.summary ?? (item.definition as Record<string, unknown>)?.summary ?? '' }}
+              </p>
+            </div>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('records.noAchievements') }}</p>
+        <EmptyState
+          v-else
+          :icon="Trophy16"
+          :title="t('records.achievementsTitle')"
+          :body="t('records.noAchievements')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasProgression" :title="t('records.questsTitle')">
+      <ConsolePanel v-if="hasProgression" :icon="Checkmark16" :title="t('records.questsTitle')">
         <div v-if="quests.length" class="space-y-2">
           <div
             v-for="(item, idx) in quests"
             :key="String(item.identifier ?? idx)"
-            class="rounded-chip bg-raised px-4 py-3 text-xs"
+            class="row-tile"
           >
-            <p class="font-medium text-base-content">
-              {{ item.title ?? (item.definition as Record<string, unknown>)?.title ?? item.identifier }}
-            </p>
-            <p class="mt-0.5 text-2xs text-dim">
-              {{ item.summary ?? (item.definition as Record<string, unknown>)?.summary ?? '' }}
-            </p>
+            <span class="icon-tile">
+              <Checkmark16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1">
+              <p class="text-xs font-medium text-base-content">
+                {{ item.title ?? (item.definition as Record<string, unknown>)?.title ?? item.identifier }}
+              </p>
+              <p class="mt-0.5 text-2xs text-dim">
+                {{ item.summary ?? (item.definition as Record<string, unknown>)?.summary ?? '' }}
+              </p>
+            </div>
           </div>
         </div>
-        <p v-else class="text-xs text-faint">{{ t('records.noQuests') }}</p>
+        <EmptyState
+          v-else
+          :icon="Checkmark16"
+          :title="t('records.questsTitle')"
+          :body="t('records.noQuests')"
+        />
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasProgression && grants.length" :title="t('records.grantsTitle')">
+      <ConsolePanel
+        v-if="hasProgression && grants.length"
+        :icon="Gift16"
+        :title="t('records.grantsTitle')"
+      >
         <div class="space-y-2">
-          <div
-            v-for="grant in grants"
-            :key="grant.id"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-chip bg-raised px-4 py-2.5 text-xs"
-          >
-            <div>
+          <div v-for="grant in grants" :key="grant.id" class="row-tile">
+            <span class="icon-tile">
+              <Gift16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1 text-xs">
               <span class="font-medium text-base-content">{{ grant.definition_title }}</span>
               <span class="ml-2 font-mono text-2xs text-faint">{{ grant.definition_type }}</span>
             </div>
@@ -189,14 +222,17 @@ onMounted(load)
         </div>
       </ConsolePanel>
 
-      <ConsolePanel v-if="hasRecords && creditHistory.length" :title="t('records.creditsHistoryTitle')">
+      <ConsolePanel
+        v-if="hasRecords && creditHistory.length"
+        :icon="Star16"
+        :title="t('records.creditsHistoryTitle')"
+      >
         <div class="space-y-2">
-          <div
-            v-for="rec in creditHistory"
-            :key="rec.id"
-            class="flex flex-wrap items-center justify-between gap-2 rounded-chip bg-raised px-4 py-2.5 text-xs"
-          >
-            <div>
+          <div v-for="rec in creditHistory" :key="rec.id" class="row-tile">
+            <span class="icon-tile">
+              <Star16 aria-hidden="true" />
+            </span>
+            <div class="min-w-0 flex-1 text-xs">
               <span class="font-mono tabular-nums" :class="rec.delta >= 0 ? 'text-success' : 'text-error'">
                 {{ rec.delta >= 0 ? `+${rec.delta}` : rec.delta }}
               </span>

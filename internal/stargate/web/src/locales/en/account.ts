@@ -34,6 +34,8 @@ export default {
     art: 'Profile art',
     artHint:
       'Pictures and backgrounds are Drive files. Pick one from your SnFS drive, or upload a new image — nothing is copied into the drive tree.',
+    picture: 'Profile picture',
+    background: 'Cover image',
     choosePicture: 'Choose picture',
     chooseBackground: 'Choose background',
     chooseArtHint: 'Images only. Upload a new one if it is not in the drive yet.',

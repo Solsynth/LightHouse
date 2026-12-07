@@ -2,7 +2,17 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
-import { Power16, TrashCan16 } from '@carbon/icons-vue'
+import {
+  Add16,
+  Checkmark16,
+  Email16,
+  FingerprintRecognition16,
+  Password16,
+  Power16,
+  QrCode16,
+  Security16,
+  TrashCan16,
+} from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
 import { securityApi } from '@/lib/api'
@@ -12,6 +22,7 @@ import { factorTypeDescription, factorTypeLabel } from '@/lib/enums'
 import { relative, remaining } from '@/lib/format'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
+import EmptyState from '@/components/EmptyState.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import CopyButton from '@/components/CopyButton.vue'
@@ -248,6 +259,24 @@ function createdSecret(): string {
   return typeof code === 'string' ? code : ''
 }
 
+/** The glyph that names a factor's kind in the list row. */
+function factorIcon(type: number) {
+  switch (type) {
+    case 3:
+      return QrCode16
+    case 1:
+      return Email16
+    case 7:
+      return FingerprintRecognition16
+    case 5:
+    case 4:
+    case 0:
+      return Password16
+    default:
+      return Security16
+  }
+}
+
 onMounted(load)
 </script>
 
@@ -259,24 +288,27 @@ onMounted(load)
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
-    <div class="grid gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_320px]">
       <ConsolePanel
+        :icon="Security16"
         :title="t('factors.configured')"
         :note="loading ? undefined : t('factors.totalNote', { n: factors.length })"
       >
         <LoadingSkeleton v-if="loading" variant="rows" :rows="4" />
 
-        <p v-else-if="!factors.length" class="voice py-6">
-          {{ t('factors.empty') }}
-        </p>
+        <EmptyState
+          v-else-if="!factors.length"
+          :icon="Security16"
+          :title="t('factors.configured')"
+          :body="t('factors.empty')"
+        />
 
-        <ul v-else>
-          <li
-            v-for="factor in factors"
-            :key="factor.id"
-            class="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0 last:pb-0"
-          >
-            <div class="min-w-0">
+        <ul v-else class="space-y-2">
+          <li v-for="factor in factors" :key="factor.id" class="row-tile items-start">
+            <span class="icon-tile" aria-hidden="true">
+              <component :is="factorIcon(factor.type)" />
+            </span>
+            <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="text-xs text-base-content">
                   {{ factorTypeLabel(factor.type) }}
@@ -297,7 +329,7 @@ onMounted(load)
                 <template v-if="factor.expired_at"> · {{ remaining(factor.expired_at) }} </template>
               </p>
             </div>
-            <div class="flex items-center gap-1">
+            <div class="flex shrink-0 items-center gap-1">
               <IconButton
                 :label="factor.enabled_at ? t('factors.disable') : t('factors.enable')"
                 :disabled="busy"
@@ -319,7 +351,7 @@ onMounted(load)
       </ConsolePanel>
 
       <div class="space-y-6">
-        <ConsolePanel :title="t('factors.addFactor')">
+        <ConsolePanel :icon="Add16" :title="t('factors.addFactor')">
           <p v-if="!hasRecovery" class="note note-warning mb-4 leading-relaxed text-2xs">
             {{ t('factors.recoveryFirst') }}
           </p>
@@ -414,7 +446,7 @@ onMounted(load)
           </div>
         </ConsolePanel>
 
-        <ConsolePanel v-if="passwordFactor" :title="t('factors.changePassword')">
+        <ConsolePanel v-if="passwordFactor" :icon="Password16" :title="t('factors.changePassword')">
           <p class="voice text-[12px]">
             {{ t('factors.changePasswordBody') }}
           </p>
@@ -458,7 +490,7 @@ onMounted(load)
           </button>
         </ConsolePanel>
 
-        <ConsolePanel :title="t('factors.howSteps')">
+        <ConsolePanel :icon="Checkmark16" :title="t('factors.howSteps')">
           <p class="voice text-[12px]">
             {{ t('factors.howStepsBody') }}
           </p>

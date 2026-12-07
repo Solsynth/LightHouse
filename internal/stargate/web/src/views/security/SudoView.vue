@@ -2,8 +2,10 @@
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { Checkmark16, Locked16 } from '@carbon/icons-vue'
 
 import PageHeader from '@/components/PageHeader.vue'
+import ConsolePanel from '@/components/ConsolePanel.vue'
 import SudoFlow from '@/components/SudoFlow.vue'
 
 const { t } = useI18n()
@@ -40,19 +42,18 @@ function finish() {
   <div>
     <PageHeader :title="t('sudo.title')" :description="t('sudo.description')" />
 
-    <div v-if="done" class="rounded-card bg-base-200/50 p-5">
-      <p class="text-sm text-base-content">{{ t('sudo.verified') }}</p>
-      <p class="voice mt-2">{{ t('sudo.verifiedHint') }}</p>
+    <ConsolePanel v-if="done" :icon="Checkmark16" :title="t('sudo.verified')">
+      <p class="voice">{{ t('sudo.verifiedHint') }}</p>
       <button type="button" class="btn btn-primary btn-sm mt-4" @click="finish">
         {{ inPopup ? t('sudo.close') : t('sudo.continue') }}
       </button>
-    </div>
+    </ConsolePanel>
 
-    <div v-else class="rounded-card bg-base-200/50 p-5">
+    <ConsolePanel v-else :icon="Locked16" :title="t('sudo.title')">
       <SudoFlow @done="onDone" />
       <button type="button" class="mt-5 text-2xs text-dim hover:text-base-content" @click="finish">
         {{ t('common.cancel') }}
       </button>
-    </div>
+    </ConsolePanel>
   </div>
 </template>
