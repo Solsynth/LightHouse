@@ -8,6 +8,8 @@ declare module '@carbon/icons-vue' {
   export const ArrowRight16: Component
   export const ArrowUp16: Component
   export const Catalog16: Component
+  export const ChartBar16: Component
+  export const ChartLineData16: Component
   export const Checkmark16: Component
   export const ChevronDown16: Component
   export const ChevronRight16: Component
@@ -38,6 +40,7 @@ declare module '@carbon/icons-vue' {
   export const List16: Component
   export const Login16: Component
   export const Menu16: Component
+  export const Meter16: Component
   export const Move16: Component
   export const Moon16: Component
   export const Music16: Component

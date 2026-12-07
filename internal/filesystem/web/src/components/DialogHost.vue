@@ -6,17 +6,10 @@ import { Close16, View16, WarningAlt16 } from '@carbon/icons-vue'
 import CopyButton from './CopyButton.vue'
 import FolderPicker from './FolderPicker.vue'
 import IconButton from './IconButton.vue'
+import TextField from './TextField.vue'
 import { PERM_DELETE, PERM_MANAGE, PERM_READ, PERM_SHARE, PERM_WRITE } from '@/lib/api/types'
 import type { ACLEffect, ACLEntryInput, ACLSubjectType, FileACLDetail } from '@/lib/api/types'
-import { publicFileUrl } from '@/lib/api/drive'
-import {
-  formatBytes,
-  formatCount,
-  formatDateTime,
-  kindLabel,
-  mimeOf,
-  shortHash,
-} from '@/lib/format'
+import { formatBytes, formatCount, formatDateTime, kindLabel, mimeOf, shortHash } from '@/lib/format'
 import { useFileOpener } from '@/lib/opening'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
@@ -24,34 +17,29 @@ import { useVaultStore } from '@/stores/vault'
 
 const ui = useUiStore()
 const vault = useVaultStore()
-
 const session = useSessionStore()
 const opener = useFileOpener()
+const { t } = useI18n()
 
 const dialog = computed(() => ui.dialog)
 
-const { t } = useI18n()
 const folderName = ref('')
 const renameName = ref('')
 const destination = ref<string | null>(null)
-const folderInput = ref<HTMLInputElement | null>(null)
-const renameInput = ref<HTMLInputElement | null>(null)
+const folderField = ref<InstanceType<typeof TextField> | null>(null)
+const renameField = ref<InstanceType<typeof TextField> | null>(null)
 
 const moveFiles = computed(() => (dialog.value?.kind === 'move' ? dialog.value.files : []))
 const renameFile = computed(() => (dialog.value?.kind === 'rename' ? dialog.value.file : null))
 const confirmFiles = computed(() =>
   dialog.value?.kind === 'recycle' || dialog.value?.kind === 'purge' ? dialog.value.files : [],
 )
-const shareFile = computed(() => (dialog.value?.kind === 'share' ? dialog.value.file : null))
-const shareIsPublic = computed(() => shareFile.value?.permission_status?.visibility === 'public')
-const shareLink = computed(() =>
-  shareFile.value ? `${window.location.origin}${publicFileUrl(shareFile.value.id)}` : '',
-)
 
 const inspectFile = computed(() => (dialog.value?.kind === 'inspect' ? dialog.value.file : null))
 const permissionFile = computed(() =>
   dialog.value?.kind === 'permissions' ? dialog.value.file : null,
 )
+
 const permissionDetail = ref<FileACLDetail | null>(null)
 const permissionDraft = ref<ACLEntryInput[]>([])
 const inheritDraft = ref(true)
@@ -63,27 +51,84 @@ const newEffect = ref<ACLEffect>('allow')
 const newRole = ref<'viewer' | 'editor' | 'contributor' | 'manager'>('viewer')
 const grantError = ref('')
 let permissionSeq = 0
+
 const publicAccess = computed(
-  () =>
-    permissionDraft.value.find((entry) => entry.subject_type === 'public')?.effect === 'allow',
+  () => permissionDraft.value.find((entry) => entry.subject_type === 'public')?.effect === 'allow',
 )
-const grants = computed(() =>
-  permissionDraft.value.filter((entry) => entry.subject_type !== 'public'),
-)
+const grants = computed(() => permissionDraft.value.filter((entry) => entry.subject_type !== 'public'))
 const inheritedEntries = computed(() => permissionDetail.value?.inherited ?? [])
 const subjectNeedsId = computed(
   () => newSubjectType.value !== 'public' && newSubjectType.value !== 'authenticated',
+)
+
+const inspectAccess = computed(() =>
+  inspectFile.value?.permission_status?.visibility === 'public'
+    ? t('preview.public')
+    : t('preview.private'),
 )
 const inspectOwner = computed(() => {
   const owner = inspectFile.value?.account_id
   if (!owner) return ''
   return owner === session.identity?.id ? t('dialog.permissionsYou') : owner
 })
-const inspectAccess = computed(() =>
-  inspectFile.value?.permission_status?.visibility === 'public'
-    ? t('preview.public')
-    : t('preview.private'),
-)
+
+/** The facts sheet is one full-width record: label, value, and copy action. */
+const inspectFacts = computed(() => {
+  const file = inspectFile.value
+  if (!file) return []
+  const facts: Array<{
+    key: string
+    label: string
+    value: string
+    mono?: boolean
+    copy?: boolean
+  }> = [
+    { key: 'name', label: t('dialog.nameLabel'), value: file.name },
+    { key: 'id', label: t('dialog.inspectId'), value: file.id, mono: true, copy: true },
+    { key: 'kind', label: t('meta.kind'), value: kindLabel(file) },
+    { key: 'type', label: t('meta.type'), value: mimeOf(file), mono: true },
+    { key: 'size', label: t('meta.size'), value: formatBytes(file.object?.size) },
+    { key: 'indexed', label: t('meta.indexed'), value: file.indexed ? t('meta.yes') : t('meta.no') },
+    { key: 'access', label: t('dialog.inspectAccess'), value: inspectAccess.value },
+    { key: 'owner', label: t('dialog.inspectOwner'), value: inspectOwner.value, mono: true },
+    { key: 'parent', label: t('dialog.inspectParent'), value: file.parent_id ?? '—', mono: true },
+  ]
+  if (file.object_id) {
+    facts.push({
+      key: 'object',
+      label: t('meta.objectId'),
+      value: file.object_id,
+      mono: true,
+      copy: true,
+    })
+  }
+  const storageKey = file.storage_key ?? file.object?.storage_key
+  if (storageKey) {
+    facts.push({
+      key: 'storage',
+      label: t('dialog.inspectStorageKey'),
+      value: storageKey,
+      mono: true,
+    })
+  }
+  if (file.object?.hash) {
+    facts.push({
+      key: 'hash',
+      label: t('meta.hash'),
+      value: shortHash(file.object.hash),
+      mono: true,
+    })
+  }
+  if (file.description) {
+    facts.push({ key: 'description', label: t('dialog.descriptionLabel'), value: file.description })
+  }
+  facts.push(
+    { key: 'created', label: t('meta.created'), value: formatDateTime(file.created_at) },
+    { key: 'modified', label: t('meta.modified'), value: formatDateTime(file.updated_at) },
+  )
+  return facts
+})
+
 const busy = computed(() => vault.actionBusy !== null)
 const totalBytes = computed(() =>
   confirmFiles.value.reduce((sum, file) => sum + (file.object?.size ?? 0), 0),
@@ -107,6 +152,74 @@ const confirmNoun = computed(() => {
 const sizeClause = computed(() =>
   totalBytes.value > 0 ? t('dialog.sizeClause', { size: formatBytes(totalBytes.value) }) : '',
 )
+
+/** Every sheet keeps the full body measure; wide kinds earn more columns. */
+const dialogWidth = computed(() => {
+  switch (dialog.value?.kind) {
+    case 'permissions':
+      return 'sm:max-w-[720px]'
+    case 'inspect':
+      return 'sm:max-w-[580px]'
+    case 'move':
+      return 'sm:max-w-[540px]'
+    case 'shortcuts':
+      return 'sm:max-w-[520px]'
+    default:
+      return 'sm:max-w-[480px]'
+  }
+})
+
+const dialogHeading = computed(() => {
+  switch (dialog.value?.kind) {
+    case 'new-folder':
+      return t('dialog.newFolder')
+    case 'rename':
+      return t('dialog.rename')
+    case 'move':
+      return t('dialog.moveTitle', { selection: selectionLabel.value })
+    case 'recycle':
+      return t('dialog.recycleTitle', { selection: confirmLabel.value })
+    case 'purge':
+      return t('dialog.purgeTitle', { selection: confirmLabel.value })
+    case 'inspect':
+      return inspectFile.value?.name ?? t('dialog.inspectNote')
+    case 'permissions':
+      return t('dialog.permissionsTitle')
+    case 'shortcuts':
+      return t('shortcuts.title')
+    default:
+      return ''
+  }
+})
+
+const dialogNote = computed(() => {
+  switch (dialog.value?.kind) {
+    case 'new-folder':
+      return t('dialog.newFolderNote')
+    case 'rename':
+      return t('dialog.renameNote')
+    case 'move':
+      return t('dialog.moveNote')
+    case 'recycle':
+      return t('dialog.recycleBody', {
+        noun: confirmNoun.value,
+        size: sizeClause.value,
+      })
+    case 'purge':
+      return t('dialog.purgeBody', { noun: confirmNoun.value, size: sizeClause.value })
+    case 'inspect':
+      return t('dialog.inspectNote')
+    case 'permissions':
+      return publicAccess.value
+        ? t('dialog.permissionsNotePublic', { name: permissionFile.value?.name ?? '' })
+        : t('dialog.permissionsNote', { name: permissionFile.value?.name ?? '' })
+    case 'shortcuts':
+      return t('shortcuts.note')
+    default:
+      return ''
+  }
+})
+
 const shortcutRows = computed<[string, string][]>(() => [
   [t('shortcuts.palette'), '⌘ K'],
   [t('shortcuts.dismiss'), 'Esc'],
@@ -129,11 +242,11 @@ watch(
     await nextTick()
     if (value.kind === 'new-folder') {
       folderName.value = ''
-      folderInput.value?.focus()
+      folderField.value?.focus()
     } else if (value.kind === 'rename') {
       renameName.value = value.file.name
-      renameInput.value?.focus()
-      renameInput.value?.select()
+      renameField.value?.focus()
+      if (renameField.value?.el instanceof HTMLInputElement) renameField.value.el.select()
     } else if (value.kind === 'move') {
       destination.value = vault.folderId
     } else if (value.kind === 'permissions') {
@@ -231,15 +344,6 @@ async function submitPurge() {
     ui.closeDialog()
   } catch {
     // Keep the dialog open.
-  }
-}
-
-async function toggleShare() {
-  if (!shareFile.value || busy.value) return
-  try {
-    await vault.setVisibility(shareFile.value, !shareIsPublic.value)
-  } catch {
-    // The store reports the failure.
   }
 }
 
@@ -349,337 +453,173 @@ function openInspected() {
     >
       <div
         v-if="dialog"
-        class="fixed inset-0 z-[75] flex items-center justify-center overflow-y-auto bg-black/45 px-4 py-8 backdrop-blur-sm"
+        class="fixed inset-0 z-[75] flex items-end justify-center overflow-y-auto bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6"
         @mousedown.self="close"
       >
         <div
-          class="palette-in relative w-full rounded-sheet bg-base-200 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.7)]"
-          :class="dialog.kind === 'shortcuts' ? 'max-w-[540px]' : 'max-w-[440px]'"
+          class="palette-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-base-100 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.7)] sm:max-h-[min(88dvh,880px)] sm:rounded-sheet"
+          :class="dialogWidth"
           role="dialog"
           aria-modal="true"
           aria-labelledby="dialog-title"
         >
-          <IconButton class="absolute right-2 top-2 z-10" :label="t('dialog.close')" @click="close">
-            <Close16 />
-          </IconButton>
+          <header class="flex shrink-0 items-start gap-3 bg-base-200/40 px-5 py-4 sm:px-6">
+            <div class="min-w-0 flex-1">
+              <h2
+                id="dialog-title"
+                class="title break-words text-[17px] leading-snug"
+                :class="dialog.kind === 'purge' ? 'text-error' : 'text-base-content'"
+              >
+                {{ dialogHeading }}
+              </h2>
+              <p v-if="dialogNote" class="mt-1.5 max-w-[62ch] text-[12.5px] leading-relaxed text-faint">
+                {{ dialogNote }}
+              </p>
+            </div>
+            <IconButton :label="t('dialog.close')" @click="close">
+              <Close16 />
+            </IconButton>
+          </header>
 
-          <template v-if="dialog.kind === 'new-folder'">
-            <form @submit.prevent="submitFolder">
-              <div class="px-5 pb-4 pt-5">
-                <h2 id="dialog-title" class="title text-[18px] text-base-content">
-                  {{ t('dialog.newFolder') }}
-                </h2>
-                <p class="voice mt-1">{{ t('dialog.newFolderNote') }}</p>
-                <label class="field-label mt-4">{{ t('dialog.folderName') }}</label>
-                <input
-                  ref="folderInput"
-                  v-model="folderName"
-                  class="input"
-                  type="text"
-                  :placeholder="t('dialog.folderPlaceholder')"
-                  autocomplete="off"
-                  maxlength="160"
-                />
-              </div>
-              <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
-                <button class="btn btn-ghost btn-sm" type="button" @click="close">
-                  {{ t('dialog.cancel') }}
-                </button>
-                <button
-                  class="btn btn-primary btn-sm"
-                  type="submit"
-                  :disabled="!folderName.trim() || busy"
-                >
-                  {{ busy ? t('dialog.creating') : t('dialog.create') }}
-                </button>
-              </div>
-            </form>
-          </template>
+          <form
+            v-if="dialog.kind === 'new-folder'"
+            class="flex min-h-0 flex-1 flex-col"
+            @submit.prevent="submitFolder"
+          >
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <TextField
+                ref="folderField"
+                v-model="folderName"
+                :label="t('dialog.folderName')"
+                :placeholder="t('dialog.folderPlaceholder')"
+                autocomplete="off"
+                maxlength="160"
+              />
+            </div>
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+              <button class="btn btn-ghost btn-sm" type="button" @click="close">
+                {{ t('dialog.cancel') }}
+              </button>
+              <button
+                class="btn btn-primary btn-sm"
+                type="submit"
+                :disabled="!folderName.trim() || busy"
+              >
+                {{ busy ? t('dialog.creating') : t('dialog.create') }}
+              </button>
+            </footer>
+          </form>
 
-          <template v-else-if="dialog.kind === 'rename'">
-            <form @submit.prevent="submitRename">
-              <div class="px-5 pb-4 pt-5">
-                <h2 id="dialog-title" class="title text-[18px] text-base-content">
-                  {{ t('dialog.rename') }}
-                </h2>
-                <p class="voice mt-1">{{ t('dialog.renameNote') }}</p>
-                <label class="field-label mt-4">{{ t('dialog.nameLabel') }}</label>
-                <input
-                  ref="renameInput"
-                  v-model="renameName"
-                  class="input"
-                  type="text"
-                  autocomplete="off"
-                  maxlength="255"
-                />
-              </div>
-              <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
-                <button class="btn btn-ghost btn-sm" type="button" @click="close">
-                  {{ t('dialog.cancel') }}
-                </button>
-                <button
-                  class="btn btn-primary btn-sm"
-                  type="submit"
-                  :disabled="!renameName.trim() || renameName.trim() === renameFile?.name || busy"
-                >
-                  {{ busy ? t('dialog.renaming') : t('dialog.renameAction') }}
-                </button>
-              </div>
-            </form>
-          </template>
+          <form
+            v-else-if="dialog.kind === 'rename'"
+            class="flex min-h-0 flex-1 flex-col"
+            @submit.prevent="submitRename"
+          >
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <TextField
+                ref="renameField"
+                v-model="renameName"
+                :label="t('dialog.nameLabel')"
+                autocomplete="off"
+                maxlength="255"
+              />
+            </div>
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+              <button class="btn btn-ghost btn-sm" type="button" @click="close">
+                {{ t('dialog.cancel') }}
+              </button>
+              <button
+                class="btn btn-primary btn-sm"
+                type="submit"
+                :disabled="!renameName.trim() || renameName.trim() === renameFile?.name || busy"
+              >
+                {{ busy ? t('dialog.renaming') : t('dialog.renameAction') }}
+              </button>
+            </footer>
+          </form>
 
           <template v-else-if="dialog.kind === 'move'">
-            <div class="px-5 pb-3 pt-5">
-              <h2 id="dialog-title" class="title text-[18px] text-base-content">
-                {{ t('dialog.moveTitle', { selection: selectionLabel }) }}
-              </h2>
-              <p class="voice mt-1">{{ t('dialog.moveNote') }}</p>
-            </div>
-            <div class="px-5 pb-4">
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
               <FolderPicker
                 :initial-id="vault.folderId"
                 :exclude="moveFiles.map((file) => file.id)"
                 @change="onDestination"
               />
             </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button
-                class="btn btn-primary btn-sm"
-                type="button"
-                :disabled="busy"
-                @click="submitMove"
-              >
+              <button class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="submitMove">
                 {{ busy ? t('dialog.moving') : t('dialog.moveHere') }}
               </button>
-            </div>
+            </footer>
           </template>
 
           <template v-else-if="dialog.kind === 'recycle'">
-            <div class="px-5 py-5">
-              <h2 id="dialog-title" class="title text-[18px] text-base-content">
-                {{ t('dialog.recycleTitle', { selection: confirmLabel }) }}
-              </h2>
-              <p class="voice mt-1.5">
-                {{ t('dialog.recycleBody', { noun: confirmNoun, size: sizeClause }) }}
-              </p>
-              <div class="mt-3 rounded-chip bg-base-300/50 px-3 py-2 text-[11px] text-dim">
-                <span class="text-faint">{{ t('dialog.recoveryLabel') }}</span> ·
-                {{ t('dialog.recoveryNote') }}
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <div class="row-tile items-start gap-2.5">
+                <div class="min-w-0">
+                  <div class="text-[12px] font-semibold text-base-content">
+                    {{ t('dialog.recoveryLabel') }}
+                  </div>
+                  <div class="mt-0.5 text-[11.5px] leading-relaxed text-faint">
+                    {{ t('dialog.recoveryNote') }}
+                  </div>
+                </div>
               </div>
             </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button
-                class="btn btn-primary btn-sm"
-                type="button"
-                :disabled="busy"
-                @click="submitRecycle"
-              >
+              <button class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="submitRecycle">
                 {{ busy ? t('dialog.recycling') : t('dialog.moveToRecycle') }}
               </button>
-            </div>
+            </footer>
           </template>
 
           <template v-else-if="dialog.kind === 'purge'">
-            <div class="px-5 py-5">
-              <h2 id="dialog-title" class="title text-[18px] text-error">
-                {{ t('dialog.purgeTitle', { selection: confirmLabel }) }}
-              </h2>
-              <p class="voice mt-1.5">
-                {{ t('dialog.purgeBody', { noun: confirmNoun, size: sizeClause }) }}
-              </p>
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
               <div
-                class="mt-3 flex items-center gap-2 rounded-chip bg-error/12 px-3 py-2 text-[11px] text-error"
+                class="flex items-start gap-2.5 rounded-chip bg-error/12 px-3.5 py-3 text-[11.5px] leading-relaxed text-error"
               >
-                <WarningAlt16 class="h-3.5 w-3.5 shrink-0" />
+                <WarningAlt16 class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                 {{ t('dialog.purgeWarning') }}
               </div>
             </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button
-                class="btn btn-error btn-sm"
-                type="button"
-                :disabled="busy"
-                @click="submitPurge"
-              >
+              <button class="btn btn-error btn-sm" type="button" :disabled="busy" @click="submitPurge">
                 {{ busy ? t('dialog.purging') : t('preview.deleteForever') }}
               </button>
-            </div>
-          </template>
-
-          <template v-else-if="dialog.kind === 'share'">
-            <div class="px-5 py-5 pr-12">
-              <h2 id="dialog-title" class="title break-words text-[18px] text-base-content">
-                {{ shareFile?.name }}
-              </h2>
-              <p class="voice mt-1">
-                {{ t('dialog.shareNote') }}
-              </p>
-
-              <div
-                class="mt-4 flex items-center justify-between gap-3 rounded-card bg-base-300/30 px-3.5 py-3"
-              >
-                <div>
-                  <div class="text-[12px] text-base-content">{{ t('preview.publicLink') }}</div>
-                  <div
-                    class="mt-0.5 text-[11px]"
-                    :class="shareIsPublic ? 'text-primary' : 'text-faint'"
-                  >
-                    {{ shareIsPublic ? t('dialog.shareOn') : t('dialog.shareOff') }}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  role="switch"
-                  :aria-checked="shareIsPublic"
-                  class="relative h-6 w-11 shrink-0 rounded-full transition-colors duration-150 disabled:opacity-50"
-                  :class="shareIsPublic ? 'bg-primary' : 'bg-base-300'"
-                  :disabled="busy"
-                  @click="toggleShare"
-                >
-                  <span
-                    class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                    :class="
-                      shareIsPublic ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
-                    "
-                  />
-                </button>
-              </div>
-
-              <div v-if="shareIsPublic" class="mt-2 flex items-stretch gap-2">
-                <input
-                  :value="shareLink"
-                  readonly
-                  class="input h-9 min-w-0 flex-1 px-3 font-mono text-2xs text-dim"
-                  :aria-label="t('preview.publicLink')"
-                  @focus="($event.target as HTMLInputElement).select()"
-                />
-                <CopyButton :value="shareLink" label="publicLink" />
-              </div>
-            </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
-              <button class="btn btn-primary btn-sm" type="button" @click="close">
-                {{ t('dialog.done') }}
-              </button>
-            </div>
+            </footer>
           </template>
 
           <template v-else-if="dialog.kind === 'inspect'">
-            <div class="px-5 py-5 pr-12">
-              <h2 id="dialog-title" class="title break-words text-[18px] text-base-content">
-                {{ inspectFile?.name }}
-              </h2>
-              <p class="voice mt-1">{{ t('dialog.inspectNote') }}</p>
-
-              <dl
-                v-if="inspectFile"
-                class="mt-4 flex flex-col gap-0.5 rounded-card bg-base-300/30 p-1.5 text-[11px]"
-              >
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('dialog.nameLabel') }}</dt>
-                  <dd class="min-w-0 break-all text-right text-dim">{{ inspectFile.name }}</dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('dialog.inspectId') }}</dt>
-                  <dd class="flex min-w-0 items-center justify-end gap-1.5">
-                    <span class="min-w-0 truncate font-mono text-[10.5px] text-dim">
-                      {{ inspectFile.id }}
-                    </span>
-                    <CopyButton :value="inspectFile.id" label="id" />
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.kind') }}</dt>
-                  <dd class="text-right text-dim">{{ kindLabel(inspectFile) }}</dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.type') }}</dt>
-                  <dd class="min-w-0 break-all text-right font-mono text-[10.5px] text-dim">
-                    {{ mimeOf(inspectFile) }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.size') }}</dt>
-                  <dd class="text-right tabular-nums text-dim">
-                    {{ formatBytes(inspectFile.object?.size) }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.indexed') }}</dt>
-                  <dd class="text-right text-dim">
-                    {{ inspectFile.indexed ? t('meta.yes') : t('meta.no') }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('dialog.inspectAccess') }}</dt>
-                  <dd class="text-right text-dim">{{ inspectAccess }}</dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('dialog.inspectOwner') }}</dt>
-                  <dd class="min-w-0 break-all text-right font-mono text-[10.5px] text-dim">
-                    {{ inspectOwner }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('dialog.inspectParent') }}</dt>
-                  <dd class="min-w-0 break-all text-right font-mono text-[10.5px] text-dim">
-                    {{ inspectFile.parent_id ?? '—' }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.objectId') }}</dt>
-                  <dd class="flex min-w-0 items-center justify-end gap-1.5">
-                    <span class="min-w-0 truncate font-mono text-[10.5px] text-dim">
-                      {{ inspectFile.object_id ?? '—' }}
-                    </span>
-                    <CopyButton
-                      v-if="inspectFile.object_id"
-                      :value="inspectFile.object_id"
-                      label="id"
-                    />
-                  </dd>
-                </div>
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <dl class="flex flex-col gap-0.5">
                 <div
-                  v-if="inspectFile.storage_key || inspectFile.object?.storage_key"
-                  class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5"
+                  v-for="fact in inspectFacts"
+                  :key="fact.key"
+                  class="flex items-start justify-between gap-6 rounded-chip bg-base-300/30 px-3 py-2 text-[12px]"
                 >
-                  <dt class="shrink-0 text-faint">{{ t('dialog.inspectStorageKey') }}</dt>
-                  <dd class="min-w-0 break-all text-right font-mono text-[10.5px] text-dim">
-                    {{ inspectFile.storage_key ?? inspectFile.object?.storage_key }}
-                  </dd>
-                </div>
-                <div
-                  v-if="inspectFile.object?.hash"
-                  class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5"
-                >
-                  <dt class="shrink-0 text-faint">{{ t('meta.hash') }}</dt>
-                  <dd class="min-w-0 break-all text-right font-mono text-[10.5px] text-dim">
-                    {{ shortHash(inspectFile.object.hash) }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.created') }}</dt>
-                  <dd class="text-right tabular-nums text-dim">
-                    {{ formatDateTime(inspectFile.created_at) }}
-                  </dd>
-                </div>
-                <div class="flex items-start justify-between gap-3 rounded-chip px-2.5 py-1.5">
-                  <dt class="shrink-0 text-faint">{{ t('meta.modified') }}</dt>
-                  <dd class="text-right tabular-nums text-dim">
-                    {{ formatDateTime(inspectFile.updated_at) }}
+                  <dt class="shrink-0 text-faint">{{ fact.label }}</dt>
+                  <dd
+                    class="flex min-w-0 items-center justify-end gap-1.5 text-right text-dim"
+                    :class="fact.mono ? 'font-mono text-[11px]' : 'break-words'"
+                  >
+                    <span class="min-w-0" :class="fact.mono ? 'break-all' : 'break-words'">
+                      {{ fact.value }}
+                    </span>
+                    <CopyButton v-if="fact.copy" :value="fact.value" label="id" compact />
                   </dd>
                 </div>
               </dl>
             </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 flex-wrap justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="inspectPermissions">
                 {{ t('menu.permissions') }}
               </button>
@@ -690,46 +630,33 @@ function openInspected() {
               <button class="btn btn-primary btn-sm" type="button" @click="close">
                 {{ t('dialog.close') }}
               </button>
-            </div>
+            </footer>
           </template>
 
           <template v-else-if="dialog.kind === 'permissions'">
-            <div class="px-5 pb-4 pt-5">
-              <h2 id="dialog-title" class="title break-words pr-10 text-[18px] text-base-content">
-                {{ t('dialog.permissionsTitle') }}
-              </h2>
-              <p class="voice mt-1">
-                {{
-                  publicAccess
-                    ? t('dialog.permissionsNotePublic', { name: permissionFile?.name ?? '' })
-                    : t('dialog.permissionsNote', { name: permissionFile?.name ?? '' })
-                }}
-              </p>
-
-              <div v-if="permissionLoading" class="mt-4 flex flex-col gap-1">
-                <div
-                  v-for="row in 3"
-                  :key="row"
-                  class="h-10 rounded-chip bg-base-300/40 pulse-soft"
-                />
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <div v-if="permissionLoading" class="flex flex-col gap-1">
+                <div v-for="row in 3" :key="row" class="h-11 rounded-chip bg-base-300/40 pulse-soft" />
               </div>
-              <div v-else-if="permissionError" class="mt-4 rounded-card bg-error/12 px-3.5 py-3">
+
+              <div v-else-if="permissionError" class="rounded-card bg-error/12 px-3.5 py-3">
                 <p class="flex items-start gap-2 text-[11.5px] text-error">
                   <WarningAlt16 class="mt-0.5 h-3.5 w-3.5 shrink-0" aria-hidden="true" />
                   {{ permissionError }}
                 </p>
-                <p class="voice mt-1.5 text-[11px]">{{ t('dialog.permissionsLoadHint') }}</p>
+                <p class="mt-1.5 text-[11px] leading-relaxed text-error/80">
+                  {{ t('dialog.permissionsLoadHint') }}
+                </p>
               </div>
-              <div v-else class="mt-4">
-                <div
-                  class="flex items-center justify-between gap-3 rounded-card bg-base-300/30 px-3.5 py-3"
-                >
-                  <div>
-                    <div class="text-[12px] text-base-content">
+
+              <template v-else>
+                <div class="row-tile justify-between">
+                  <div class="min-w-0">
+                    <div class="text-[12.5px] text-base-content">
                       {{ t('dialog.permissionsInherit') }}
                     </div>
                     <div
-                      class="mt-0.5 text-[11px]"
+                      class="mt-0.5 text-[11px] leading-relaxed"
                       :class="inheritDraft ? 'text-primary' : 'text-faint'"
                     >
                       {{
@@ -750,28 +677,22 @@ function openInspected() {
                   >
                     <span
                       class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                      :class="
-                        inheritDraft ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
-                      "
+                      :class="inheritDraft ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'"
                     />
                   </button>
                 </div>
 
-                <div
-                  class="mt-2 flex items-center justify-between gap-3 rounded-card bg-base-300/30 px-3.5 py-3"
-                >
-                  <div>
-                    <div class="text-[12px] text-base-content">
+                <div class="row-tile mt-2 justify-between">
+                  <div class="min-w-0">
+                    <div class="text-[12.5px] text-base-content">
                       {{ t('dialog.permissionsPublic') }}
                     </div>
                     <div
-                      class="mt-0.5 text-[11px]"
+                      class="mt-0.5 text-[11px] leading-relaxed"
                       :class="publicAccess ? 'text-primary' : 'text-faint'"
                     >
                       {{
-                        publicAccess
-                          ? t('dialog.permissionsPublicOn')
-                          : t('dialog.permissionsPublicOff')
+                        publicAccess ? t('dialog.permissionsPublicOn') : t('dialog.permissionsPublicOff')
                       }}
                     </div>
                   </div>
@@ -786,17 +707,15 @@ function openInspected() {
                   >
                     <span
                       class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                      :class="
-                        publicAccess ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
-                      "
+                      :class="publicAccess ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'"
                     />
                   </button>
                 </div>
 
-                <div class="mt-3 flex items-baseline justify-between gap-2 px-1">
-                  <span class="text-[11.5px] text-base-content">{{
-                    t('dialog.permissionsGrants')
-                  }}</span>
+                <div class="mt-4 flex items-baseline justify-between gap-2 px-1">
+                  <span class="text-[12px] font-semibold text-base-content">
+                    {{ t('dialog.permissionsGrants') }}
+                  </span>
                   <span v-if="grants.length" class="text-[10.5px] tabular-nums text-faint">
                     {{ formatCount(grants.length) }}
                   </span>
@@ -813,10 +732,7 @@ function openInspected() {
                     <code class="min-w-0 flex-1 truncate font-mono text-[10.5px] text-dim">
                       {{ entry.subject_id || '—' }}
                     </code>
-                    <span
-                      class="chip shrink-0"
-                      :class="entry.effect === 'deny' ? 'text-error' : ''"
-                    >
+                    <span class="chip shrink-0" :class="entry.effect === 'deny' ? 'text-error' : ''">
                       {{
                         entry.effect === 'deny'
                           ? t('dialog.permissionsDeny')
@@ -835,15 +751,15 @@ function openInspected() {
                     </button>
                   </li>
                 </ul>
-                <p v-else class="voice mt-1 rounded-chip bg-base-300/20 px-2.5 py-2 text-[11px]">
+                <p v-else class="mt-1 rounded-chip bg-base-300/20 px-2.5 py-2 text-[11px] text-faint">
                   {{ t('dialog.permissionsNoGrants') }}
                 </p>
 
-                <div v-if="inheritedEntries.length" class="mt-3">
+                <div v-if="inheritedEntries.length" class="mt-4">
                   <div class="flex items-baseline justify-between gap-2 px-1">
-                    <span class="text-[11.5px] text-base-content">{{
-                      t('dialog.permissionsInherited')
-                    }}</span>
+                    <span class="text-[12px] font-semibold text-base-content">
+                      {{ t('dialog.permissionsInherited') }}
+                    </span>
                     <span class="text-[10.5px] tabular-nums text-faint">
                       {{ formatCount(inheritedEntries.length) }}
                     </span>
@@ -857,7 +773,7 @@ function openInspected() {
                       <span class="chip shrink-0">{{
                         t(`dialog.permissionsSubject_${entry.subject_type}`)
                       }}</span>
-                      <code class="font-mono text-[10.5px] text-dim">{{
+                      <code class="min-w-0 flex-1 truncate font-mono text-[10.5px] text-dim">{{
                         entry.subject_id || '—'
                       }}</code>
                       <span class="chip shrink-0">{{
@@ -872,58 +788,38 @@ function openInspected() {
                   </ul>
                 </div>
 
-                <div class="mt-3 rounded-card bg-base-300/25 p-2.5">
-                  <label class="field-label" for="grant-subject">{{
-                    t('dialog.permissionsSubject')
-                  }}</label>
-                  <select
-                    id="grant-subject"
-                    v-model="newSubjectType"
-                    class="input mt-1.5 h-9 w-full px-3 text-[11px]"
-                    :disabled="busy"
-                  >
-                    <option value="account">{{ t('dialog.permissionsSubject_account') }}</option>
-                    <option value="workspace">
-                      {{ t('dialog.permissionsSubject_workspace') }}
-                    </option>
-                    <option value="workspace_role">
-                      {{ t('dialog.permissionsSubject_workspace_role') }}
-                    </option>
-                    <option value="workspace_group">
-                      {{ t('dialog.permissionsSubject_workspace_group') }}
-                    </option>
-                    <option value="authenticated">
-                      {{ t('dialog.permissionsSubject_authenticated') }}
-                    </option>
-                  </select>
-                  <div v-if="subjectNeedsId" class="mt-1.5 flex items-stretch gap-1.5">
-                    <input
+                <div class="mt-4 rounded-card bg-base-300/25 p-2.5">
+                  <div class="grid gap-1.5 sm:grid-cols-2">
+                    <TextField
+                      v-model="newSubjectType"
+                      as="select"
+                      :label="t('dialog.permissionsSubject')"
+                      :disabled="busy"
+                    >
+                      <option value="account">{{ t('dialog.permissionsSubject_account') }}</option>
+                      <option value="workspace">
+                        {{ t('dialog.permissionsSubject_workspace') }}
+                      </option>
+                      <option value="workspace_role">
+                        {{ t('dialog.permissionsSubject_workspace_role') }}
+                      </option>
+                      <option value="workspace_group">
+                        {{ t('dialog.permissionsSubject_workspace_group') }}
+                      </option>
+                      <option value="authenticated">
+                        {{ t('dialog.permissionsSubject_authenticated') }}
+                      </option>
+                    </TextField>
+                    <TextField
+                      v-if="subjectNeedsId"
                       v-model="newSubjectId"
-                      class="input h-9 min-w-0 flex-1 px-3 font-mono text-[11px]"
-                      type="text"
+                      :label="t('dialog.permissionsSubjectId')"
+                      control-class="font-mono text-[11px]"
                       autocomplete="off"
-                      :placeholder="t('dialog.permissionsSubjectId')"
                       :disabled="busy"
                     />
-                    <button
-                      class="btn btn-outline btn-sm shrink-0"
-                      type="button"
-                      :disabled="busy"
-                      @click="addGrant"
-                    >
-                      {{ t('dialog.permissionsAdd') }}
-                    </button>
                   </div>
-                  <div v-else class="mt-1.5 flex justify-end">
-                    <button
-                      class="btn btn-outline btn-sm shrink-0"
-                      type="button"
-                      :disabled="busy"
-                      @click="addGrant"
-                    >
-                      {{ t('dialog.permissionsAdd') }}
-                    </button>
-                  </div>
+
                   <div class="mt-2 flex flex-wrap items-center gap-2">
                     <span class="text-[11px] text-faint">{{ t('dialog.permissionsEffect') }}</span>
                     <div class="seg" role="group" :aria-label="t('dialog.permissionsEffect')">
@@ -961,11 +857,20 @@ function openInspected() {
                       </button>
                     </div>
                   </div>
+
+                  <button
+                    class="btn btn-outline btn-sm mt-2 w-full"
+                    type="button"
+                    :disabled="busy"
+                    @click="addGrant"
+                  >
+                    {{ t('dialog.permissionsAdd') }}
+                  </button>
                   <p v-if="grantError" class="mt-1.5 text-[11px] text-error">{{ grantError }}</p>
                 </div>
-              </div>
+              </template>
             </div>
-            <div class="flex justify-end gap-2 px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
@@ -977,19 +882,16 @@ function openInspected() {
               >
                 {{ busy ? t('dialog.permissionsSaving') : t('dialog.permissionsSave') }}
               </button>
-            </div>
+            </footer>
           </template>
+
           <template v-else>
-            <div class="px-5 py-5 pr-12">
-              <h2 id="dialog-title" class="title text-[18px] text-base-content">
-                {{ t('shortcuts.title') }}
-              </h2>
-              <p class="voice mt-1">{{ t('shortcuts.note') }}</p>
-              <dl class="mt-4 flex flex-col gap-0.5 rounded-card bg-base-300/30 p-1.5 text-[11px]">
+            <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
+              <dl class="flex flex-col gap-0.5">
                 <div
                   v-for="row in shortcutRows"
                   :key="row[0]"
-                  class="flex items-center justify-between gap-4 rounded-chip px-2.5 py-2 transition-colors hover:bg-base-200/60"
+                  class="flex items-center justify-between gap-4 rounded-chip bg-base-300/30 px-3 py-2 text-[11.5px]"
                 >
                   <dt class="text-dim">{{ row[0] }}</dt>
                   <dd class="flex shrink-0 gap-1">
@@ -998,11 +900,11 @@ function openInspected() {
                 </div>
               </dl>
             </div>
-            <div class="flex justify-end px-5 pb-5 pt-0">
+            <footer class="flex shrink-0 justify-end bg-base-200/40 px-5 py-4 sm:px-6">
               <button class="btn btn-primary btn-sm" type="button" @click="close">
                 {{ t('dialog.close') }}
               </button>
-            </div>
+            </footer>
           </template>
         </div>
       </div>

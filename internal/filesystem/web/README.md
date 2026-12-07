@@ -69,6 +69,14 @@ then fetch it with `credentials: 'omit'`: storage answers CORS with
 request. Never follow `/open`'s cross-origin redirect with `credentials:
 'include'`; use the link endpoint instead.
 
+## Editing text in the browser
+
+A text preview can be edited in place. Saving sends the whole buffer to
+`PUT /api/files/<id>/content`: the file keeps its id, name, parent and
+permissions, and the worker rehashes it and rebuilds its derivatives. The
+bsdiff `PATCH /api/files/<id>/content` path is not used, because it requires an
+active WebDAV/WOPI lock the console does not hold.
+
 ## Uploading file bytes in the browser
 
 Uploads use the presigned direct path: `POST /api/files/upload/prepare`, one

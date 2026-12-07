@@ -11,7 +11,6 @@ import {
   Folder16,
   Link16,
   Move16,
-  OpenPanelLeft16,
   TextAlignLeft16,
   TrashCan16,
   Undo16,
@@ -68,6 +67,55 @@ const publicLink = computed(() =>
 const parentId = computed(() => file.value?.parent_id ?? null)
 const sourceLines = computed(() => source.value.split('\n'))
 
+/** The source editor writes the whole buffer back; the diff path needs a lock. */
+const editing = ref(false)
+const draft = ref('')
+const draftLines = computed(() => draft.value.split('\n'))
+const saving = ref(false)
+const saveError = ref('')
+const dirty = computed(() => editing.value && draft.value !== source.value)
+const canEdit = computed(
+  () =>
+    sourceState.value === 'ready' &&
+    !inRecycle.value &&
+    file.value?.permission_status?.writable !== false,
+)
+
+function startEditing() {
+  if (!canEdit.value) return
+  draft.value = source.value
+  saveError.value = ''
+  editing.value = true
+}
+
+function stopEditing() {
+  editing.value = false
+  draft.value = ''
+  saveError.value = ''
+}
+
+async function saveSource() {
+  const current = file.value
+  if (!current || saving.value || !dirty.value) return
+  saving.value = true
+  saveError.value = ''
+  try {
+    const updated = await driveApi.writeContent(current.id, draft.value)
+    file.value = updated
+    vault.setPreviewFile(updated)
+    vault.patchItem(updated.id, updated)
+    source.value = draft.value
+    sourceState.value = 'ready'
+    editing.value = false
+    notice.ok(t('preview.sourceSaved'))
+  } catch (caught) {
+    saveError.value = caught instanceof Error ? caught.message : t('preview.readFailed')
+    notice.error(saveError.value)
+  } finally {
+    saving.value = false
+  }
+}
+
 async function load() {
   const id = fileId.value
   if (!id) {
@@ -80,6 +128,8 @@ async function load() {
   mediaFailed.value = false
   source.value = ''
   sourceState.value = 'idle'
+  editing.value = false
+  draft.value = ''
   try {
     file.value = await driveApi.file(id)
     vault.setPreviewFile(file.value)
@@ -297,22 +347,54 @@ async function toggleVisibility() {
         </template>
 
         <template v-else-if="file && mode === 'text'">
-          <div class="flex shrink-0 items-center gap-2 px-4 py-2">
+          <div class="flex shrink-0 flex-wrap items-center gap-2 px-4 py-2">
             <TextAlignLeft16 class="shrink-0 text-faint" aria-hidden="true" />
             <span class="text-2xs text-faint">
               {{
-                sourceState === 'ready'
-                  ? t('preview.lines', { n: formatCount(sourceLines.length) })
-                  : t('preview.source')
+                editing
+                  ? dirty
+                    ? t('preview.sourceUnsaved')
+                    : t('preview.source')
+                  : sourceState === 'ready'
+                    ? t('preview.lines', { n: formatCount(sourceLines.length) })
+                    : t('preview.source')
               }}
             </span>
-            <CopyButton
-              v-if="sourceState === 'ready'"
-              :value="source"
-              label="source"
-              class="ml-auto"
-            />
+            <span v-if="!editing && sourceState === 'ready' && !canEdit" class="text-2xs text-faint">
+              {{ t('preview.sourceReadOnly') }}
+            </span>
+
+            <div class="ml-auto flex items-center gap-1.5">
+              <template v-if="editing">
+                <button class="btn btn-ghost btn-xs" type="button" :disabled="saving" @click="stopEditing">
+                  {{ t('preview.discardSource') }}
+                </button>
+                <button
+                  class="btn btn-primary btn-xs"
+                  type="button"
+                  :disabled="!dirty || saving"
+                  @click="saveSource"
+                >
+                  {{ saving ? t('preview.savingSource') : t('preview.saveSource') }}
+                </button>
+              </template>
+              <template v-else>
+                <CopyButton v-if="sourceState === 'ready'" :value="source" label="source" />
+                <button
+                  v-if="canEdit"
+                  class="btn btn-outline btn-xs"
+                  type="button"
+                  @click="startEditing"
+                >
+                  <Edit16 />
+                  {{ t('preview.editSource') }}
+                </button>
+              </template>
+            </div>
           </div>
+
+          <p v-if="saveError" class="shrink-0 px-4 pb-1.5 text-[11px] text-error">{{ saveError }}</p>
+
           <div class="min-h-0 flex-1 overflow-auto scroll-region bg-base-100/25">
             <p v-if="sourceState === 'loading'" class="voice px-4 py-4">
               {{ t('preview.reading') }}
@@ -320,6 +402,21 @@ async function toggleVisibility() {
             <p v-else-if="sourceState !== 'ready'" class="voice px-4 py-4 text-center">
               {{ sourceError || t('preview.nothingToRead') }}
             </p>
+            <div v-else-if="editing" class="flex min-h-full text-2xs leading-[1.7]">
+              <div
+                class="shrink-0 select-none bg-base-300/30 px-3 py-3 text-right tabular-nums text-faint"
+                aria-hidden="true"
+              >
+                <div v-for="(_, index) in draftLines" :key="index">{{ index + 1 }}</div>
+              </div>
+              <textarea
+                v-model="draft"
+                class="min-h-full min-w-0 flex-1 resize-none border-0 bg-transparent px-4 py-3 font-mono text-2xs leading-[1.7] text-base-content outline-none"
+                spellcheck="false"
+                wrap="off"
+                :aria-label="t('preview.editSource')"
+              />
+            </div>
             <div v-else class="flex text-2xs leading-[1.7]">
               <div
                 class="shrink-0 select-none bg-base-300/30 px-3 py-3 text-right tabular-nums text-faint"
@@ -463,7 +560,6 @@ async function toggleVisibility() {
           </dl>
 
           <button class="btn btn-outline btn-xs w-full" type="button" @click="backToFolder">
-            <OpenPanelLeft16 />
             <Folder16 />
             {{ t('preview.showInFolder') }}
           </button>

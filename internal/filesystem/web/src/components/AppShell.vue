@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { onBeforeUnmount, onMounted, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, watch, watchEffect } from 'vue'
 import { useRoute } from 'vue-router'
 
 import AppSidebar from './AppSidebar.vue'
@@ -19,6 +19,22 @@ const vault = useVaultStore()
 const uploads = useUploadStore()
 const route = useRoute()
 const { t } = useI18n()
+
+/**
+ * The document title follows the route and the language: a folder names
+ * itself once its record arrives, and switching language rewrites the same
+ * page's title rather than waiting for the next navigation.
+ */
+const pageName = computed(() => {
+  if (route.name === 'folder' && vault.folder?.name) return vault.folder.name
+  if (route.name === 'preview' && vault.previewFile?.name) return vault.previewFile.name
+  const key = typeof route.meta.titleKey === 'string' ? route.meta.titleKey : 'app.titles.drive'
+  return t(key)
+})
+
+watchEffect(() => {
+  document.title = `${pageName.value} · ${t('app.product')}`
+})
 
 function typing(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false

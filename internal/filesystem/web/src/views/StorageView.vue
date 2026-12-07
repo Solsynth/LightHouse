@@ -1,7 +1,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ArrowRight16, Checkmark16, Renew16, TrashCan16, WarningAlt16 } from '@carbon/icons-vue'
+import {
+  ArrowRight16,
+  ChartBar16,
+  ChartLineData16,
+  Checkmark16,
+  DataBase16,
+  Meter16,
+  Renew16,
+  StoragePool16,
+  TrashCan16,
+  WarningAlt16,
+} from '@carbon/icons-vue'
 
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import PageHeader from '@/components/PageHeader.vue'
@@ -84,6 +95,7 @@ function quotaWidth(mb: number): string {
         <ConsolePanel
           :title="t('storage.volume')"
           :note="t('storage.total', { size: formatBytes(vault.quotaBytes) })"
+          :icon="DataBase16"
         >
           <div class="flex flex-col items-center pt-2">
             <VolumePlatter size="lg" :legend="false" />
@@ -98,7 +110,7 @@ function quotaWidth(mb: number): string {
         </ConsolePanel>
 
         <div class="flex flex-col gap-3">
-          <ConsolePanel :title="t('storage.readings')">
+          <ConsolePanel :title="t('storage.readings')" :icon="ChartLineData16">
             <div class="grid grid-cols-2 gap-2.5">
               <div class="rounded-card bg-base-300/30 px-3.5 py-3">
                 <div class="title mt-1 text-[22px] tabular-nums text-base-content">
@@ -138,6 +150,7 @@ function quotaWidth(mb: number): string {
           <ConsolePanel
             :title="t('storage.usageGroups')"
             :note="t('storage.usageGroupsNote', { n: vault.usageGroups.length })"
+            :icon="ChartBar16"
           >
             <div v-if="vault.usageGroups.length === 0" class="text-[11px] text-faint">
               {{ t('storage.noUsageGroups') }}
@@ -171,6 +184,7 @@ function quotaWidth(mb: number): string {
             class="flex-1"
             :title="t('storage.allocation')"
             :note="t('storage.total', { size: formatBytes(totalQuotaMb * MiB) })"
+            :icon="Meter16"
           >
             <div v-if="quotaRows.length === 0" class="text-[11px] text-faint">
               {{ t('storage.quotaUnavailable') }}
@@ -213,6 +227,7 @@ function quotaWidth(mb: number): string {
         class="mt-3"
         :title="t('storage.pools')"
         :note="t('storage.poolsNote', { n: vault.pools.length, size: formatBytes(poolTotal) })"
+        :icon="StoragePool16"
       >
         <div class="table-bleed overflow-x-auto">
           <table class="ledger min-w-[700px]">
@@ -274,9 +289,12 @@ function quotaWidth(mb: number): string {
       </ConsolePanel>
 
       <div class="mt-3">
-        <ConsolePanel :title="t('storage.reclaim')">
+        <ConsolePanel
+          :title="t('storage.reclaim')"
+          :icon="TrashCan16"
+          tone="danger"
+        >
           <div class="flex items-start gap-3">
-            <TrashCan16 class="mt-0.5 h-4 w-4 shrink-0 text-faint" />
             <div class="min-w-0">
               <h3 class="title text-[14px] text-base-content">
                 {{ t('storage.reclaimTitle') }}

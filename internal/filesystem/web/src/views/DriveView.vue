@@ -13,6 +13,7 @@ import {
   WarningAlt16,
 } from '@carbon/icons-vue'
 
+import EmptyState from '@/components/EmptyState.vue'
 import FileColumnView from '@/components/FileColumnView.vue'
 import FileGrid from '@/components/FileGrid.vue'
 import FileTable from '@/components/FileTable.vue'
@@ -205,17 +206,14 @@ function retry() {
         </div>
       </div>
 
-      <div
+      <EmptyState
         v-else-if="vault.isEmpty && !vault.loading"
-        class="rise flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-10 text-center"
+        class="rise flex flex-1 justify-center overflow-y-auto"
+        :icon="emptyState.icon"
+        :title="emptyState.title"
+        :body="emptyState.body"
       >
-        <span class="grid size-14 place-items-center rounded-card bg-base-200/60">
-          <component :is="emptyState.icon" class="h-6 w-6 text-faint" aria-hidden="true" />
-        </span>
-        <h2 class="title mt-4 text-sm text-base-content">{{ emptyState.title }}</h2>
-        <p class="voice mt-1.5 max-w-[380px] text-balance">{{ emptyState.body }}</p>
-
-        <div class="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <div class="flex flex-wrap items-center justify-center gap-2">
           <template v-if="vault.query.trim()">
             <button class="btn btn-outline btn-sm" type="button" @click="vault.setQuery('')">
               {{ t('drive.clearSearch') }}
@@ -241,7 +239,7 @@ function retry() {
             </button>
           </template>
         </div>
-      </div>
+      </EmptyState>
     </div>
 
     <footer

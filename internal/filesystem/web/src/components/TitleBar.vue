@@ -3,15 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import { Checkmark16, Menu16, Moon16, Search16, Sun16, Upload16 } from '@carbon/icons-vue'
-import { buildUrl } from '@/lib/api/client'
-import BrandMark from './BrandMark.vue'
 
+import AccountAvatar from './AccountAvatar.vue'
+import BrandMark from './BrandMark.vue'
+import type { Locale } from '@/lib/prefs'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
 import { useUploadStore } from '@/stores/upload'
 import { useVaultStore } from '@/stores/vault'
-import { initialOf } from '@/lib/format'
-import type { Locale } from '@/lib/prefs'
 
 const session = useSessionStore()
 const ui = useUiStore()
@@ -27,21 +26,8 @@ const canUpload = computed(() => onDrive.value)
 const identityName = computed(
   () => session.identity?.nick || session.identity?.name || t('session.account'),
 )
-
-/**
- * The profile picture follows the account: an explicit URL when the profile
- * carries one, otherwise the drive's own thumbnail for the referenced file.
- * A broken image latches per URL so a refreshed identity never re-requests
- * one that already failed; the monogram stays the fallback.
- */
-const avatarFailed = ref('')
-const avatarSrc = computed(() => {
-  const picture = session.identity?.picture
-  if (!picture?.id && !picture?.url) return ''
-  return picture.url || buildUrl(`/files/${picture.id}`, { thumbnail: 1 })
-})
-const showAvatar = computed(
-  () => Boolean(avatarSrc.value) && avatarFailed.value !== avatarSrc.value,
+const identityHandle = computed(() =>
+  session.identity?.name ? `@${session.identity.name}` : t('app.network'),
 )
 
 /** Language lives in the account menu; the footer that used to hold it is gone. */
@@ -116,7 +102,10 @@ onBeforeUnmount(() => {
         :aria-label="t('app.searchFilesOrCommand')"
         @click="ui.paletteOpen = true"
       >
-        <Search16 class="shrink-0 text-faint transition-colors group-hover:text-dim" aria-hidden="true" />
+        <Search16
+          class="shrink-0 text-faint transition-colors group-hover:text-dim"
+          aria-hidden="true"
+        />
         <span class="truncate text-xs text-faint transition-colors group-hover:text-dim">
           {{ t('app.searchFilesOrCommand') }}
         </span>
@@ -165,33 +154,30 @@ onBeforeUnmount(() => {
 
       <details class="dropdown dropdown-end">
         <summary
-          class="account-trigger ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center overflow-hidden rounded-full bg-base-300/70 text-2xs font-semibold text-dim transition-colors hover:bg-base-300 hover:text-base-content"
-          :title="`${identityName} · ${t('app.network')}`"
+          class="account-trigger ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-opacity hover:opacity-80"
+          :title="`${identityName} · ${identityHandle}`"
           :aria-label="t('app.signedInAs', { name: identityName })"
         >
-          <img
-            v-if="showAvatar"
-            :src="avatarSrc"
-            alt=""
-            class="h-full w-full object-cover"
-            loading="lazy"
-            decoding="async"
-            @error="avatarFailed = avatarSrc"
-          />
-          <template v-else>{{ initialOf(identityName) }}</template>
+          <AccountAvatar :identity="session.identity" />
         </summary>
         <div
-          class="menu-plate dropdown-content z-50 mt-2 w-[220px] p-1.5"
+          class="menu-plate dropdown-content z-50 mt-2 w-[236px] p-1.5"
           role="menu"
           :aria-label="t('app.account')"
         >
-          <div class="px-2.5 pb-1.5 pt-1">
-            <div class="truncate text-[12px] font-semibold text-base-content">
-              {{ identityName }}
+          <div class="mb-1 flex items-center gap-2.5 rounded-chip bg-base-300/40 px-2.5 py-2">
+            <AccountAvatar :identity="session.identity" />
+            <div class="min-w-0">
+              <div class="truncate text-[12.5px] font-semibold text-base-content">
+                {{ identityName }}
+              </div>
+              <div class="mt-0.5 truncate text-2xs text-faint">{{ identityHandle }}</div>
             </div>
-            <div class="mt-0.5 truncate text-2xs text-faint">{{ t('app.network') }}</div>
           </div>
-          <div class="eyebrow px-2.5 pb-1 pt-2 text-faint">{{ t('app.language') }}</div>
+
+          <div class="px-2.5 pb-1 pt-2 text-2xs font-semibold text-faint">
+            {{ t('app.language') }}
+          </div>
           <button
             v-for="entry in locales"
             :key="entry.key"

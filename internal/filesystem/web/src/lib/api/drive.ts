@@ -4,6 +4,7 @@ import {
   DriveError,
   raiseUnauthorized,
   request,
+  requestContent,
   requestCredentials,
   requestPage,
 } from './client'
@@ -73,6 +74,20 @@ export const driveApi = {
 
   rename: (fileId: string, name: string) =>
     request<CloudFile>(`/files/${fileId}`, { method: 'PATCH', body: { name } }),
+
+  /**
+   * Replaces a file's bytes in place. The object keeps its id, name, parent,
+   * and permissions; the worker rehashes and regenerates derivatives after
+   * the write. This is the full-replacement path, used by the source editor
+   * where the whole buffer is already in hand (the diff endpoint needs a lock
+   * and a bsdiff payload).
+   */
+  writeContent: (fileId: string, content: string) =>
+    requestContent<CloudFile>(
+      `/files/${fileId}/content`,
+      new Blob([content], { type: 'text/plain;charset=utf-8' }),
+      'text/plain;charset=utf-8',
+    ),
 
   move: (fileIds: string[], parentId: string | null, indexed = true) =>
     request<{ count: number }>('/files/move/batch', {

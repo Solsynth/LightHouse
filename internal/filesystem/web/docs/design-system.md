@@ -84,6 +84,7 @@ not warm — with indigo as the single brand signal.
 | Content panel | `--color-base-100` | `#171618` | `#faf7f9` |
 | Shell (app bar, rail) | `--color-base-200` | `#1d1d20` | `#f6f2f6` |
 | Row / card / well step | `--color-base-300` | `#2e2e31` | `#e4e1e5` |
+| Raised sheet (card, row) | `--surface-raised` (`bg-raised`) | `#232326` | `#efebf0` |
 | Brand-tinted block | `--surface-tint` (`bg-tint`) | `#262833` | `#e8e9f5` |
 | Text content | `--color-base-content` | `#edeaee` | `#1f1f22` |
 | Soft line (focus, scrollbar) | `--console-line` | `#4b4b4f` | `#d3d1d5` |
@@ -122,6 +123,9 @@ this list is spent on files, folders, or regions.
 | Class | Meaning |
 | --- | --- |
 | `.ledger` | Row-bar table: 2 px border spacing, tinted cells, no rules |
+| `.plate` / `.card-raised` | A grouped region one step above the ground |
+| `.row-tile` / `.row-flat` | One object per row: leading tile, identity, trailing actions |
+| `.icon-tile` / `.monogram` | Tinted glyph tile; the tinted initial tile for an object without artwork |
 | `.seg` / `.seg-item` | Segmented control; the pressed item takes `base-300` |
 | `.menu-trigger` / `.menu-choice` | Toolbar dropdown trigger and its menu rows |
 | `.chip` | Inline token for tags, filters, counts |
@@ -189,6 +193,27 @@ or on the whole ticked selection when the row is part of it. Inspect shows the
 index record; Permissions stages the link toggle and account grants and saves
 them in one request. The menu is keyboard-driven (↑ ↓, ↵, Esc) and flips
 before it leaves the viewport.
+
+### Dialog sheets
+
+A dialog is a sheet on the page, never a second page: a 28 px sheet on a
+dimmed, blurred ground. Its header and footer are tinted bands
+(`bg-base-200/40`), and the body between them keeps the full measure — a dialog
+does not inset its content twice to make room for a floating close button. The
+close control sits in the header flow. Width follows the job: a name form is
+480 px, the index record 580 px, the access sheet 720 px. Below `sm` the sheet
+becomes a bottom sheet with a top-only corner, and its body scrolls while the
+header and the actions stay put.
+
+The index record is a full-width fact list: each fact is a tonal bar with the
+label on the leading edge and the value on the trailing edge. Machine strings
+(ID, MIME type, hash, storage key) take the mono face; a value with a copy
+control keeps its copy action inline rather than growing the row.
+
+The account portrait in the app bar follows the identity. A profile picture
+that carries only a drive file id is read through the file endpoint; the
+generated thumbnail is not guaranteed to exist yet. A missing or
+broken picture falls back to the account's monogram.
 
 ## 8. Embeddable picker
 

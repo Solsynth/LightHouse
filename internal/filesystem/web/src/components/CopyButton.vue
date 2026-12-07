@@ -6,6 +6,8 @@ import { Checkmark16, Copy16 } from '@carbon/icons-vue'
 const props = defineProps<{
   value: string
   label: 'source' | 'publicLink' | 'id'
+  /** A row-sized control for dense fact lists. */
+  compact?: boolean
 }>()
 
 const { t } = useI18n()
@@ -33,7 +35,8 @@ async function copy() {
 <template>
   <button
     type="button"
-    class="inline-flex h-9 shrink-0 items-center justify-center rounded-control bg-base-200/70 px-2.5 text-dim transition-colors hover:bg-base-300 hover:text-base-content"
+    class="inline-flex shrink-0 items-center justify-center bg-base-200/70 text-dim transition-colors hover:bg-base-300 hover:text-base-content"
+    :class="compact ? 'size-6 rounded-chip' : 'h-9 rounded-control px-2.5'"
     :title="title"
     :aria-label="title"
     @click="copy"

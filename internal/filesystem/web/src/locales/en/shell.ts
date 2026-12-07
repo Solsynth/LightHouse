@@ -19,6 +19,15 @@ export default {
     signedInAs: 'Signed in as {name}',
     account: 'Account',
     dismissNotice: 'Dismiss notice',
+    titles: {
+      drive: 'My Drive',
+      folder: 'Folder',
+      unindexed: 'Unindexed',
+      recycle: 'Recycle Bin',
+      shared: 'Shared with me',
+      preview: 'Preview',
+      storage: 'Storage',
+    },
   },
   nav: {
     drive: 'My Drive',

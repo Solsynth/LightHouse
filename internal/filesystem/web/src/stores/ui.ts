@@ -20,7 +20,6 @@ export type DialogState =
   | { kind: 'move'; files: CloudFile[] }
   | { kind: 'recycle'; files: CloudFile[] }
   | { kind: 'purge'; files: CloudFile[] }
-  | { kind: 'share'; file: CloudFile }
   | { kind: 'inspect'; file: CloudFile }
   | { kind: 'permissions'; file: CloudFile }
   | { kind: 'shortcuts' }

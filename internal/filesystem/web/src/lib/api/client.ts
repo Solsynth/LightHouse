@@ -212,6 +212,35 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
   return readJson<T>(response)
 }
 
+/**
+ * Sends a raw body with its own media type. File content is bytes, not JSON:
+ * the shared `request` path would stringify it and label it `application/json`,
+ * which the content endpoint would store as the file's payload.
+ */
+export async function requestContent<T>(
+  path: string,
+  body: BodyInit,
+  contentType: string,
+  options: RequestOptions = {},
+): Promise<T> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': contentType,
+    ...authHeaders(),
+    ...options.headers,
+  }
+
+  const response = await send(buildUrl(path, options.query), {
+    method: options.method ?? 'PUT',
+    headers,
+    credentials: requestCredentials(),
+    body,
+    signal: options.signal,
+  })
+
+  return readJson<T>(response)
+}
+
 /** Reads a list plus the X-Total count the server sets for pagination. */
 export async function requestPage<T>(
   path: string,

@@ -19,6 +19,15 @@ export default {
     signedInAs: '已登录为 {name}',
     account: '账户',
     dismissNotice: '关闭通知',
+    titles: {
+      drive: '我的云盘',
+      folder: '文件夹',
+      unindexed: '未索引',
+      recycle: '回收站',
+      shared: '与我共享',
+      preview: '预览',
+      storage: '存储',
+    },
   },
   nav: {
     drive: '我的云盘',
