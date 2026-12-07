@@ -379,6 +379,53 @@ func TestUserShelvesFiltersFavoritesAndPrivate(t *testing.T) {
 	}
 }
 
+// Literature is a separate domain with its own default shelf. Opening it must
+// create a reading list once, and a client-created literature collection
+// defaults to the reading kind instead of a music playlist.
+func TestLiteratureDefaults(t *testing.T) {
+	engine, _, _ := testInstance(t)
+
+	recorder := call(t, engine, http.MethodGet, "/api/collections/defaults?domain="+model.DomainLiterature, nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("defaults status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	var created []model.Collection
+	if err := json.Unmarshal(recorder.Body.Bytes(), &created); err != nil {
+		t.Fatalf("decode defaults: %v", err)
+	}
+	if len(created) != 1 || created[0].Kind != model.KindReading || created[0].Name != "Reading List" {
+		t.Fatalf("unexpected defaults: %+v", created)
+	}
+
+	// The list endpoint materialises the same shelf rather than adding another.
+	recorder = call(t, engine, http.MethodGet, "/api/collections?domain="+model.DomainLiterature, nil)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("list status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	var listed []model.Collection
+	if err := json.Unmarshal(recorder.Body.Bytes(), &listed); err != nil {
+		t.Fatalf("decode list: %v", err)
+	}
+	if len(listed) != 1 || listed[0].ID != created[0].ID {
+		t.Fatalf("expected one reading list, got %+v", listed)
+	}
+
+	recorder = call(t, engine, http.MethodPost, "/api/collections", map[string]any{
+		"domain": model.DomainLiterature,
+		"name":   "Another Shelf",
+	})
+	if recorder.Code != http.StatusCreated {
+		t.Fatalf("create status = %d, body %s", recorder.Code, recorder.Body.String())
+	}
+	var shelf model.Collection
+	if err := json.Unmarshal(recorder.Body.Bytes(), &shelf); err != nil {
+		t.Fatalf("decode created: %v", err)
+	}
+	if shelf.Kind != model.KindReading {
+		t.Fatalf("expected literature to default to the reading kind, got %q", shelf.Kind)
+	}
+}
+
 func TestUserCollectionsAndFavourites(t *testing.T) {
 	engine, inst, viewer := testInstance(t)
 	friend := uuid.New()

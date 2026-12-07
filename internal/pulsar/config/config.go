@@ -3,8 +3,8 @@ package config
 import (
 	"strings"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 )
 
 // Config holds the Pulsar service configuration.
@@ -28,6 +28,10 @@ type Config struct {
 		// the account's quota and lets NSFW subjects be fetched.
 		BangumiBaseURL     string `toml:"bangumiBaseUrl"`
 		BangumiAccessToken string `toml:"bangumiAccessToken"`
+		// NeoDBBaseURL points at the open NeoDB catalog. It answers the
+		// literature domain, which is separate from Bangumi's manga and
+		// light-novel books. The public API needs no key.
+		NeoDBBaseURL string `toml:"neodbBaseUrl"`
 		// TMDbAPIKey enables movie and TV search. Empty leaves the video
 		// domain with only locally cached catalog rows.
 		TMDbAPIKey  string `toml:"tmdbApiKey"`

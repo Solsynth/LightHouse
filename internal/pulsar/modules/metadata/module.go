@@ -68,6 +68,10 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	engine.RegisterProvider(bangumi.Book)
 	engine.RegisterProvider(bangumi.Game)
 	engine.RegisterProvider(bangumi.Video)
+	// NeoDB carries literature — novels, poetry, essays — which Bangumi's
+	// book type (manga, light novels, artbooks) does not cover. It answers
+	// its own domain so a reading shelf never mixes with a manga watchlist.
+	engine.RegisterProvider(metadata.NewNeoDBProvider(metaCfg.NeoDBBaseURL, metaCfg.UserAgent))
 	// TMDb is the one provider that cannot work without a deployment secret.
 	// Register it only when the key exists, so an unconfigured video search
 	// is an explicit absence rather than a provider that always returns nil.

@@ -43,6 +43,10 @@ steamBaseUrl = "https://store.steampowered.com"
 # https://bgm.tv/dev/app if the deployment needs it.
 bangumiBaseUrl = "https://api.bgm.tv"
 bangumiAccessToken = ""
+# NeoDB answers the literature domain (novels, poetry, essays and other
+# non-manga books such as 活着), keeping it separate from Bangumi's books.
+# The public API needs no key; point this at a mirror when needed.
+neodbBaseUrl = "https://neodb.social"
 tmdbBaseUrl = "https://api.themoviedb.org/3"
 # TMDb API key for movie and TV search. Without it the video domain searches
 # only the locally cached catalog.

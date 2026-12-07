@@ -108,6 +108,7 @@ func TestMetadataRegistersEveryDomainProvider(t *testing.T) {
 	for _, name := range []string{
 		"musicbrainz", "steam", "anilist", "tmdb",
 		"bangumi", "bangumi-book", "bangumi-game", "bangumi-video",
+		"neodb",
 	} {
 		if _, ok := inst.engine.GetProvider(name); !ok {
 			t.Errorf("expected upstream metadata provider %q to be registered", name)

@@ -25,7 +25,7 @@ func Factory() module.Factory[core.Services] {
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Models:         []any{&model.Collection{}, &model.CollectionItem{}},
-		Capabilities:   []string{"collections", "playlists", "watchlists"},
+		Capabilities:   []string{"collections", "playlists", "watchlists", "reading"},
 		New:            func() module.Instance[core.Services] { return &instance{} },
 	}
 }
@@ -41,6 +41,10 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	manage := i.core.RequirePermission(permissions.CollectionsManage)
 	r.GET("", authn.RequireAuth(), i.listCollections)
 	r.POST("", authn.RequireAuth(), manage, i.createCollection)
+	// The defaults endpoint materialises the shelves a domain starts with —
+	// the reading list for literature — so a client can open the section
+	// without having to invent the list itself.
+	r.GET("/defaults", authn.RequireAuth(), i.listDefaultCollections)
 	r.GET("/:id", i.getCollection)
 	r.PUT("/:id", authn.RequireAuth(), manage, i.updateCollection)
 	r.DELETE("/:id", authn.RequireAuth(), manage, i.deleteCollection)
@@ -81,6 +85,16 @@ func (i *instance) listCollections(c *gin.Context) {
 	domain := c.Query("domain")
 	kind := c.Query("kind")
 
+	// Opening the literature shelf should show a list even on the first read.
+	// Other domains keep the client-created collections they already have.
+	if (domain == model.DomainLiterature || (domain == "" && kind == model.KindReading)) &&
+		(kind == "" || kind == model.KindReading) {
+		if _, err := i.core.Store.EnsureDefaultCollections(c.Request.Context(), accountID, model.DomainLiterature); err != nil {
+			httpx.Internal(c)
+			return
+		}
+	}
+
 	items, total, err := i.core.Store.ListCollections(c.Request.Context(), accountID, domain, kind, page.Offset, page.Take)
 	if err != nil {
 		httpx.Internal(c)
@@ -88,6 +102,32 @@ func (i *instance) listCollections(c *gin.Context) {
 	}
 
 	httpx.List(c, items, total)
+}
+
+// listDefaultCollections returns the shelves a domain starts with, creating
+// any missing row. A client calls it before showing an empty literature
+// section so the reading list exists with an id of its own.
+func (i *instance) listDefaultCollections(c *gin.Context) {
+	accountID, ok := ownerOf(c, i)
+	if !ok {
+		return
+	}
+
+	domain := strings.TrimSpace(c.Query("domain"))
+	if domain == "" {
+		domain = model.DomainLiterature
+	}
+
+	collections, err := i.core.Store.EnsureDefaultCollections(c.Request.Context(), accountID, domain)
+	if err != nil {
+		httpx.Internal(c)
+		return
+	}
+	for index := range collections {
+		model.ProxyCollection(&collections[index])
+	}
+
+	httpx.List(c, collections, int64(len(collections)))
 }
 
 type createCollectionRequest struct {
@@ -120,7 +160,7 @@ func (i *instance) createCollection(c *gin.Context) {
 	}
 	kind := strings.TrimSpace(req.Kind)
 	if kind == "" {
-		kind = model.KindPlaylist
+		kind = model.DefaultCollectionKind(domain)
 	}
 	isPublic := true
 	if req.IsPublic != nil {

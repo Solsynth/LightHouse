@@ -412,6 +412,43 @@ func TestReplaceCollectionItemsIsTheClientList(t *testing.T) {
 	}
 }
 
+// Literature is a domain of its own: opening it should hand the reader a
+// reading list, and asking twice must not leave two shelves behind.
+func TestEnsureDefaultCollectionsForLiterature(t *testing.T) {
+	s := setupTestDB(t)
+	ctx := context.Background()
+
+	accountID := uuid.New()
+	collections, err := s.EnsureDefaultCollections(ctx, accountID, model.DomainLiterature)
+	if err != nil {
+		t.Fatalf("EnsureDefaultCollections failed: %v", err)
+	}
+	if len(collections) != 1 {
+		t.Fatalf("expected one default collection, got %+v", collections)
+	}
+	reading := collections[0]
+	if reading.Kind != model.KindReading || reading.Name != "Reading List" {
+		t.Fatalf("unexpected default collection: %+v", reading)
+	}
+
+	again, err := s.EnsureDefaultCollections(ctx, accountID, model.DomainLiterature)
+	if err != nil {
+		t.Fatalf("second EnsureDefaultCollections failed: %v", err)
+	}
+	if len(again) != 1 || again[0].ID != reading.ID {
+		t.Fatalf("expected the same reading list, got %+v", again)
+	}
+
+	// Other domains declare no defaults; the call is a no-op, not an error.
+	none, err := s.EnsureDefaultCollections(ctx, accountID, model.DomainMusic)
+	if err != nil {
+		t.Fatalf("music defaults failed: %v", err)
+	}
+	if len(none) != 0 {
+		t.Fatalf("expected no music defaults, got %+v", none)
+	}
+}
+
 func TestFavouritesAreIdempotentAndOnePerDomain(t *testing.T) {
 	s := setupTestDB(t)
 	ctx := context.Background()

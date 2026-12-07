@@ -16,7 +16,11 @@ const (
 	DomainVideo  = "video"
 	DomainAnime  = "anime"
 	DomainBook   = "book"
-	DomainCustom = "custom"
+	// DomainLiterature is prose that is not manga, comics or a light-novel
+	// tie-in: novels, poetry, essays, history and the like. It is split from
+	// DomainBook so a reading list does not mix with a manga watchlist.
+	DomainLiterature = "literature"
+	DomainCustom     = "custom"
 )
 
 // Supported collection kinds.
@@ -24,9 +28,37 @@ const (
 	KindPlaylist  = "playlist"
 	KindWatchlist = "watchlist"
 	KindBacklog   = "backlog"
+	// KindReading is a literature reading list. It is its own kind so a
+	// reader's shelf stays distinguishable from an anime or manga watchlist.
+	KindReading   = "reading"
 	KindFavorites = "favorites"
 	KindCustom    = "custom"
 )
+
+// DefaultCollection names one list an account gets for a domain on first use.
+type DefaultCollection struct {
+	Kind string
+	Name string
+}
+
+// DefaultCollectionsFor returns the lists a domain starts with. Literature is
+// the one domain with a dedicated default shelf; the other domains let clients
+// choose a kind when they create their own lists.
+func DefaultCollectionsFor(domain string) []DefaultCollection {
+	if domain == DomainLiterature {
+		return []DefaultCollection{{Kind: KindReading, Name: "Reading List"}}
+	}
+	return nil
+}
+
+// DefaultCollectionKind is the kind a client should send when it creates a
+// collection for the domain without naming one.
+func DefaultCollectionKind(domain string) string {
+	if domain == DomainLiterature {
+		return KindReading
+	}
+	return KindPlaylist
+}
 
 // Favourite kinds: what a favourites entry says the account liked. A
 // collection is a list of things, and the things are not all recordings — an
@@ -59,12 +91,13 @@ const (
 
 // Creator roles on catalog items.
 const (
-	RoleArtist    = "artist"
-	RoleAuthor    = "author"
-	RoleDirector  = "director"
-	RoleDeveloper = "developer"
-	RolePublisher = "publisher"
-	RoleStudio    = "studio"
+	RoleArtist     = "artist"
+	RoleAuthor     = "author"
+	RoleTranslator = "translator"
+	RoleDirector   = "director"
+	RoleDeveloper  = "developer"
+	RolePublisher  = "publisher"
+	RoleStudio     = "studio"
 )
 
 // CreatorCredit names one creator of a media item and their role, like the
@@ -182,7 +215,7 @@ type Scrobble struct {
 
 func (Scrobble) TableName() string { return "scrobbles" }
 
-// Collection represents a playlist, backlog, or watchlist.
+// Collection represents a playlist, backlog, watchlist, or reading list.
 type Collection struct {
 	ID uuid.UUID `gorm:"type:uuid;primaryKey" json:"id"`
 	// AccountID participates in the sync-collection unique key so one account
@@ -208,7 +241,7 @@ type Collection struct {
 
 func (Collection) TableName() string { return "collections" }
 
-// CollectionItem links a media item to a playlist or watchlist.
+// CollectionItem links a media item to a playlist, watchlist, or reading list.
 type CollectionItem struct {
 	ID           uuid.UUID  `gorm:"type:uuid;primaryKey" json:"id"`
 	CollectionID uuid.UUID  `gorm:"type:uuid;not null;index:ix_coll_item_coll;uniqueIndex:ix_coll_item_remote,priority:1" json:"collection_id"`

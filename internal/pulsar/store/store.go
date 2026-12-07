@@ -568,6 +568,52 @@ func (s *Store) EnsureFavouritesCollection(ctx context.Context, accountID uuid.U
 	return coll, nil
 }
 
+// EnsureDefaultCollections returns the account's default lists for a domain,
+// creating the missing ones. Literature gets a reading list; other domains
+// declare none, so this is a no-op for them.
+func (s *Store) EnsureDefaultCollections(ctx context.Context, accountID uuid.UUID, domain string) ([]model.Collection, error) {
+	specs := model.DefaultCollectionsFor(domain)
+	if len(specs) == 0 {
+		return nil, nil
+	}
+
+	db := s.DB.WithContext(ctx)
+	collections := make([]model.Collection, 0, len(specs))
+	for _, spec := range specs {
+		var existing model.Collection
+		err := db.Where("account_id = ? AND domain = ? AND kind = ?", accountID, domain, spec.Kind).
+			First(&existing).Error
+		if err == nil {
+			collections = append(collections, existing)
+			continue
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, err
+		}
+
+		coll := model.Collection{
+			AccountID: accountID,
+			Domain:    domain,
+			Kind:      spec.Kind,
+			Name:      spec.Name,
+			IsPublic:  false,
+		}
+		if err := s.CreateCollection(ctx, &coll); err != nil {
+			// A concurrent first read may have created it between the probe
+			// and the insert. Prefer the row that won over failing the page.
+			var raced model.Collection
+			if lookupErr := db.Where("account_id = ? AND domain = ? AND kind = ?", accountID, domain, spec.Kind).
+				First(&raced).Error; lookupErr == nil {
+				collections = append(collections, raced)
+				continue
+			}
+			return nil, err
+		}
+		collections = append(collections, coll)
+	}
+	return collections, nil
+}
+
 // ReplacementItem is one entry of a replace request, before catalog
 // resolution.
 type ReplacementItem struct {

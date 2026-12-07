@@ -393,6 +393,8 @@ func parseIdentifier(probe string) (domain, provider, key string) {
 			return model.DomainVideo, "bangumi-video", k
 		case "imdb", "tmdb":
 			return model.DomainVideo, "tmdb", k
+		case "neodb":
+			return model.DomainLiterature, "neodb", k
 		default:
 			return "", prov, k
 		}
@@ -411,6 +413,7 @@ func parseIdentifier(probe string) (domain, provider, key string) {
 		{"bangumi-book-", model.DomainBook, "bangumi-book"},
 		{"bangumi-game-", model.DomainGaming, "bangumi-game"},
 		{"bangumi-video-", model.DomainVideo, "bangumi-video"},
+		{"neodb-", model.DomainLiterature, "neodb"},
 	} {
 		if strings.HasPrefix(lowerProbe, prefix.slug) {
 			return prefix.domain, prefix.provider, probe[len(prefix.slug):]
@@ -430,6 +433,8 @@ func parseIdentifier(probe string) (domain, provider, key string) {
 			return model.DomainAnime, "bangumi", k
 		case "imdb":
 			return model.DomainVideo, "tmdb", k
+		case "neodb":
+			return model.DomainLiterature, "neodb", k
 		}
 	}
 
