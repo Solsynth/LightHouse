@@ -94,8 +94,6 @@ import type {
   DomainValidationMetric,
   IpCheckResponse,
   GeoResponse,
-  MlsKeyPackageStatus,
-  MlsEnvelope,
 } from './types'
 
 export type { Page }
@@ -1183,6 +1181,8 @@ export const walletProductApi = {
 export const orderApi = {
   mine: (query: { take?: number; offset?: number } = {}) =>
     requestPage<WalletOrder>('/orders/mine', query),
+  /** Public order read used by the checkout page (third-party orders included). */
+  get: (id: string) => request<WalletOrder>(`/orders/${encodeURIComponent(id)}`),
   getMine: (id: string) => request<WalletOrder>(`/orders/mine/${encodeURIComponent(id)}`),
   pay: (id: string, body: { payer_wallet_id?: string; pin_code?: string } = {}) =>
     request<WalletOrder>(`/orders/${encodeURIComponent(id)}/pay`, { method: 'POST', body }),
@@ -1207,8 +1207,11 @@ export const accountRecordsApi = {
   badges: () => request<AdminBadge[]>('/accounts/me/badges'),
   activateBadge: (id: string) =>
     request<void>(`/accounts/me/badges/${encodeURIComponent(id)}/active`, { method: 'POST' }),
-  leveling: () => request<Record<string, unknown>>('/accounts/me/leveling'),
-  credits: () => request<Record<string, unknown>>('/accounts/me/credits'),
+  /** Experience records, newest first; the current totals live on the profile. */
+  leveling: (query: { take?: number; offset?: number } = {}) =>
+    requestPage<ExperienceRecord>('/accounts/me/leveling', query),
+  /** The effective social credit score, computed across unexpired records. */
+  credits: () => request<number>('/accounts/me/credits'),
   creditsHistory: (query: { take?: number; offset?: number } = {}) =>
     requestPage<SocialCreditRecord>('/accounts/me/credits/history', query),
   experience: (query: { take?: number; offset?: number } = {}) =>
@@ -1358,16 +1361,6 @@ export const domainTrustApi = {
 export const ipCheckApi = {
   check: () => request<IpCheckResponse>('/ip-check'),
   geo: () => request<GeoResponse>('/ip-check/geo'),
-}
-
-// ── E2EE / MLS (app.solian.e2ee) ──
-
-export const e2eeApi = {
-  kpStatus: () => request<MlsKeyPackageStatus>('/e2ee/mls/kp/status'),
-  pendingEnvelopes: () => request<MlsEnvelope[]>('/e2ee/mls/envelopes/pending'),
-  reshareRequired: () => request<Array<Record<string, unknown>>>('/e2ee/mls/devices/me/reshare-required'),
-  revokeDevice: (deviceId: string) =>
-    request<void>(`/e2ee/mls/devices/${encodeURIComponent(deviceId)}/revoke`, { method: 'POST' }),
 }
 
 // ── Well-known (app.solian.wellknown) ──

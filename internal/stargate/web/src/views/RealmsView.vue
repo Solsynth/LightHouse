@@ -11,6 +11,7 @@ import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import EmptyState from '@/components/EmptyState.vue'
+import AppMark from '@/components/AppMark.vue'
 import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import TextField from '@/components/TextField.vue'
 
@@ -145,9 +146,11 @@ onMounted(load)
             class="flex flex-wrap items-center justify-between gap-3 rounded-chip bg-raised px-3.5 py-3"
           >
             <div class="flex min-w-0 items-center gap-3">
-              <span class="monogram" aria-hidden="true">
-                {{ (inv.realm?.name || inv.slug || 'R').slice(0, 1).toUpperCase() }}
-              </span>
+              <AppMark
+                :picture="inv.realm?.picture"
+                :name="inv.realm?.name || inv.slug"
+                :size="40"
+              />
               <div class="min-w-0">
                 <p class="truncate text-[13px] font-semibold text-base-content">
                   {{ inv.realm?.name || inv.slug }}
@@ -191,9 +194,7 @@ onMounted(load)
         <div v-if="mine.length" class="grid gap-3 md:grid-cols-2">
           <article v-for="realm in mine" :key="realm.id" class="rounded-card bg-raised p-4">
             <div class="flex items-start gap-3">
-              <span class="monogram" aria-hidden="true">
-                {{ realm.name.slice(0, 1).toUpperCase() }}
-              </span>
+              <AppMark :picture="realm.picture" :name="realm.name" :size="40" />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-[13px] font-semibold text-base-content">
                   {{ realm.name }}
@@ -240,9 +241,7 @@ onMounted(load)
             :key="realm.id"
             class="row-tile"
           >
-            <span class="monogram" aria-hidden="true">
-              {{ realm.name.slice(0, 1).toUpperCase() }}
-            </span>
+            <AppMark :picture="realm.picture" :name="realm.name" :size="40" />
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
                 <p class="truncate text-[13px] font-semibold text-base-content">{{ realm.name }}</p>

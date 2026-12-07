@@ -730,6 +730,5 @@ export default {
     contacts: 'Contacts',
     connections: 'Linked Identities',
     preferences: 'Security Mode',
-    e2ee: 'E2EE (MLS)',
   },
 }

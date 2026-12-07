@@ -63,11 +63,12 @@ type AuthSession struct {
 	DeletedAt     *Time       `json:"deleted_at"`
 	IsCurrent     bool        `json:"is_current,omitempty"`
 	ChildrenCount *int        `json:"children_count,omitempty"`
-	// ClientId/ParentSessionId/AppId/ChallengeId/Epoch are persisted columns
-	// that are not part of the public wire shape.
-	ClientId        *string `json:"-"`
+	// ClientId/AppId identify the app that obtained an OAuth session, so the
+	// console can group sessions by client. ParentSessionId/ChallengeId/Epoch
+	// stay persisted columns and are not part of the public wire shape.
+	ClientId        *string `json:"client_id,omitempty"`
 	ParentSessionId *string `json:"-"`
-	AppId           *string `json:"-"`
+	AppId           *string `json:"app_id,omitempty"`
 	ChallengeId     *string `json:"-"`
 	Epoch           int     `json:"-"`
 	// RefreshedAt is when the epoch was last rotated by a refresh grant; it

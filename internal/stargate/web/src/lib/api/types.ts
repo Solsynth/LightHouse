@@ -183,6 +183,9 @@ export interface AuthSession {
   is_online: boolean
   is_temporary?: boolean
   auto_renewable?: boolean
+  /** The OAuth/custom app that obtained this session, when one did. */
+  app_id?: string
+  client_id?: string
 }
 
 export interface Device {
@@ -720,6 +723,8 @@ export interface AdminRealm {
   is_community: boolean
   is_public: boolean
   verification?: VerificationMark
+  picture?: CloudFileRef
+  background?: CloudFileRef
   account_id: string
   boost_points: number | string
   boost_level: number
@@ -863,6 +868,39 @@ export interface WalletProductSummary {
   provider_mappings: Record<string, Record<string, number>>
 }
 
+export interface OrderItem {
+  id: string
+  order_id: string
+  product_identifier: string
+  quantity: number
+  unit_price: number | string
+  currency: string
+  created_at?: string
+}
+
+/** The app that issued a checkout order, as the public order read returns it. */
+export interface OrderApp {
+  id: string
+  slug: string
+  name: string
+  description?: string | null
+  picture?: CloudFileRef | null
+  background?: CloudFileRef | null
+  verification?: VerificationMark
+  payment_wallet_id?: string | null
+  links?: {
+    home_page?: string | null
+    privacy_policy?: string | null
+    terms_of_service?: string | null
+  } | null
+}
+
+export interface OrderDeveloper {
+  id: string
+  publisher_id: string
+  publisher_name?: string | null
+}
+
 export interface WalletOrder {
   id: string
   status: number
@@ -878,6 +916,10 @@ export interface WalletOrder {
   transaction_id?: string
   created_at?: string
   updated_at?: string
+  items?: OrderItem[]
+  app?: OrderApp | null
+  developer?: OrderDeveloper | null
+  is_system_app?: boolean
 }
 
 // ── Account public keys (app.solian.id.keys) ──
@@ -1353,29 +1395,4 @@ export interface IpCheckResponse {
   cf_connecting_ip?: string | null
   geo?: GeoResponse | null
   headers?: string | null
-}
-
-// ── E2EE / MLS (app.solian.e2ee) ──
-
-export interface MlsDeviceKpStatus {
-  device_id: string
-  device_label?: string | null
-  available_count: number
-}
-
-export interface MlsKeyPackageStatus {
-  needs_more_kps: boolean
-  devices_needing_kps: MlsDeviceKpStatus[]
-}
-
-export interface MlsEnvelope {
-  id: string
-  sender_id: string
-  sender_device_id?: string | null
-  recipient_account_id: string
-  recipient_device_id?: string | null
-  type: number
-  group_id?: string | null
-  sequence: number
-  created_at?: string
 }

@@ -11,7 +11,7 @@ import type {
   WalletOverview,
   WalletTransaction,
 } from '@/lib/api/types'
-import { relative, utcStamp } from '@/lib/format'
+import { money, relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
@@ -214,17 +214,17 @@ onMounted(load)
           <div>
             <p class="text-2xs text-faint">{{ t('wallet.netTotal') }}</p>
             <p class="mt-1 font-mono text-3xl font-semibold numeric text-primary sm:text-4xl">
-              {{ overview.net_total }}
+              {{ money(overview.net_total) }}
             </p>
           </div>
           <dl class="flex flex-wrap gap-x-10 gap-y-4">
             <div>
               <dt class="text-2xs text-faint">{{ t('wallet.totalIncome') }}</dt>
-              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ overview.total_income }}</dd>
+              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ money(overview.total_income) }}</dd>
             </div>
             <div>
               <dt class="text-2xs text-faint">{{ t('wallet.totalSpending') }}</dt>
-              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ overview.total_spending }}</dd>
+              <dd class="mt-1 font-mono text-sm numeric text-dim">{{ money(overview.total_spending) }}</dd>
             </div>
           </dl>
         </div>
@@ -272,10 +272,10 @@ onMounted(load)
                 <span class="text-2xs text-faint">{{ pocket.currency }}</span>
                 <span class="flex items-baseline gap-2">
                   <span class="font-mono text-sm numeric text-base-content">
-                    {{ pocket.available_amount }}
+                    {{ money(pocket.available_amount) }}
                   </span>
                   <span v-if="Number(pocket.held_amount) > 0" class="text-2xs text-warning">
-                    {{ t('wallet.held') }} {{ pocket.held_amount }}
+                    {{ t('wallet.held') }} {{ money(pocket.held_amount) }}
                   </span>
                 </span>
               </div>
@@ -320,7 +320,7 @@ onMounted(load)
           >
             <div class="min-w-0">
               <p class="font-mono text-sm numeric text-base-content">
-                {{ tx.amount }} {{ tx.currency }}
+                {{ money(tx.amount) }} {{ tx.currency }}
               </p>
               <p v-if="tx.remarks" class="mt-0.5 text-2xs text-dim">{{ tx.remarks }}</p>
             </div>
@@ -405,7 +405,7 @@ onMounted(load)
               :key="idx"
               class="chip font-mono text-2xs"
             >
-              {{ opt.source_amount }} {{ opt.source_currency }} → {{ opt.target_amount }}
+              {{ money(opt.source_amount) }} {{ opt.source_currency }} → {{ money(opt.target_amount) }}
               {{ opt.target_currency }}
             </span>
           </div>
@@ -448,7 +448,7 @@ onMounted(load)
             <tbody>
               <tr v-for="tx in transactions" :key="tx.id">
                 <td class="py-2.5 pr-4 font-mono tabular-nums text-base-content">
-                  {{ tx.amount }} {{ tx.currency }}
+                  {{ money(tx.amount) }} {{ tx.currency }}
                 </td>
                 <td class="py-2.5 pr-4 text-dim">{{ tx.remarks || '—' }}</td>
                 <td class="py-2.5 pr-4 text-2xs text-faint tabular-nums">{{ tx.status }}</td>

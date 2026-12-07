@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   Camera16,
@@ -15,23 +15,23 @@ import { useRouter } from 'vue-router'
 
 import { useSessionStore } from '@/stores/session'
 import { useNoticeStore } from '@/stores/notice'
-import { accountApi, statusApi } from '@/lib/api'
+import { useModulesStore } from '@/stores/modules'
+import { MODULES } from '@/lib/modules'
+import { accountApi, accountRecordsApi, statusApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { AccountStatus, Profile } from '@/lib/api/types'
 import { age, utcStamp } from '@/lib/format'
-import { installMediaElements } from '@/lib/media'
+import { resolveFileUrl } from '@/lib/media'
 import { pickImage } from '@/lib/picker'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import TextField from '@/components/TextField.vue'
 
-// Register the shared element library before the first render.
-installMediaElements()
-
 const { t } = useI18n()
 const session = useSessionStore()
 const notice = useNoticeStore()
+const modules = useModulesStore()
 
 const form = ref({
   first_name: '',
@@ -115,6 +115,31 @@ function openStatus() {
 }
 
 const profile = computed<Profile | undefined>(() => session.account?.profile)
+
+/**
+ * Profile art is a Drive reference. The reference may carry an absolute URL
+ * (already hydrated) or only a file id, which `resolveFileUrl` turns into a
+ * drive URL; a plain `<img>` keeps the crop under this page's control, unlike
+ * the media element whose shadow content sizes itself from the source.
+ */
+const pictureSrc = computed(() => resolveFileUrl(profile.value?.picture, 'thumbnail'))
+const backgroundSrc = computed(() => resolveFileUrl(profile.value?.background))
+const pictureFailed = ref(false)
+const backgroundFailed = ref(false)
+
+watch(pictureSrc, () => {
+  pictureFailed.value = false
+})
+watch(backgroundSrc, () => {
+  backgroundFailed.value = false
+})
+
+/** The effective score from the records service; the profile copy can be stale. */
+const socialCredits = ref<number | null>(null)
+const creditsValue = computed(() => {
+  const value = socialCredits.value ?? profile.value?.social_credits
+  return typeof value === 'number' ? value.toFixed(1) : '0'
+})
 
 const displayName = computed(() => {
   const value = profile.value
@@ -267,6 +292,14 @@ async function deleteAccount() {
 onMounted(() => {
   loadForm()
   void loadStatus()
+  if (modules.hasAll([MODULES.accountRecords])) {
+    accountRecordsApi
+      .credits()
+      .then((value) => {
+        socialCredits.value = typeof value === 'number' ? value : null
+      })
+      .catch(() => {})
+  }
 })
 </script>
 
@@ -278,12 +311,14 @@ onMounted(() => {
       account recognisable in one band: handle, name, status, standing.
     -->
     <section class="overflow-hidden rounded-sheet bg-base-200/60">
-      <div class="relative h-32 bg-tint sm:h-44">
-        <sk-media
-          v-if="profile?.background?.id"
-          :file="profile.background.id"
-          class="block h-full w-full"
-        ></sk-media>
+      <div class="relative h-32 overflow-hidden bg-tint sm:h-44">
+        <img
+          v-if="backgroundSrc && !backgroundFailed"
+          :src="backgroundSrc"
+          alt=""
+          class="h-full w-full object-cover"
+          @error="backgroundFailed = true"
+        />
         <span
           v-else
           class="brand-mark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
@@ -299,11 +334,13 @@ onMounted(() => {
           <div
             class="-mt-11 size-22 shrink-0 overflow-hidden rounded-card bg-base-300 ring-4 ring-base-200 sm:-mt-12 sm:size-24"
           >
-            <sk-media
-              v-if="profile?.picture?.id"
-              :file="profile.picture.id"
-              class="block h-full w-full"
-            ></sk-media>
+            <img
+              v-if="pictureSrc && !pictureFailed"
+              :src="pictureSrc"
+              alt=""
+              class="h-full w-full object-cover"
+              @error="pictureFailed = true"
+            />
             <span v-else class="grid h-full w-full place-items-center text-faint">
               <UserAvatar32 aria-hidden="true" />
             </span>
@@ -454,11 +491,13 @@ onMounted(() => {
           <div class="grid gap-4 sm:grid-cols-2">
             <div>
               <div class="h-28 overflow-hidden rounded-card bg-base-300">
-                <sk-media
-                  v-if="profile?.picture?.id"
-                  :file="profile.picture.id"
-                  class="block h-full w-full"
-                ></sk-media>
+                <img
+                  v-if="pictureSrc && !pictureFailed"
+                  :src="pictureSrc"
+                  alt=""
+                  class="h-full w-full object-cover"
+                  @error="pictureFailed = true"
+                />
                 <span v-else class="grid h-full w-full place-items-center text-2xs text-faint">
                   {{ t('account.noPicture') }}
                 </span>
@@ -489,11 +528,13 @@ onMounted(() => {
 
             <div>
               <div class="h-28 overflow-hidden rounded-card bg-base-300">
-                <sk-media
-                  v-if="profile?.background?.id"
-                  :file="profile.background.id"
-                  class="block h-full w-full"
-                ></sk-media>
+                <img
+                  v-if="backgroundSrc && !backgroundFailed"
+                  :src="backgroundSrc"
+                  alt=""
+                  class="h-full w-full object-cover"
+                  @error="backgroundFailed = true"
+                />
                 <span v-else class="grid h-full w-full place-items-center text-2xs text-faint">
                   {{ t('account.noBackground') }}
                 </span>
@@ -587,7 +628,7 @@ onMounted(() => {
             </div>
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.socialCredits') }}</dt>
-              <dd class="numeric text-dim">{{ profile?.social_credits ?? 0 }}</dd>
+              <dd class="numeric text-dim">{{ creditsValue }}</dd>
             </div>
             <div class="flex items-baseline justify-between text-xs">
               <dt class="text-faint">{{ t('account.perkLevel') }}</dt>

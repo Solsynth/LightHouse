@@ -712,6 +712,5 @@ export default {
     contacts: '联系方式',
     connections: '已关联身份',
     preferences: '安全模式',
-    e2ee: '端到端加密 (MLS)',
   },
 }

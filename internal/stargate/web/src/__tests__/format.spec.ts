@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { age, bytes, describeAgent, place, remaining, shortId, utcStamp } from '@/lib/format'
+import { age, bytes, describeAgent, money, place, remaining, shortId, utcStamp } from '@/lib/format'
 
 const iso = (offsetMs: number) => new Date(Date.now() + offsetMs).toISOString()
 
@@ -66,5 +66,20 @@ describe('scalars', () => {
   it('joins city and country, or falls back to a dash', () => {
     expect(place({ city: 'Berlin', country: 'Germany' })).toBe('Berlin, Germany')
     expect(place(undefined)).toBe('—')
+  })
+})
+
+describe('money', () => {
+  it('rounds a long decimal to the two places a currency uses', () => {
+    expect(money('805.485690927')).toBe('805.49')
+  })
+
+  it('keeps a ledger plus and groups thousands', () => {
+    expect(money('+2400')).toBe('+2,400.00')
+  })
+
+  it('passes a non-numeric value through', () => {
+    expect(money('n/a')).toBe('n/a')
+    expect(money(null)).toBe('—')
   })
 })

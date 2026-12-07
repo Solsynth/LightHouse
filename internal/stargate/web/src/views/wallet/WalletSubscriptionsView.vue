@@ -1,12 +1,12 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { Calendar16, Gift16, Receipt16, Tag16 } from '@carbon/icons-vue'
+import { Calendar16, Gift16, Receipt16 } from '@carbon/icons-vue'
 
 import { subscriptionApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { BillingRecord, Subscription, SubscriptionDefinition } from '@/lib/api/types'
-import { relative, utcStamp } from '@/lib/format'
+import type { BillingRecord, Subscription } from '@/lib/api/types'
+import { money, relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
@@ -22,22 +22,52 @@ const busy = ref(false)
 const error = ref('')
 
 const mine = ref<Subscription[]>([])
-const catalog = ref<SubscriptionDefinition[]>([])
 const pending = ref<Subscription[]>([])
 const billing = ref<BillingRecord[]>([])
+
+/**
+ * The server keeps `is_active` set until a renewal or expiry job runs, so an
+ * `ended_at` in the past is the real answer. A subscription that has lapsed is
+ * expired even when the flag still says active.
+ */
+function isExpired(sub: Subscription): boolean {
+  return Boolean(sub.ended_at && new Date(sub.ended_at).getTime() <= Date.now())
+}
+
+function state(sub: Subscription): 'expired' | 'active' | 'inactive' {
+  if (isExpired(sub)) return 'expired'
+  return sub.is_active ? 'active' : 'inactive'
+}
+
+function stateLabel(sub: Subscription): string {
+  const value = state(sub)
+  if (value === 'expired') return t('common.expired')
+  if (value === 'active') return t('wallet.active')
+  return t('wallet.inactive')
+}
+
+/**
+ * Cancelling ends the renewal, not the access that has already been paid for.
+ * A subscription that never renews has nothing to cancel; it simply ends.
+ */
+function canCancel(sub: Subscription): boolean {
+  return state(sub) === 'active' && Boolean(sub.is_auto_renewal)
+}
+
+function endDate(sub: Subscription): string {
+  return sub.ended_at ? utcStamp(sub.ended_at).slice(0, 10) : '—'
+}
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const [mySubs, cat, pend, billPage] = await Promise.all([
+    const [mySubs, pend, billPage] = await Promise.all([
       subscriptionApi.mine().catch(() => []),
-      subscriptionApi.catalog().catch(() => []),
       subscriptionApi.pendingActivations().catch(() => []),
       subscriptionApi.billing({ take: 20 }).catch(() => ({ items: [], total: 0 })),
     ])
     mine.value = mySubs
-    catalog.value = cat
     pending.value = pend
     billing.value = billPage.items
   } catch (caught) {
@@ -74,21 +104,6 @@ async function activatePending(sub: Subscription) {
   }
 }
 
-async function startCheckout(identifier: string, provider: 'paddle' | 'afdian') {
-  busy.value = true
-  try {
-    const res =
-      provider === 'paddle'
-        ? await subscriptionApi.checkoutPaddle(identifier)
-        : await subscriptionApi.checkoutAfdian(identifier)
-    if (res.checkout_url) window.open(res.checkout_url, '_blank', 'noopener')
-  } catch (caught) {
-    notice.fail(caught instanceof Error ? caught.message : t('errors.requestFailed'))
-  } finally {
-    busy.value = false
-  }
-}
-
 onMounted(load)
 </script>
 
@@ -113,18 +128,29 @@ onMounted(load)
             <div class="min-w-0 flex-1">
               <div class="flex flex-wrap items-center gap-2">
                 <span class="font-mono font-medium text-base-content">{{ sub.identifier }}</span>
-                <span class="chip">{{ sub.is_active ? t('wallet.active') : t('wallet.inactive') }}</span>
+                <span
+                  class="chip"
+                  :class="{
+                    'chip-active': state(sub) === 'active',
+                    'bg-error/12 text-error': state(sub) === 'expired',
+                  }"
+                >
+                  {{ stateLabel(sub) }}
+                </span>
                 <span v-if="sub.is_free_trial" class="chip">{{ t('wallet.trial') }}</span>
+                <span v-if="sub.is_auto_renewal" class="chip">{{ t('wallet.autoRenew') }}</span>
               </div>
-              <p class="mt-1 text-2xs text-faint">
-                {{ sub.payment_method }} · {{ sub.base_price }}
-                <template v-if="sub.ended_at">
-                  · {{ t('wallet.ends') }}: {{ relative(sub.ended_at) }}
-                </template>
+              <p class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-faint">
+                <span>{{ sub.payment_method }}</span>
+                <span class="font-mono text-dim">{{ money(sub.base_price) }}</span>
+                <span>
+                  {{ t(isExpired(sub) ? 'wallet.ended' : 'wallet.ends') }}:
+                  {{ endDate(sub) }}
+                </span>
               </p>
             </div>
             <button
-              v-if="sub.is_active"
+              v-if="canCancel(sub)"
               type="button"
               class="btn btn-ghost btn-xs text-error"
               :disabled="busy"
@@ -160,47 +186,6 @@ onMounted(load)
             </button>
           </div>
         </div>
-      </ConsolePanel>
-
-      <ConsolePanel :icon="Tag16" :title="t('wallet.catalogTitle')">
-        <div v-if="catalog.length" class="space-y-2">
-          <div v-for="item in catalog" :key="item.identifier" class="row-tile flex-wrap">
-            <span class="icon-tile" aria-hidden="true">
-              <Tag16 />
-            </span>
-            <div class="min-w-0 flex-1">
-              <p class="text-[13px] font-semibold text-base-content">{{ item.display_name }}</p>
-              <p class="font-mono text-2xs text-faint">{{ item.identifier }}</p>
-            </div>
-            <span class="font-mono text-xs text-primary tabular-nums">
-              {{ item.base_price }} {{ item.currency }}
-            </span>
-            <div class="flex flex-wrap gap-2">
-              <button
-                type="button"
-                class="btn btn-outline btn-xs"
-                :disabled="busy"
-                @click="startCheckout(item.identifier, 'paddle')"
-              >
-                Paddle
-              </button>
-              <button
-                type="button"
-                class="btn btn-outline btn-xs"
-                :disabled="busy"
-                @click="startCheckout(item.identifier, 'afdian')"
-              >
-                Afdian
-              </button>
-            </div>
-          </div>
-        </div>
-        <EmptyState
-          v-else
-          :icon="Tag16"
-          :title="t('wallet.catalogTitle')"
-          :body="t('wallet.noCatalog')"
-        />
       </ConsolePanel>
 
       <ConsolePanel :icon="Receipt16" :title="t('wallet.billingTitle')">

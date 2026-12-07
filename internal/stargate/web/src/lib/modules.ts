@@ -22,7 +22,6 @@ export const MODULES = {
   domainTrust: 'app.solian.id.domaintrust',
   ipCheck: 'app.solian.id.ipcheck',
   passkit: 'app.solian.id.passkit',
-  e2ee: 'app.solian.e2ee',
   wellbeing: 'app.solian.id.wellbeing',
   presenceProviders: 'app.solian.id.presenceproviders',
   oidc: 'app.solian.id.oidc',

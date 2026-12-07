@@ -166,6 +166,14 @@ const router = createRouter({
       meta: { titleKey: 'app.titles.funds', wide: true, modules: [MODULES.wallet] },
     },
     {
+      // A third-party checkout link: the public order read plus the payer's
+      // own wallets, so an app can send a person straight to a Solarpay page.
+      path: '/wallet/pay/:id',
+      name: 'wallet-pay',
+      component: () => import('@/views/wallet/WalletPayView.vue'),
+      meta: { titleKey: 'app.titles.checkout', wide: true, modules: [MODULES.wallet] },
+    },
+    {
       path: '/realms',
       name: 'realms',
       component: () => import('@/views/RealmsView.vue'),
@@ -234,12 +242,6 @@ const router = createRouter({
       name: 'preferences',
       component: () => import('@/views/security/PreferencesView.vue'),
       meta: { titleKey: 'app.titles.securityMode', modules: [MODULES.accounts] },
-    },
-    {
-      path: '/security/e2ee',
-      name: 'e2ee',
-      component: () => import('@/views/security/E2eeView.vue'),
-      meta: { titleKey: 'app.titles.e2ee', modules: [MODULES.e2ee] },
     },
     {
       path: '/activity',

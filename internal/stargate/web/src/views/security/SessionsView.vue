@@ -1,19 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import {
-  ChevronLeft16,
-  ChevronRight16,
-  Close16,
-  Renew16,
-  Security16,
-  Time16,
-} from '@carbon/icons-vue'
+import { Close16, Renew16, Security16, Time16 } from '@carbon/icons-vue'
 
 import { useNoticeStore } from '@/stores/notice'
-import { sessionApi } from '@/lib/api'
+import { sessionApi, appApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { AuthSession } from '@/lib/api/types'
+import type { AuthSession, AuthorizedApp } from '@/lib/api/types'
 import { describeAgent, place, relative, remaining, shortId, utcStamp } from '@/lib/format'
 import { sessionTypeLabel } from '@/lib/enums'
 import PageHeader from '@/components/PageHeader.vue'
@@ -23,36 +16,93 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 import ConfirmAction from '@/components/ConfirmAction.vue'
 import IconButton from '@/components/IconButton.vue'
 import SecurityNav from '@/components/SecurityNav.vue'
+import TabBox from '@/components/TabBox.vue'
+import type { Tab } from '@/components/tab'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
 
 const sessions = ref<AuthSession[]>([])
+const authorizedApps = ref<AuthorizedApp[]>([])
 const total = ref(0)
 const loading = ref(true)
 const error = ref('')
 const pendingRevoke = ref<AuthSession | null>(null)
 const busy = ref(false)
-const page = ref(0)
-const pageSize = 25
+const activeTab = ref('login')
+
+/** How many sessions one tab holds; the first tab is the account's own sign-ins. */
+function tabKey(session: AuthSession): string {
+  if (session.type === 0) return 'login'
+  if (session.type === 3) return 'api'
+  return session.app_id || session.client_id || session.audiences?.[0] || 'oauth'
+}
+
+const clientNames: Record<string, string> = {
+  solian: 'Solian',
+  'solar-network': 'Solian',
+  groovybox: 'GroovyBox',
+  maidkit: 'MaidKit',
+}
+
+/** A readable client name from the audience stored on the session. */
+function clientName(key: string): string {
+  if (key === 'login') return t('sessions.firstParty')
+  if (key === 'oauth') return t('sessions.oauthApps')
+  if (key === 'api') return t('sessions.apiKeys')
+  const app = authorizedApps.value.find((entry) => entry.app_id === key)
+  if (app?.app_name) return app.app_name
+  const raw = key.replace(/^developer\.app:/, '')
+  const known = clientNames[raw.toLowerCase()]
+  if (known) return known
+  if (/^[0-9a-f]{8,}(?:-[0-9a-f]{4,})*$/i.test(raw)) return t('sessions.oauthApps')
+  return raw
+    .split(/[-_.\s]+/)
+    .filter(Boolean)
+    .map((word) => word[0]!.toUpperCase() + word.slice(1))
+    .join(' ')
+}
+
+const tabs = computed<Tab[]>(() => {
+  const keys = new Set<string>(['login'])
+  for (const session of sessions.value) keys.add(tabKey(session))
+  const order = [...keys].filter((key) => key !== 'login' && key !== 'api').sort((a, b) =>
+    clientName(a).localeCompare(clientName(b)),
+  )
+  if (keys.has('api')) order.push('api')
+  return ['login', ...order].map((key) => ({ key, label: clientName(key) }))
+})
+
+const filtered = computed(() =>
+  sessions.value.filter((session) => tabKey(session) === activeTab.value),
+)
 
 async function load() {
   loading.value = true
   error.value = ''
   try {
-    const result = await sessionApi.list({ take: pageSize, offset: page.value * pageSize })
+    // Sessions are few; one read keeps every client tab complete instead of
+    // paging a list whose groups would split across pages. Authorized apps
+    // supply the human names for the app ids the sessions carry.
+    const [result, apps] = await Promise.all([
+      sessionApi.list({ take: 200, offset: 0 }),
+      appApi.authorized().catch(() => ({ items: [], total: 0 })),
+    ])
     sessions.value = result.items
+    authorizedApps.value = apps.items
     total.value = result.total
+    if (!tabs.value.some((tab) => tab.key === activeTab.value)) activeTab.value = 'login'
+    if (!filtered.value.length) {
+      const next = tabs.value.find((tab) =>
+        sessions.value.some((session) => tabKey(session) === tab.key),
+      )
+      if (next) activeTab.value = next.key
+    }
   } catch (caught) {
     error.value = caught instanceof StargateError ? caught.message : t('sessions.errorLoad')
   } finally {
     loading.value = false
   }
-}
-
-function go(next: number) {
-  page.value = Math.max(0, Math.min(next, Math.max(0, Math.ceil(total.value / pageSize) - 1)))
-  void load()
 }
 
 async function revoke() {
@@ -88,6 +138,14 @@ onMounted(load)
 
     <p v-if="error" class="note note-error mb-4">{{ error }}</p>
 
+    <TabBox
+      v-if="tabs.length > 1"
+      :tabs="tabs"
+      :active="activeTab"
+      :label="t('sessions.tabsLabel')"
+      @select="activeTab = $event"
+    />
+
     <ConsolePanel
       :icon="Security16"
       :title="t('sessions.activeSessions')"
@@ -96,7 +154,7 @@ onMounted(load)
       <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2, 2, 2, 1]" header />
 
       <EmptyState
-        v-else-if="!sessions.length"
+        v-else-if="!filtered.length"
         :icon="Time16"
         :title="t('sessions.activeSessions')"
         :body="t('sessions.empty')"
@@ -117,7 +175,7 @@ onMounted(load)
             </tr>
           </thead>
           <tbody>
-            <tr v-for="item in sessions" :key="item.id">
+            <tr v-for="item in filtered" :key="item.id">
               <td>
                 <div class="flex items-center gap-2">
                   <span
@@ -171,39 +229,7 @@ onMounted(load)
       </div>
 
       <template #footer>
-        <div class="flex flex-wrap items-center justify-between gap-3 text-2xs text-faint">
-          <span>{{ t('sessions.footer') }}</span>
-          <div class="flex items-center gap-3">
-            <span v-if="!loading" class="tabular-nums">
-              {{
-                t('sessions.page', {
-                  page: page + 1,
-                  pages: Math.max(1, Math.ceil(total / pageSize)),
-                })
-              }}
-            </span>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs px-1 text-dim disabled:text-faint"
-              :aria-label="t('common.previousPage')"
-              :title="t('common.previousPage')"
-              :disabled="page === 0 || loading"
-              @click="go(page - 1)"
-            >
-              <ChevronLeft16 aria-hidden="true" />
-            </button>
-            <button
-              type="button"
-              class="btn btn-ghost btn-xs px-1 text-dim disabled:text-faint"
-              :aria-label="t('common.nextPage')"
-              :title="t('common.nextPage')"
-              :disabled="page >= Math.ceil(total / pageSize) - 1 || loading"
-              @click="go(page + 1)"
-            >
-              <ChevronRight16 aria-hidden="true" />
-            </button>
-          </div>
-        </div>
+        <span class="text-2xs text-faint">{{ t('sessions.footer') }}</span>
       </template>
     </ConsolePanel>
 

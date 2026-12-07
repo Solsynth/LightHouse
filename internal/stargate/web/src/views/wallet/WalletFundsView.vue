@@ -6,7 +6,7 @@ import { Currency16 } from '@carbon/icons-vue'
 import { walletApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { WalletFund } from '@/lib/api/types'
-import { relative, utcStamp } from '@/lib/format'
+import { money, relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
 import PageHeader from '@/components/PageHeader.vue'
 import WalletNav from '@/components/WalletNav.vue'
@@ -106,7 +106,7 @@ onMounted(load)
             </span>
             <div class="min-w-0 flex-1">
               <p class="font-mono text-base-content tabular-nums">
-                {{ fund.total_amount }} {{ fund.currency }} · {{ fund.amount_of_splits }}
+                {{ money(fund.total_amount) }} {{ fund.currency }} · {{ fund.amount_of_splits }}
                 {{ t('wallet.splits') }}
               </p>
               <p class="mt-0.5 text-2xs text-faint" :title="utcStamp(fund.created_at)">

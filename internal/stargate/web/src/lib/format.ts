@@ -97,3 +97,22 @@ export function place(point?: { city?: string; country?: string; country_code?: 
   const parts = [point.city, point.country || point.country_code].filter(Boolean)
   return parts.length ? parts.join(', ') : '—'
 }
+
+/**
+ * A wallet amount as a person reads it. The API sends decimal strings with
+ * more fraction digits than any currency uses (805.485690927), so the display
+ * fixes two places and keeps the grouping. A leading `+` survives — the
+ * ledger uses it for incoming transfers — while non-numeric payloads fall back
+ * to the raw string instead of turning into NaN.
+ */
+export function money(value?: string | number | null): string {
+  if (value === undefined || value === null || value === '') return '—'
+  const raw = String(value).trim()
+  const amount = typeof value === 'number' ? value : Number(raw.replace(/,/g, ''))
+  if (!Number.isFinite(amount)) return raw
+  const formatted = new Intl.NumberFormat(currentLocale(), {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(amount)
+  return raw.startsWith('+') && amount > 0 ? `+${formatted}` : formatted
+}

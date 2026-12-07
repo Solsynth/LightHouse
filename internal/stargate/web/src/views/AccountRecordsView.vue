@@ -10,6 +10,7 @@ import { MODULES } from '@/lib/modules'
 import { relative, utcStamp } from '@/lib/format'
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
+import { useSessionStore } from '@/stores/session'
 import PageHeader from '@/components/PageHeader.vue'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
@@ -19,14 +20,13 @@ import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 const { t } = useI18n()
 const modules = useModulesStore()
 const notice = useNoticeStore()
-
+const session = useSessionStore()
 const loading = ref(true)
 const busy = ref(false)
 const error = ref('')
 
 const badges = ref<AdminBadge[]>([])
-const leveling = ref<Record<string, unknown> | null>(null)
-const credits = ref<Record<string, unknown> | null>(null)
+const credits = ref<number | null>(null)
 const creditHistory = ref<SocialCreditRecord[]>([])
 const achievements = ref<Array<Record<string, unknown>>>([])
 const quests = ref<Array<Record<string, unknown>>>([])
@@ -35,6 +35,12 @@ const grants = ref<ProgressionGrant[]>([])
 const hasRecords = computed(() => modules.hasAll([MODULES.accountRecords]))
 const hasProgression = computed(() => modules.hasAll([MODULES.progression]))
 
+const level = computed(() => session.account?.profile?.level ?? 0)
+const experience = computed(() => session.account?.profile?.experience ?? 0)
+const creditsValue = computed(() => {
+  const value = credits.value ?? session.account?.profile?.social_credits
+  return typeof value === 'number' ? value.toFixed(1) : '—'
+})
 async function load() {
   loading.value = true
   error.value = ''
@@ -43,7 +49,6 @@ async function load() {
     if (hasRecords.value) {
       tasks.push(
         accountRecordsApi.badges().then((v) => (badges.value = v)).catch(() => {}),
-        accountRecordsApi.leveling().then((v) => (leveling.value = v)).catch(() => {}),
         accountRecordsApi.credits().then((v) => (credits.value = v)).catch(() => {}),
         accountRecordsApi
           .creditsHistory({ take: 20 })
@@ -94,19 +99,17 @@ onMounted(load)
     <LoadingSkeleton v-if="loading" :rows="4" :columns="[3, 2]" />
 
     <div v-else class="space-y-6">
-      <div v-if="leveling || credits" class="grid gap-3 sm:grid-cols-2">
-        <div v-if="leveling" class="rounded-card bg-raised px-4 py-3">
+      <div class="grid gap-3 sm:grid-cols-2">
+        <div class="rounded-card bg-raised px-4 py-3">
           <p class="text-2xs text-faint">{{ t('records.levelingTitle') }}</p>
           <p class="mt-1 font-mono text-lg text-base-content tabular-nums">
-            Lv. {{ leveling.level ?? 0 }}
-            <span class="ml-2 text-xs text-dim">XP {{ leveling.experience ?? 0 }}</span>
+            Lv. {{ level }}
+            <span class="ml-2 text-xs text-dim">XP {{ experience }}</span>
           </p>
         </div>
-        <div v-if="credits" class="rounded-card bg-raised px-4 py-3">
+        <div class="rounded-card bg-raised px-4 py-3">
           <p class="text-2xs text-faint">{{ t('records.creditsTitle') }}</p>
-          <p class="mt-1 font-mono text-lg text-base-content tabular-nums">
-            {{ credits.score ?? credits.total ?? credits.credits ?? '—' }}
-          </p>
+          <p class="mt-1 font-mono text-lg text-base-content tabular-nums">{{ creditsValue }}</p>
         </div>
       </div>
 
