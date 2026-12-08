@@ -18,10 +18,9 @@ import { useNoticeStore } from '@/stores/notice'
 import { useModulesStore } from '@/stores/modules'
 import { MODULES } from '@/lib/modules'
 import { accountApi, accountRecordsApi, statusApi } from '@/lib/api'
-import { StargateError } from '@/lib/api/client'
+import { StargateError, buildUrl } from '@/lib/api/client'
 import type { AccountStatus, Profile } from '@/lib/api/types'
 import { age, utcStamp } from '@/lib/format'
-import { resolveFileUrl } from '@/lib/media'
 import { pickImage } from '@/lib/picker'
 import AccountNav from '@/components/AccountNav.vue'
 import ConsolePanel from '@/components/ConsolePanel.vue'
@@ -116,14 +115,27 @@ function openStatus() {
 
 const profile = computed<Profile | undefined>(() => session.account?.profile)
 
+const accountName = computed(() => session.account?.name ?? session.identity?.name ?? '')
+
 /**
- * Profile art is a Drive reference. The reference may carry an absolute URL
- * (already hydrated) or only a file id, which `resolveFileUrl` turns into a
- * drive URL; a plain `<img>` keeps the crop under this page's control, unlike
- * the media element whose shadow content sizes itself from the source.
+ * Profile art uses the reference's own URL when present and falls back to the
+ * account's canonical `/accounts/:name/{picture|background}` redirect endpoint
+ * (matching the shell header and public profile) instead of guessing the drive
+ * origin or requesting a thumbnail derivative that may not exist.
  */
-const pictureSrc = computed(() => resolveFileUrl(profile.value?.picture, 'thumbnail'))
-const backgroundSrc = computed(() => resolveFileUrl(profile.value?.background))
+function profileArtSrc(
+  ref: { id?: string | null; url?: string | null } | undefined | null,
+  endpoint: 'picture' | 'background',
+): string {
+  if (!ref) return ''
+  if (ref.url) return ref.url
+  return accountName.value
+    ? buildUrl(`/accounts/${encodeURIComponent(accountName.value)}/${endpoint}`)
+    : ''
+}
+
+const pictureSrc = computed(() => profileArtSrc(profile.value?.picture, 'picture'))
+const backgroundSrc = computed(() => profileArtSrc(profile.value?.background, 'background'))
 const pictureFailed = ref(false)
 const backgroundFailed = ref(false)
 
@@ -330,7 +342,7 @@ onMounted(() => {
       </div>
 
       <div class="px-5 pb-5 sm:px-7 sm:pb-6">
-        <div class="flex flex-wrap items-end gap-x-5 gap-y-3">
+        <div class="relative z-10 flex flex-wrap items-end gap-x-5 gap-y-3">
           <div
             class="-mt-11 size-22 shrink-0 overflow-hidden rounded-card bg-base-300 ring-4 ring-base-200 sm:-mt-12 sm:size-24"
           >
