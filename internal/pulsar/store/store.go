@@ -722,6 +722,17 @@ func (s *Store) RemoveCollectionItem(ctx context.Context, collectionID, itemID u
 	return nil
 }
 
+// GetCollectionItem fetches one item from a collection by id.
+func (s *Store) GetCollectionItem(ctx context.Context, collectionID, itemID uuid.UUID) (*model.CollectionItem, error) {
+	var item model.CollectionItem
+	if err := s.DB.WithContext(ctx).
+		Where("collection_id = ? AND id = ?", collectionID, itemID).
+		First(&item).Error; err != nil {
+		return nil, err
+	}
+	return &item, nil
+}
+
 // UpdateCollectionItem edits one item's note, rating, or status in place, so
 // marking progress on a watchlist entry does not mean re-uploading the whole
 // list. Only the caller-set fields move; the rest stay.

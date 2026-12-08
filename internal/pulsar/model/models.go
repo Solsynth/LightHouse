@@ -293,6 +293,28 @@ type Review struct {
 
 func (Review) TableName() string { return "reviews" }
 
+// ContentEquals reports whether two reviews carry the same rating and body.
+func (r *Review) ContentEquals(other *Review) bool {
+	if r == nil || other == nil {
+		return r == other
+	}
+	return intPtrEqual(r.Rating, other.Rating) && strPtrEqual(r.Body, other.Body)
+}
+
+func intPtrEqual(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+func strPtrEqual(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
 // Creator is a person or organisation behind catalog items — an artist,
 // author, director, developer, studio, or publisher. Names match per domain,
 // so the same name in two domains stays two creators.

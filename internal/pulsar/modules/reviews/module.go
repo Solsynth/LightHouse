@@ -95,6 +95,10 @@ func (i *instance) setReview(c *gin.Context) {
 		Body:      req.Body,
 	}
 	if existing, err := i.core.Store.GetCatalogReview(c.Request.Context(), accountID, req.CatalogID); err == nil {
+		if review.ContentEquals(existing) {
+			httpx.OK(c, existing)
+			return
+		}
 		created = false
 		review.ID = existing.ID
 		review.CreatedAt = existing.CreatedAt

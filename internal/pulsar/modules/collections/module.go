@@ -66,6 +66,19 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	r.PUT("/favourites/:catalogId", authn.RequireAuth(), manage, i.replaceFavourite)
 	r.DELETE("/favourites/:catalogId", authn.RequireAuth(), manage, i.unsetFavourite)
 
+	if host.Core.Jobs != nil {
+		host.Core.Jobs.Now("pulsar.collections.review-backfill", func(ctx context.Context) error {
+			repaired, err := BackfillCollectionItemReviews(ctx, host.Core.DB)
+			if err != nil {
+				return err
+			}
+			if repaired > 0 && i.core.Log != nil {
+				i.core.Log.Info("backfilled collection item reviews", "reviews", repaired)
+			}
+			return nil
+		})
+	}
+
 	return nil
 }
 
@@ -366,6 +379,7 @@ func (i *instance) addItem(c *gin.Context) {
 	if item.Status != nil && *item.Status != "" {
 		i.core.PublishWorkStatusUpdated(c.Request.Context(), accountID, item)
 	}
+	i.syncItemReview(c.Request.Context(), accountID, item.CatalogID, item.Rating, item.Note)
 
 	model.ProxyCollectionItem(item)
 	httpx.Created(c, item)
@@ -459,6 +473,12 @@ func (i *instance) updateItem(c *gin.Context) {
 		return
 	}
 
+	prev, err := i.core.Store.GetCollectionItem(c.Request.Context(), collID, itemID)
+	if err != nil {
+		httpx.NotFound(c, "collection item not found")
+		return
+	}
+
 	item, err := i.core.Store.UpdateCollectionItem(c.Request.Context(), collID, itemID, store.CollectionItemUpdate{
 		Note:           req.Note,
 		Rating:         req.Rating,
@@ -470,12 +490,75 @@ func (i *instance) updateItem(c *gin.Context) {
 		httpx.NotFound(c, "collection item not found")
 		return
 	}
-	if req.Status != nil {
+	if req.Status != nil && (prev.Status == nil || *prev.Status != *req.Status) {
 		i.core.PublishWorkStatusUpdated(c.Request.Context(), accountID, item)
+	}
+	if req.Rating != nil || req.Note != nil {
+		i.syncItemReview(c.Request.Context(), accountID, item.CatalogID, req.Rating, req.Note)
 	}
 
 	model.ProxyCollectionItem(item)
 	httpx.OK(c, item)
+}
+
+// syncItemReview mirrors a tracking item's rating and note into the account's
+// catalog review so initial tracking creation (and updates) with a score or
+// note also creates/updates the corresponding review.
+func (i *instance) syncItemReview(ctx context.Context, accountID uuid.UUID, catalogID *uuid.UUID, rating *int, note *string) {
+	if catalogID == nil || *catalogID == uuid.Nil {
+		return
+	}
+
+	var validRating *int
+	if rating != nil && *rating >= 1 && *rating <= 10 {
+		r := *rating
+		validRating = &r
+	}
+	var validBody *string
+	if note != nil && strings.TrimSpace(*note) != "" {
+		b := *note
+		validBody = &b
+	}
+	if validRating == nil && validBody == nil {
+		return
+	}
+
+	review := &model.Review{
+		AccountID: accountID,
+		CatalogID: *catalogID,
+		Rating:    validRating,
+		Body:      validBody,
+	}
+	created := true
+	if existing, err := i.core.Store.GetCatalogReview(ctx, accountID, *catalogID); err == nil && existing != nil {
+		created = false
+		review.ID = existing.ID
+		review.CreatedAt = existing.CreatedAt
+		if review.Rating == nil {
+			review.Rating = existing.Rating
+		}
+		if review.Body == nil {
+			review.Body = existing.Body
+		}
+		if review.ContentEquals(existing) {
+			return
+		}
+	} else {
+		review.ID = uuid.New()
+	}
+
+	if err := i.core.Store.UpsertReview(ctx, review); err != nil {
+		if i.core.Log != nil {
+			i.core.Log.Warn("failed to sync collection item review", "catalog_id", *catalogID, "error", err)
+		}
+		return
+	}
+
+	action := "updated"
+	if created {
+		action = "created"
+	}
+	i.core.PublishReviewUpdated(ctx, action, review)
 }
 
 // validCollectionStatus accepts the statuses a client may set on an item.

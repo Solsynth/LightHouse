@@ -492,3 +492,92 @@ func TestUserCollectionsAndFavourites(t *testing.T) {
 		t.Fatalf("stranger favs status = %d, want 403", rec.Code)
 	}
 }
+
+func TestAddAndUpdateItemSyncsReview(t *testing.T) {
+	engine, inst, account := testInstance(t)
+	if err := inst.core.Env.DB.AutoMigrate(&model.Review{}); err != nil {
+		t.Fatalf("automigrate review: %v", err)
+	}
+
+	coll := &model.Collection{AccountID: account, Name: "Watchlist", Domain: model.DomainAnime, Kind: model.KindWatchlist}
+	if err := inst.core.Store.CreateCollection(t.Context(), coll); err != nil {
+		t.Fatalf("create collection: %v", err)
+	}
+
+	cat := &model.CatalogItem{ID: uuid.New(), Domain: model.DomainAnime, Title: "Frieren"}
+	if err := inst.core.Env.DB.Create(cat).Error; err != nil {
+		t.Fatalf("create catalog: %v", err)
+	}
+
+	// Creating a tracking item with note and rating also creates a catalog review.
+	rec := call(t, engine, http.MethodPost, "/api/collections/"+coll.ID.String()+"/items", map[string]any{
+		"catalog_id": cat.ID.String(),
+		"status":     model.StatusCompleted,
+		"rating":     9,
+		"note":       "Great journey",
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("addItem status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	var createdItem model.CollectionItem
+	if err := json.Unmarshal(rec.Body.Bytes(), &createdItem); err != nil {
+		t.Fatalf("decode item: %v", err)
+	}
+
+	rev, err := inst.core.Store.GetCatalogReview(t.Context(), account, cat.ID)
+	if err != nil {
+		t.Fatalf("expected review to be created, got err: %v", err)
+	}
+	if rev.Rating == nil || *rev.Rating != 9 || rev.Body == nil || *rev.Body != "Great journey" {
+		t.Fatalf("unexpected review: %+v", rev)
+	}
+
+	// Updating only rating preserves the existing review body.
+	rec = call(t, engine, http.MethodPatch, "/api/collections/"+coll.ID.String()+"/items/"+createdItem.ID.String(), map[string]any{
+		"rating": 10,
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("updateItem status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	rev, err = inst.core.Store.GetCatalogReview(t.Context(), account, cat.ID)
+	if err != nil {
+		t.Fatalf("get review after update: %v", err)
+	}
+	if rev.Rating == nil || *rev.Rating != 10 || rev.Body == nil || *rev.Body != "Great journey" {
+		t.Fatalf("unexpected review after rating update: %+v", rev)
+	}
+
+	// Re-sending the exact same status, rating, and note is a no-op on the review.
+	prevUpdatedAt := rev.UpdatedAt
+	rec = call(t, engine, http.MethodPatch, "/api/collections/"+coll.ID.String()+"/items/"+createdItem.ID.String(), map[string]any{
+		"status": model.StatusCompleted,
+		"rating": 10,
+		"note":   "Great journey",
+	})
+	if rec.Code != http.StatusOK {
+		t.Fatalf("repeat updateItem status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	revAfterRepeat, err := inst.core.Store.GetCatalogReview(t.Context(), account, cat.ID)
+	if err != nil {
+		t.Fatalf("get review after repeat update: %v", err)
+	}
+	if !revAfterRepeat.UpdatedAt.Equal(prevUpdatedAt) {
+		t.Fatalf("expected review UpdatedAt %v to remain unchanged on identical update, got %v", prevUpdatedAt, revAfterRepeat.UpdatedAt)
+	}
+
+	// Creating a tracking item without rating/note does not create a review.
+	cat2 := &model.CatalogItem{ID: uuid.New(), Domain: model.DomainAnime, Title: "Dungeon Meshi"}
+	if err := inst.core.Env.DB.Create(cat2).Error; err != nil {
+		t.Fatalf("create catalog2: %v", err)
+	}
+	rec = call(t, engine, http.MethodPost, "/api/collections/"+coll.ID.String()+"/items", map[string]any{
+		"catalog_id": cat2.ID.String(),
+		"status":     model.StatusPlanToWatch,
+	})
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("addItem2 status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if _, err := inst.core.Store.GetCatalogReview(t.Context(), account, cat2.ID); err == nil {
+		t.Fatalf("expected no review for item without rating or note")
+	}
+}
