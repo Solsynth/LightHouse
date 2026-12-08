@@ -1098,7 +1098,7 @@ func acceptTypeAllowed(acceptTypes []string, contentType string) bool {
 
 func (s *FileService) ListRoot(accountID uuid.UUID) ([]database.CloudFile, error) {
 	var files []database.CloudFile
-	if err := s.db.Preload("Object").Where("account_id = ? AND workspace_id IS NULL AND parent_id IS NULL AND indexed = true", accountID).Find(&files).Error; err != nil {
+	if err := s.db.Preload("Object").Where("account_id = ? AND workspace_id IS NULL AND parent_id IS NULL AND derived_from_id IS NULL AND indexed = true", accountID).Find(&files).Error; err != nil {
 		return nil, err
 	}
 	if err := s.populateFilesMetadata(files); err != nil {
@@ -1118,7 +1118,7 @@ func (s *FileService) ListOwnedPage(accountID uuid.UUID, opts FileListOptions) (
 
 func (s *FileService) ListUnindexed(accountID uuid.UUID) ([]database.CloudFile, error) {
 	var files []database.CloudFile
-	if err := s.db.Preload("Object").Where("account_id = ? AND workspace_id IS NULL AND indexed = false AND parent_id IS NULL", accountID).Find(&files).Error; err != nil {
+	if err := s.db.Preload("Object").Where("account_id = ? AND workspace_id IS NULL AND indexed = false AND parent_id IS NULL AND derived_from_id IS NULL", accountID).Find(&files).Error; err != nil {
 		return nil, err
 	}
 	if err := s.populateFilesMetadata(files); err != nil {
@@ -1187,6 +1187,7 @@ func (s *FileService) ListWorkspaceOwnedPage(workspaceID string, opts FileListOp
 }
 
 func (s *FileService) listFilesPage(query *gorm.DB, opts FileListOptions) ([]database.CloudFile, int64, error) {
+	query = query.Where("cloud_files.derived_from_id IS NULL")
 	joinObject := opts.ContentType != "" || opts.HasThumbnail != nil || opts.HasCompression != nil || opts.MinSize != nil || opts.MaxSize != nil || strings.EqualFold(opts.Order, "size")
 	if joinObject {
 		query = query.Joins("LEFT JOIN file_objects ON file_objects.id = cloud_files.object_id AND file_objects.deleted_at IS NULL")

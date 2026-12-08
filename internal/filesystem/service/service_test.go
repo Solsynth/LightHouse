@@ -2017,7 +2017,8 @@ func TestListUnindexedExcludesChildren(t *testing.T) {
 
 	svc := NewFileService(&database.DB{DB: db}, nil)
 	accountID := uuid.MustParse("00000000-0000-0000-0000-000000000001")
-	if err := db.Create(&database.CloudFile{ID: database.NewID(), Name: "root-unindexed", AccountID: accountID, Indexed: false}).Error; err != nil {
+	sourceID := database.NewID()
+	if err := db.Create(&database.CloudFile{ID: sourceID, Name: "root-unindexed", AccountID: accountID, Indexed: false}).Error; err != nil {
 		t.Fatalf("create root unindexed file: %v", err)
 	}
 	if err := db.Create(&database.CloudFile{ID: database.NewID(), Name: "root-indexed", AccountID: accountID, Indexed: true}).Error; err != nil {
@@ -2025,6 +2026,10 @@ func TestListUnindexedExcludesChildren(t *testing.T) {
 	}
 	if err := db.Create(&database.CloudFile{ID: database.NewID(), Name: "child-unindexed", AccountID: accountID, ParentID: ptr("parent"), Indexed: false}).Error; err != nil {
 		t.Fatalf("create child unindexed file: %v", err)
+	}
+	thumbType := "system.thumbnail"
+	if err := db.Create(&database.CloudFile{ID: database.NewID(), Name: "root-unindexed", AccountID: accountID, DerivedFromID: &sourceID, ApplicationType: &thumbType, Indexed: false}).Error; err != nil {
+		t.Fatalf("create derived unindexed file: %v", err)
 	}
 
 	files, err := svc.ListUnindexed(accountID)
@@ -2039,6 +2044,22 @@ func TestListUnindexedExcludesChildren(t *testing.T) {
 	}
 	if files[0].Name != "root-unindexed" {
 		t.Fatalf("ListUnindexed() returned %q, want root-unindexed", files[0].Name)
+	}
+
+	pagedUnindexed, totalUnindexed, err := svc.ListUnindexedPage(accountID, UnindexedListOptions{})
+	if err != nil {
+		t.Fatalf("ListUnindexedPage() error = %v", err)
+	}
+	if totalUnindexed != 1 || len(pagedUnindexed) != 1 || pagedUnindexed[0].ID != sourceID {
+		t.Fatalf("ListUnindexedPage() = (%d, len=%d), want 1 item (%s)", totalUnindexed, len(pagedUnindexed), sourceID)
+	}
+
+	pagedOwned, totalOwned, err := svc.ListOwnedPage(accountID, FileListOptions{})
+	if err != nil {
+		t.Fatalf("ListOwnedPage() error = %v", err)
+	}
+	if totalOwned != 2 || len(pagedOwned) != 2 {
+		t.Fatalf("ListOwnedPage() = (%d, len=%d), want 2 non-derived root items", totalOwned, len(pagedOwned))
 	}
 }
 
