@@ -32,8 +32,8 @@ withDefaults(
 
 <template>
   <section
-    class="overflow-hidden rounded-card"
-    :class="tone === 'danger' ? 'bg-error/8' : 'bg-base-200/50'"
+    class="overflow-hidden rounded-[20px]"
+    :class="tone === 'danger' ? 'bg-error/8' : 'bg-base-300/18'"
   >
     <header
       v-if="title || note || $slots.header"
@@ -47,20 +47,18 @@ withDefaults(
         <component :is="icon" aria-hidden="true" />
       </span>
       <div class="min-w-0 flex-1">
-        <h2 v-if="title" class="text-[13px] font-semibold leading-snug text-base-content">
-          {{ title }}
-        </h2>
+        <h2 v-if="title" class="section-title">{{ title }}</h2>
         <p v-if="description" class="mt-0.5 text-2xs leading-relaxed text-faint">
           {{ description }}
         </p>
       </div>
-      <span v-if="note" class="pt-0.5 text-2xs tabular-nums text-faint">{{ note }}</span>
+      <span v-if="note" class="section-note">{{ note }}</span>
       <slot name="header" />
     </header>
     <div :class="flush ? '' : 'px-5 pb-5 pt-3 sm:px-6'">
       <slot />
     </div>
-    <footer v-if="$slots.footer" class="bg-base-200/40 px-5 py-3 sm:px-6">
+    <footer v-if="$slots.footer" class="bg-base-100/20 px-5 py-3 sm:px-6">
       <slot name="footer" />
     </footer>
   </section>

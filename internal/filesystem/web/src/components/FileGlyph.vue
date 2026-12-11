@@ -7,14 +7,20 @@ import { fileKind } from '@/lib/fileKinds'
 const props = withDefaults(
   defineProps<{
     file: CloudFile
-    size?: 'sm' | 'md' | 'lg'
+    size?: 'sm' | 'md' | 'lg' | 'xl'
   }>(),
   { size: 'sm' },
 )
 
 const kind = computed(() => fileKind(props.file))
 const dimension = computed(() =>
-  props.size === 'lg' ? 'h-8 w-8' : props.size === 'md' ? 'h-5 w-5' : 'h-4 w-4',
+  props.size === 'xl'
+    ? 'h-14 w-14'
+    : props.size === 'lg'
+      ? 'h-8 w-8'
+      : props.size === 'md'
+        ? 'h-5 w-5'
+        : 'h-4 w-4',
 )
 </script>
 

@@ -53,7 +53,7 @@ function statusLabel(status: string, progress: number): string {
   >
     <section
       v-if="visible"
-      class="fixed bottom-4 right-3 z-50 w-[360px] max-w-[calc(100vw-24px)] rounded-sheet bg-base-200 p-1.5 shadow-[0_24px_60px_-28px_rgb(0_0_0/0.6)] md:right-4"
+      class="fixed bottom-4 right-3 z-50 w-[372px] max-w-[calc(100vw-24px)] rounded-[24px] bg-base-200/95 p-1.5 shadow-[0_40px_90px_-50px_rgb(0_0_0/0.95)] backdrop-blur-md md:right-4"
       :aria-label="t('transfers.aria')"
     >
       <button
@@ -73,11 +73,8 @@ function statusLabel(status: string, progress: number): string {
       </button>
 
       <div v-if="uploads.collapsed" class="px-2.5 pb-2">
-        <div class="h-1 overflow-hidden rounded-full bg-base-100/50">
-          <div
-            class="h-full rounded-full bg-primary transition-[width] duration-300"
-            :style="{ width: `${uploads.overallProgress}%` }"
-          />
+        <div class="meter h-1">
+          <div class="meter-fill" :style="{ '--fill': `${uploads.overallProgress}%` }" />
         </div>
       </div>
 
@@ -130,17 +127,13 @@ function statusLabel(status: string, progress: number): string {
             </div>
 
             <div class="mt-1.5 flex items-center gap-2">
-              <div class="h-1 flex-1 overflow-hidden rounded-full bg-base-100/50">
+              <div class="meter h-1 flex-1">
                 <div
-                  class="h-full rounded-full transition-[width] duration-200"
+                  class="meter-fill"
                   :class="
-                    task.status === 'error'
-                      ? 'bg-error'
-                      : task.status === 'done'
-                        ? 'bg-success'
-                        : 'bg-primary'
+                    task.status === 'error' ? 'is-error' : task.status === 'done' ? 'is-done' : ''
                   "
-                  :style="{ width: `${task.status === 'done' ? 100 : task.progress}%` }"
+                  :style="{ '--fill': `${task.status === 'done' ? 100 : task.progress}%` }"
                 />
               </div>
               <span class="text-[11px] tabular-nums text-faint">{{ formatBytes(task.size) }}</span>

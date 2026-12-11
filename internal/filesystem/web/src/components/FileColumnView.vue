@@ -278,13 +278,26 @@ function isFocused(index: number, id: string): boolean {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div class="scroll-region flex min-h-0 flex-1 gap-2 overflow-x-auto p-2">
-      <div v-for="(entry, index) in trail" :key="index" class="flex w-[260px] shrink-0 flex-col">
-        <div class="flex h-10 shrink-0 items-center gap-2 px-3">
-          <span class="eyebrow truncate" :title="entry.name">{{ entry.name }}</span>
+    <div
+      class="scroll-region flex min-h-0 flex-1 gap-2 overflow-x-auto px-2 py-2 md:gap-2.5 md:px-3 md:py-3"
+    >
+      <div
+        v-for="(entry, index) in trail"
+        :key="index"
+        class="column-in flex w-[272px] shrink-0 flex-col overflow-hidden rounded-[18px]"
+        :class="index === trail.length - 1 ? 'bg-base-300/24' : 'bg-base-300/12'"
+        :style="{ '--delay': `${Math.min(index, 5) * 45}ms` }"
+      >
+        <div class="flex h-11 shrink-0 items-center gap-2 px-3">
+          <span
+            class="display-title min-w-0 flex-1 truncate text-[12px] text-dim"
+            :title="entry.name"
+          >
+            {{ entry.name }}
+          </span>
           <span
             v-if="!isResolving(index)"
-            class="ml-auto shrink-0 text-2xs tabular-nums text-faint"
+            class="shrink-0 rounded-full bg-base-200/60 px-1.5 py-0.5 text-[10px] tabular-nums text-faint"
           >
             {{ rowsAt(index).length }}
           </span>
@@ -292,12 +305,12 @@ function isFocused(index: number, id: string): boolean {
 
         <div
           :ref="(el) => setColumnEl(index, el)"
-          class="scroll-region min-h-0 flex-1 overflow-y-auto px-1 pb-1"
+          class="scroll-region min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5"
         >
-          <p v-if="isResolving(index)" class="voice px-2.5 py-2 text-[12px]">
-            {{ t('status.reading') }}
-          </p>
-          <div v-else-if="failedAt(index)" class="px-2.5 py-2">
+          <div v-if="isResolving(index)" class="flex flex-col gap-1 px-0.5">
+            <span v-for="n in 5" :key="n" class="h-9 rounded-[10px] bg-base-200/40 pulse-soft" />
+          </div>
+          <div v-else-if="failedAt(index)" class="px-2 py-2">
             <p class="voice text-[12px]">{{ t('error.loadFolderBody') }}</p>
             <button class="btn btn-ghost btn-sm mt-1" type="button" @click="loadColumn(index)">
               {{ t('error.tryAgain') }}
@@ -315,20 +328,22 @@ function isFocused(index: number, id: string): boolean {
               :aria-selected="vault.selection.includes(child.id)"
               :aria-current="isOpenPath(index, child) ? 'true' : undefined"
               :tabindex="isFocused(index, child.id) ? 0 : -1"
-              class="flex h-8 cursor-default items-center gap-2 rounded-chip px-2 outline-offset-[-2px]"
+              class="flex h-9 cursor-default items-center gap-2 rounded-[10px] px-1.5 outline-offset-[-2px] transition-[background-color,box-shadow,transform] duration-150 hover:translate-x-0.5"
               :class="
                 isOpenPath(index, child)
-                  ? 'bg-primary/12 font-semibold text-base-content'
+                  ? 'bg-tint font-semibold text-base-content'
                   : vault.selection.includes(child.id)
                     ? 'bg-primary/12 text-base-content'
-                    : 'bg-base-200/75 text-dim hover:bg-base-300/70'
+                    : 'bg-base-200/55 text-dim hover:bg-base-200/85'
               "
               :title="displayName(child)"
               @click="activate(index, child)"
               @contextmenu="openFileMenu($event, child, vault.selectedItems)"
               @keydown="onKeydown($event, index, row)"
             >
-              <FileGlyph :file="child" />
+              <span class="grid size-6 shrink-0 place-items-center rounded-[8px] bg-base-300/30">
+                <FileGlyph :file="child" />
+              </span>
               <input
                 v-if="vault.selectMode"
                 type="checkbox"
@@ -338,8 +353,8 @@ function isFocused(index: number, id: string): boolean {
                 @change="vault.toggle(child)"
                 @click.stop
               />
-              <span class="min-w-0 flex-1 truncate text-[12.5px]">{{ displayName(child) }}</span>
-              <span class="shrink-0 text-2xs tabular-nums text-faint">
+              <span class="min-w-0 flex-1 truncate text-[12px]">{{ displayName(child) }}</span>
+              <span class="shrink-0 text-[10.5px] tabular-nums text-faint">
                 {{ childMeta(child) }}
               </span>
             </div>

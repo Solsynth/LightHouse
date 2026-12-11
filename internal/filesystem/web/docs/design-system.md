@@ -13,10 +13,10 @@ search line, a browsable object list, and a details column.
 
 ## 1. Principles
 
-1. **One shell, one panel.** The app bar and rail share one `base-200`
-   shell; only the working area is a separate `base-100` panel with a card
-   corner. Separation comes from that one edge and the tone of a block — never
-   from a border, divider, or rule.
+1. **A sheet on a desk.** The app bar and rail sit on the dark
+   `base-100` ground; the working area is one lighter `base-200` sheet
+   with a card corner. Separation comes from that edge and the tone of a
+   block — never from a border, divider, or rule.
 2. **Blocks, not lines.** Lists are bars with their own corner and a 2 px
    gutter. Groups are wells. A selected row is a tinted block. No horizontal
    or vertical hairlines are used to separate content.
@@ -26,8 +26,9 @@ search line, a browsable object list, and a details column.
    `tint`) carry all structure. Semantic tones appear only where
    state demands them: an error, a completed transfer, a warning.
 4. **A calm, precise workspace.** The interface reports file systems, storage
-   metrics, and transfers with instrument-level clarity. No hero metrics or
-   decorative chrome that does not convey data.
+   metrics, and transfers with instrument-level clarity. The volume's own
+   reading is the one large number in the product; every other figure stays in
+   the body scale. No decorative chrome that does not convey data.
 5. **People read names, machines print data.** Nunito is the interface and
    voice. IBM Plex Mono is reserved for machine-printed strings: paths, hashes,
    MIME types, storage keys, share links, and source text. Figures are set with
@@ -48,19 +49,21 @@ The app bar and rail share one shell; only the working area is a panel:
 ┌─────────────────────────────────────────────────────────────────┐
 │  shell: app bar (lockup · search · actions · account)           │
 ├───────────────────┬─────────────────────────────────────────────┤
-│  shell: rail      │  content panel (rounded, base-100)          │
-│  locations        │  toolbar (crumbs · sort · filter · view)    │
-│  pools            │  object bars / grid cards / columns         │
-│  quota well       │                                             │
+│  shell: rail      │  content sheet (rounded, base-200)         │
+│  locations        │  path · location title · object count       │
+│  pools            │  sort · kind · view · actions               │
+│  volume gauge     │  object bars / contact tiles / columns      │
 │                   │                                             │
 └───────────────────┴─────────────────────────────────────────────┘
 ```
 
-- The shell is one `base-200` surface behind the app bar and rail.
-  Only the content is a `base-100` panel with a card corner, inset by the page
-  gutter.
-- Rows and cards inside the panel are `base-200`; nested wells step to
-  `base-300`.
+- The ground is `base-100`; the content is a `base-200` sheet with a
+  card corner, inset by the page gutter. Objects sit directly on that sheet
+  as tonal bars or contact tiles, not as a grid of identical cards.
+- The location masthead leads with the folder name in Nunito display weight;
+  the path sits above it and the object count and actions below it.
+- Rows and panels inside the sheet step to `base-300` tints; the rail's volume
+  card is one tonal well at the bottom of the rail.
 - Content is left-aligned. The rail and toolbar share one horizontal rhythm;
   object names lead, metadata trails.
 - Below `md` the rail becomes a rounded drawer over a dimmed ground, and the
@@ -74,28 +77,28 @@ not warm — with indigo as the single brand signal.
 
 | Theme | Selector | Scheme | Ground |
 | --- | --- | --- | --- |
-| `snfs` (default) | `data-theme="snfs"` | dark | `#171618` |
-| `snfs-light` | `data-theme="snfs-light"` | light | `#faf7f9` |
+| `snfs` (default) | `data-theme="snfs"` | dark | `#0f0e12` |
+| `snfs-light` | `data-theme="snfs-light"` | light | `#f2edf2` |
 
 ### Surfaces and text
 
 | Role | Token | Dark | Light |
 | --- | --- | --- | --- |
-| Content panel | `--color-base-100` | `#171618` | `#faf7f9` |
-| Shell (app bar, rail) | `--color-base-200` | `#1d1d20` | `#f6f2f6` |
-| Row / card / well step | `--color-base-300` | `#2e2e31` | `#e4e1e5` |
-| Raised sheet (card, row) | `--surface-raised` (`bg-raised`) | `#232326` | `#efebf0` |
-| Brand-tinted block | `--surface-tint` (`bg-tint`) | `#262833` | `#e8e9f5` |
-| Text content | `--color-base-content` | `#edeaee` | `#1f1f22` |
-| Soft line (focus, scrollbar) | `--console-line` | `#4b4b4f` | `#d3d1d5` |
-| Secondary text | `--console-dim` | `#c8c5ca` | `#4b4b4f` |
-| Faint text | `--console-faint` | `#97959b` | `#636367` |
+| Page ground (shell) | `--color-base-100` | `#0f0e12` | `#f2edf2` |
+| Content sheet | `--color-base-200` | `#1b1a21` | `#fffdfe` |
+| Row / panel step | `--color-base-300` | `#2b2934` | `#e8e2ea` |
+| Raised sheet | `--surface-raised` (`bg-raised`) | `#25232c` | `#f4eff5` |
+| Brand-tinted block | `--surface-tint` (`bg-tint`) | `#24273d` | `#e9eaf7` |
+| Text content | `--color-base-content` | `#f1eef4` | `#1d1a22` |
+| Scrollbar / soft line | `--console-line` | `#413f49` | `#d5cfd8` |
+| Secondary text | `--console-dim` | `#d0ccd6` | `#46424f` |
+| Faint text | `--console-faint` | `#9c98a5` | `#64606c` |
 
 ### Signal and state
 
 | Role | Dark | Light | Use |
 | --- | --- | --- | --- |
-| `primary` | `#bac3ff` | `#515b92` | Active location, selection, focus, primary action |
+| `primary` | `#bcc6ff` | `#4f5997` | Active location, selection, focus, primary action |
 | `success` | `#a8d1a8` | `#315936` | Upload complete, healthy node |
 | `warning` | `#fdba55` | `#6f4800` | Quota pressure, expiring token |
 | `error` | `#ffb4ab` | `#9f352d` | Transfer failure, offline node, destructive action |
@@ -114,8 +117,10 @@ this list is spent on files, folders, or regions.
 
 - Body is Nunito at 13.5 px with 1.55 leading.
 - Guidance, dialog descriptions, and empty state notes use `.voice`.
-- Page headings use `.title` (Nunito bold, −0.01em tracking).
-- Section labels use `.eyebrow` (uppercase 11 px, tracking 0.1em, faint).
+- Location titles and volume figures use `.display-title` (Nunito bold,
+  −0.02em tracking). There is no second display face.
+- Section labels use `.eyebrow` (sentence case, 11 px, dim); no tracked-out
+  uppercase labels.
 - Machine strings opt in with `font-mono`; they are never the body default.
 
 ## 5. Surfaces and utility classes
@@ -124,20 +129,19 @@ this list is spent on files, folders, or regions.
 | --- | --- |
 | `.ledger` | Row-bar table: 2 px border spacing, tinted cells, no rules |
 | `.plate` / `.card-raised` | A grouped region one step above the ground |
-| `.row-tile` / `.row-flat` | One object per row: leading tile, identity, trailing actions |
+| `.row-tile` | One object per row: leading tile, identity, trailing actions |
 | `.icon-tile` / `.monogram` | Tinted glyph tile; the tinted initial tile for an object without artwork |
 | `.seg` / `.seg-item` | Segmented control; the pressed item takes `base-300` |
 | `.menu-trigger` / `.menu-choice` | Toolbar dropdown trigger and its menu rows |
 | `.chip` | Inline token for tags, filters, counts |
-| `.note` | Tinted status block (`note-error`, `note-success`, `note-warning`) |
 
 Rules of thumb:
 
-- The content panel is `base-100`. Rows and cards are `base-200`; nested wells
-  step to `base-300`.
+- The content sheet is `base-200` on a `base-100` ground. Rows, panels,
+  and the masthead's controls use `base-300` tints, never outlines.
 - Hover steps one tone up; selection mixes `primary` at 12–18 % into the
   surface, so selection never introduces a second hue.
-- Sticky table headers use the panel fill (`bg-base-100`) so rows scroll
+- Sticky table headers use the sheet fill (`bg-base-200/95`) so rows scroll
   underneath without a shadow or rule.
 
 ## 6. Forms and controls
@@ -171,10 +175,10 @@ corner, no dividers, tonal selection.
 
 | View | Composition |
 | --- | --- |
-| List | `.ledger`; `base-200` row bars with a 2 px gutter; sticky header on the panel fill |
-| Grid | `base-200` cards on the `base-100` panel; media well steps to `base-300` |
-| Column | Miller columns of row blocks; each column lists both subfolders and files for the folder to its left, with no column-sheet background |
-| Waterfall | Masonry of `base-200` cards, media ratio clamped between 0.35:1 and 4:1 |
+| List | `.ledger`; tonal row bars with a 3 px gutter; sticky header on the sheet fill |
+| Grid | Contact tiles with no card shell at rest: a rounded media well, caption below, a tonal hover and a lift under the pointer |
+| Column | Miller columns as tonal drawers; each lists both subfolders and files for the folder to its left |
+| Waterfall | Masonry of the same contact tiles, media ratio clamped between 0.35:1 and 4:1 |
 
 The Unindexed listing has no column view; its three remaining views share the
 same row and card rules. Selection is a dedicated mode, entered from the check
@@ -184,8 +188,9 @@ select-all; leaving the mode clears the ticks. The account menu (avatar in the
 app bar) holds the language switch; there is no footer.
 
 Folders are set in the same face as files; kind and size are the only metadata
-that appear by default. A public-by-link object gets a small brand glyph, not a
-badge block.
+that appear by default. Folder tiles use a larger type glyph and the count on
+the caption. A public-by-link object gets a small brand glyph, not a badge
+block.
 
 Right-clicking a row opens the shared file menu: a 264 px `menu-plate` with a
 header glyph, name, kind, and size, then grouped actions. It acts on that row,
@@ -198,7 +203,7 @@ before it leaves the viewport.
 
 A dialog is a sheet on the page, never a second page: a 28 px sheet on a
 dimmed, blurred ground. Its header and footer are tinted bands
-(`bg-base-200/40`), and the body between them keeps the full measure — a dialog
+(`bg-base-100/22`), and the body between them keeps the full measure — a dialog
 does not inset its content twice to make room for a floating close button. The
 close control sits in the header flow. Width follows the job: a name form is
 480 px, the index record 580 px, the access sheet 720 px. Below `sm` the sheet
@@ -234,11 +239,17 @@ frame:
 
 ## 9. Motion
 
-- One curve family: `ease-out` `cubic-bezier(0.33, 1, 0.68, 1)`; 180 ms is the
-  default, 120 ms for tonal hover, 260 ms for arrivals.
-- Motion only explains a change: a page arriving, a row settling, a transfer
-  advancing, a menu opening. Nothing loops for decoration.
-- All animation collapses under `prefers-reduced-motion: reduce`.
+- One physical language: `--ease-sheet` `cubic-bezier(0.22, 1, 0.36, 1)` for
+  a thing settling, `--ease-lift` for a thing following the pointer. Default is
+  220 ms; tonal hover 140 ms; entrances 420–620 ms.
+- Each navigation has one orchestrated entrance: the location title reveals,
+  the object contact sheet develops in a short stagger, and the volume gauge
+  sweeps once. Storage figures count to their current reading once.
+- View changes cross-fade through a named transition; the segmented control's
+  thumb slides. Menus, dialogs, the command palette, the upload dock, and the
+  preview shelf keep their own short entrances. Nothing loops for decoration.
+- All animation collapses under `prefers-reduced-motion: reduce`; the storage
+  count-up checks the same preference before running.
 
 ## 10. Accessibility
 
@@ -249,3 +260,5 @@ frame:
 - Text contrast follows the surface tables above; semantic text is placed on a
   tint of its own hue.
 - Scroll regions keep the scrollbar gutter stable so rows do not shift.
+- The preview routes put their action shelf at the bottom, under the content;
+  the file itself owns the first paint.

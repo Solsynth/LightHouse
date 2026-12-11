@@ -266,29 +266,29 @@ function onKeydown(event: KeyboardEvent) {
 <template>
   <Teleport to="body">
     <Transition
-      enter-active-class="transition duration-150 ease-out"
+      enter-active-class="transition duration-200 ease-out"
       enter-from-class="opacity-0"
       leave-active-class="transition duration-100 ease-in"
       leave-to-class="opacity-0"
     >
       <div
         v-if="ui.paletteOpen"
-        class="fixed inset-0 z-[80] flex justify-center bg-black/45 px-3 pt-[10vh] backdrop-blur-sm"
+        class="palette-backdrop fixed inset-0 z-[80] flex justify-center bg-base-100/68 px-3 pt-[11vh] backdrop-blur-md"
         @mousedown.self="close"
       >
         <div
-          class="palette-in h-fit w-full max-w-[600px] rounded-sheet bg-base-200 p-1.5 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.7)]"
+          class="palette-in h-fit w-full max-w-[640px] rounded-[26px] bg-base-200 p-2 shadow-[0_50px_120px_-60px_rgb(0_0_0/0.95)]"
           role="dialog"
           aria-modal="true"
           :aria-label="t('palette.aria')"
         >
-          <div class="flex items-center gap-2.5 rounded-card bg-base-300/45 px-3.5">
+          <div class="flex items-center gap-3 rounded-[18px] bg-base-100/45 px-4">
             <Search16 class="shrink-0 text-faint" />
             <input
               ref="input"
               v-model="query"
               type="text"
-              class="h-[52px] min-w-0 flex-1 bg-transparent text-[13.5px] text-base-content outline-none placeholder:text-faint"
+              class="h-[56px] min-w-0 flex-1 bg-transparent text-[15px] text-base-content outline-none placeholder:text-faint"
               :placeholder="t('palette.placeholder')"
               autocomplete="off"
               spellcheck="false"
@@ -298,13 +298,13 @@ function onKeydown(event: KeyboardEvent) {
             <span class="kbd">esc</span>
           </div>
 
-          <div class="max-h-[52vh] overflow-y-auto px-1 py-1.5">
-            <div v-if="commands.length === 0" class="px-4 py-8 text-center">
+          <div class="max-h-[54vh] overflow-y-auto px-1 py-2 scroll-region">
+            <div v-if="commands.length === 0" class="px-4 py-10 text-center">
               <p class="voice">{{ t('palette.empty') }}</p>
             </div>
 
             <template v-for="group in grouped" :key="group.name">
-              <div class="px-3 pb-1 pt-2.5">
+              <div class="px-3 pb-1.5 pt-3">
                 <span class="eyebrow">{{ group.name }}</span>
               </div>
               <button
@@ -312,11 +312,11 @@ function onKeydown(event: KeyboardEvent) {
                 :id="`palette-item-${entry.index}`"
                 :key="entry.command.id"
                 type="button"
-                class="flex w-full items-center gap-2.5 rounded-control px-3 py-2.5 text-left transition-colors duration-100"
+                class="flex w-full items-center gap-2.5 rounded-[13px] px-3 py-2.5 text-left transition-[background-color,box-shadow,transform] duration-150"
                 :class="
                   selected === entry.index
-                    ? 'bg-primary/12 text-base-content'
-                    : 'text-dim hover:bg-base-300/60'
+                    ? 'translate-x-0.5 bg-primary/14 text-base-content'
+                    : 'text-dim hover:bg-base-300/45'
                 "
                 @mousemove="selected = entry.index"
                 @click="entry.command.run()"
@@ -337,7 +337,7 @@ function onKeydown(event: KeyboardEvent) {
           </div>
 
           <div
-            class="flex items-center gap-3 rounded-card bg-base-300/30 px-3.5 py-2 text-[11px] text-faint"
+            class="flex items-center gap-3 rounded-[16px] bg-base-300/24 px-3.5 py-2 text-[11px] text-faint"
           >
             <span class="flex items-center gap-1"
               ><span class="kbd">↑</span><span class="kbd">↓</span>

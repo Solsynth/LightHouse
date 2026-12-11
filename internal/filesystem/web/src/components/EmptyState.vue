@@ -22,19 +22,25 @@ withDefaults(
 </script>
 
 <template>
-  <div class="flex flex-col items-center gap-2.5 px-5 py-7 text-center">
-    <span v-if="icon" class="grid size-10 place-items-center rounded-card bg-base-300/60 text-faint">
-      <component :is="icon" aria-hidden="true" />
+  <div class="m-auto flex max-w-[420px] flex-col items-center gap-3 px-5 py-10 text-center">
+    <span
+      v-if="icon"
+      class="grid size-12 place-items-center rounded-[16px] bg-base-300/35 text-faint"
+    >
+      <component :is="icon" class="h-5 w-5" aria-hidden="true" />
     </span>
     <div>
-      <p :class="body ? 'text-2xs text-faint' : 'text-[13px] font-semibold leading-snug text-dim'">
+      <p
+        class="display-title text-[17px] leading-snug"
+        :class="body ? 'text-base-content' : 'text-dim'"
+      >
         {{ title }}
       </p>
-      <p v-if="body" class="mx-auto mt-1 max-w-sm text-[13px] leading-relaxed text-dim">
+      <p v-if="body" class="mx-auto mt-2 max-w-sm text-[12.5px] leading-relaxed text-faint">
         {{ body }}
       </p>
     </div>
-    <div v-if="$slots.default" class="mt-1">
+    <div v-if="$slots.default" class="mt-2">
       <slot />
     </div>
   </div>

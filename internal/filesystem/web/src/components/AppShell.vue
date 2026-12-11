@@ -118,7 +118,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="flex h-dvh flex-col overflow-hidden bg-base-200">
+  <div class="flex h-dvh flex-col overflow-hidden bg-base-100">
     <a
       href="#main"
       class="sr-only focus:not-sr-only focus:absolute focus:left-3 focus:top-3 focus:z-[90] focus:rounded-control focus:bg-base-300 focus:px-3 focus:py-2 focus:text-xs"
@@ -130,20 +130,14 @@ onBeforeUnmount(() => {
          is a separate panel. -->
     <TitleBar />
 
-    <div class="flex min-h-0 flex-1 gap-2 p-2 pt-1 md:gap-2.5 md:p-2.5 md:pt-1.5">
+    <div class="flex min-h-0 flex-1 gap-2 px-2 pb-2 md:gap-3 md:px-3 md:pb-3">
       <AppSidebar />
       <main
         id="main"
-        class="relative flex min-w-0 flex-1 flex-col overflow-hidden rounded-card bg-base-100"
+        class="shell-in work-surface relative flex min-w-0 flex-1 flex-col overflow-hidden"
       >
         <RouterView v-slot="{ Component }">
-          <Transition
-            mode="out-in"
-            enter-active-class="transition duration-[220ms] ease-[cubic-bezier(0.33,1,0.68,1)]"
-            enter-from-class="opacity-0 translate-y-[6px]"
-            leave-active-class="transition duration-[120ms] ease-in"
-            leave-to-class="opacity-0"
-          >
+          <Transition name="page" mode="out-in">
             <component :is="Component" />
           </Transition>
         </RouterView>

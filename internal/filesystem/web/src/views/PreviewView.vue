@@ -229,64 +229,11 @@ async function toggleVisibility() {
 
 <template>
   <div class="flex min-h-0 flex-1 flex-col">
-    <div
-      class="flex min-h-[48px] shrink-0 flex-wrap items-center gap-x-2 gap-y-1 px-3 py-2 md:px-4"
-    >
-      <button class="btn btn-ghost btn-xs" type="button" @click="backToFolder">
-        <ArrowLeft16 />
-        {{ t('preview.back') }}
-      </button>
-      <span class="truncate text-xs text-base-content" :title="file?.name">
-        {{ file ? displayName(file) : t('preview.title') }}
-      </span>
-      <span
-        v-if="file"
-        class="chip"
-        :class="isPublic ? 'text-primary' : ''"
-        :title="isPublic ? t('preview.publicHint') : t('preview.privateHint')"
-      >
-        <Link16 class="h-3 w-3" aria-hidden="true" />
-        {{ isPublic ? t('preview.public') : t('preview.private') }}
-      </span>
-      <span v-if="mode !== 'none'" class="chip">{{ mode }}</span>
-
-      <div class="ml-auto flex items-center gap-1">
-        <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="rename">
-          <Edit16 />
-          {{ t('preview.rename') }}
-        </button>
-        <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="move">
-          <Move16 />
-          {{ t('preview.move') }}
-        </button>
-        <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="recycle">
-          <TrashCan16 />
-          {{ t('preview.recycle') }}
-        </button>
-        <button v-else class="btn btn-outline btn-xs" type="button" @click="restore">
-          <Undo16 />
-          {{ t('preview.restore') }}
-        </button>
-        <button v-if="inRecycle" class="btn btn-error btn-xs" type="button" @click="purge">
-          <TrashCan16 />
-          {{ t('preview.deleteForever') }}
-        </button>
-        <button class="btn btn-outline btn-xs" type="button" @click="copyLink">
-          <Copy16 />
-          {{ t('preview.copyLink') }}
-        </button>
-        <button class="btn btn-primary btn-xs" type="button" @click="download">
-          <Download16 />
-          {{ t('preview.download') }}
-        </button>
-      </div>
-    </div>
-
-    <div class="flex min-h-0 flex-1 gap-2 p-2 pt-0">
+    <div class="flex min-h-0 flex-1 gap-2 p-2 pb-0">
       <!-- The bytes are the tab. Everything else in this route is supporting
            metadata, so the surface keeps the largest share of the space. -->
       <section
-        class="flex min-w-0 flex-1 flex-col overflow-hidden rounded-card bg-base-200/75"
+        class="preview-stage flex min-w-0 flex-1 flex-col overflow-hidden rounded-[20px]"
         :aria-label="t('preview.content')"
       >
         <div v-if="loading" class="grid flex-1 place-items-center">
@@ -357,13 +304,21 @@ async function toggleVisibility() {
                     : t('preview.source')
               }}
             </span>
-            <span v-if="!editing && sourceState === 'ready' && !canEdit" class="text-2xs text-faint">
+            <span
+              v-if="!editing && sourceState === 'ready' && !canEdit"
+              class="text-2xs text-faint"
+            >
               {{ t('preview.sourceReadOnly') }}
             </span>
 
             <div class="ml-auto flex items-center gap-1.5">
               <template v-if="editing">
-                <button class="btn btn-ghost btn-xs" type="button" :disabled="saving" @click="stopEditing">
+                <button
+                  class="btn btn-ghost btn-xs"
+                  type="button"
+                  :disabled="saving"
+                  @click="stopEditing"
+                >
                   {{ t('preview.discardSource') }}
                 </button>
                 <button
@@ -390,7 +345,9 @@ async function toggleVisibility() {
             </div>
           </div>
 
-          <p v-if="saveError" class="shrink-0 px-4 pb-1.5 text-[11px] text-error">{{ saveError }}</p>
+          <p v-if="saveError" class="shrink-0 px-4 pb-1.5 text-[11px] text-error">
+            {{ saveError }}
+          </p>
 
           <div class="min-h-0 flex-1 overflow-auto scroll-region bg-base-100/25">
             <p v-if="sourceState === 'loading'" class="voice px-4 py-4">
@@ -445,7 +402,7 @@ async function toggleVisibility() {
       </section>
 
       <aside
-        class="hidden w-[320px] shrink-0 flex-col gap-2 overflow-y-auto scroll-region rounded-card bg-base-200/75 p-2 lg:flex"
+        class="hidden w-[320px] shrink-0 flex-col gap-2 overflow-y-auto scroll-region rounded-[20px] bg-base-300/18 p-2 lg:flex"
         :aria-label="t('preview.details')"
       >
         <template v-if="file">
@@ -476,9 +433,7 @@ async function toggleVisibility() {
               >
                 <span
                   class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                  :class="
-                    isPublic ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
-                  "
+                  :class="isPublic ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'"
                 />
               </button>
             </div>
@@ -563,5 +518,72 @@ async function toggleVisibility() {
         </template>
       </aside>
     </div>
+
+    <!-- Every preview action lives on the bottom shelf, under the content it
+         acts on. The file is the page; the controls stay within reach. -->
+    <footer class="shrink-0 px-2 pb-2 pt-1.5">
+      <div
+        class="dock-in flex flex-wrap items-center gap-x-2 gap-y-1.5 rounded-[18px] bg-base-300/22 px-2 py-1.5"
+      >
+        <button class="btn btn-ghost btn-xs" type="button" @click="backToFolder">
+          <ArrowLeft16 />
+          {{ t('preview.back') }}
+        </button>
+
+        <span
+          v-if="file"
+          class="grid size-7 shrink-0 place-items-center rounded-[9px] bg-base-200/55"
+        >
+          <FileGlyph :file="file" />
+        </span>
+        <span
+          class="min-w-0 max-w-[280px] truncate text-[12px] font-semibold text-base-content"
+          :title="file?.name"
+        >
+          {{ file ? displayName(file) : t('preview.title') }}
+        </span>
+        <span
+          v-if="file"
+          class="chip"
+          :class="isPublic ? 'text-primary' : ''"
+          :title="isPublic ? t('preview.publicHint') : t('preview.privateHint')"
+        >
+          <Link16 class="size-3" aria-hidden="true" />
+          {{ isPublic ? t('preview.public') : t('preview.private') }}
+        </span>
+        <span v-if="mode !== 'none'" class="chip">{{ mode }}</span>
+
+        <div class="ml-auto flex flex-wrap items-center gap-1">
+          <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="rename">
+            <Edit16 />
+            <span class="hidden sm:inline">{{ t('preview.rename') }}</span>
+          </button>
+          <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="move">
+            <Move16 />
+            <span class="hidden sm:inline">{{ t('preview.move') }}</span>
+          </button>
+          <button v-if="!inRecycle" class="btn btn-outline btn-xs" type="button" @click="recycle">
+            <TrashCan16 />
+            <span class="hidden sm:inline">{{ t('preview.recycle') }}</span>
+          </button>
+          <button v-else class="btn btn-outline btn-xs" type="button" @click="restore">
+            <Undo16 />
+            <span class="hidden sm:inline">{{ t('preview.restore') }}</span>
+          </button>
+          <button v-if="inRecycle" class="btn btn-error btn-xs" type="button" @click="purge">
+            <TrashCan16 />
+            <span class="hidden sm:inline">{{ t('preview.deleteForever') }}</span>
+          </button>
+          <button class="btn btn-outline btn-xs" type="button" @click="copyLink">
+            <Copy16 />
+            <span class="hidden sm:inline">{{ t('preview.copyLink') }}</span>
+          </button>
+          <button class="btn btn-primary btn-xs" type="button" @click="download">
+            <Download16 />
+            <span class="hidden sm:inline">{{ t('preview.download') }}</span>
+          </button>
+        </div>
+      </div>
+    </footer>
   </div>
 </template>

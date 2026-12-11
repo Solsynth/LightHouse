@@ -76,7 +76,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="relative z-30 flex h-12 shrink-0 items-center gap-2 px-3 md:px-4">
+  <header class="app-bar flex h-14 shrink-0 items-center gap-2 px-2.5 md:px-4">
     <button
       class="btn btn-ghost btn-xs grid size-8 place-items-center px-0 lg:hidden"
       type="button"
@@ -104,22 +104,24 @@ onBeforeUnmount(() => {
          so the two surfaces read as one product. -->
     <RouterLink
       to="/drive"
-      class="group flex shrink-0 items-center gap-2"
+      class="group flex shrink-0 items-center gap-2.5 rounded-control py-1 pl-1 pr-2 transition-colors hover:bg-base-200/60"
       :aria-label="t('app.home')"
       :title="`${t('app.product')} — ${t('app.fullName')}`"
     >
-      <BrandMark :size="22" class="brand-mark-live text-primary" />
-      <span class="text-[13px] font-bold tracking-[0.12em] text-base-content">{{
+      <span class="grid size-8 place-items-center rounded-[11px] bg-base-200/70">
+        <BrandMark :size="21" class="brand-mark-live text-primary" />
+      </span>
+      <span class="text-[14px] font-semibold tracking-[0.01em] text-base-content">{{
         t('app.product')
       }}</span>
-      <span class="hidden text-2xs tracking-[0.03em] text-faint sm:inline">{{
+      <span class="hidden text-2xs tracking-[0.015em] text-faint sm:inline">{{
         t('app.network')
       }}</span>
     </RouterLink>
 
     <div class="ml-2 hidden flex-1 justify-center md:flex">
       <button
-        class="group flex h-9 w-full max-w-[440px] items-center gap-2.5 rounded-full bg-base-300/45 pl-4 pr-2 text-left transition-colors duration-[var(--duration-base)] hover:bg-base-300/75"
+        class="group flex h-10 w-full max-w-[520px] items-center gap-2.5 rounded-[14px] bg-base-200/70 pl-3.5 pr-2 text-left transition-[background-color,transform] duration-[var(--duration-base)] ease-[var(--ease-sheet)] hover:-translate-y-px hover:bg-base-200"
         type="button"
         :aria-label="t('app.searchFilesOrCommand')"
         @click="ui.paletteOpen = true"
@@ -128,10 +130,10 @@ onBeforeUnmount(() => {
           class="shrink-0 text-faint transition-colors group-hover:text-dim"
           aria-hidden="true"
         />
-        <span class="truncate text-xs text-faint transition-colors group-hover:text-dim">
+        <span class="truncate text-[12.5px] text-faint transition-colors group-hover:text-dim">
           {{ t('app.searchFilesOrCommand') }}
         </span>
-        <span class="ml-auto hidden shrink-0 items-center gap-1 sm:flex">
+        <span class="ml-auto flex shrink-0 items-center gap-1">
           <span class="kbd">⌘</span>
           <span class="kbd">K</span>
         </span>
@@ -161,7 +163,7 @@ onBeforeUnmount(() => {
       </button>
 
       <button
-        class="btn btn-primary btn-sm ml-1"
+        class="btn btn-primary btn-sm ml-1.5 h-9"
         type="button"
         :disabled="!canUpload"
         :title="canUpload ? t('app.uploadFiles') : t('app.uploadDisabled')"
@@ -176,7 +178,7 @@ onBeforeUnmount(() => {
 
       <details class="dropdown dropdown-end">
         <summary
-          class="account-trigger ml-1.5 grid size-7 shrink-0 cursor-pointer place-items-center rounded-full transition-opacity hover:opacity-80"
+          class="account-trigger ml-1.5 grid size-8 shrink-0 cursor-pointer place-items-center rounded-full transition-opacity duration-200 hover:opacity-80"
           :title="`${identityName} · ${identityHandle}`"
           :aria-label="t('app.signedInAs', { name: identityName })"
         >
@@ -210,10 +212,7 @@ onBeforeUnmount(() => {
             @click="chooseLocale(entry.key, $event)"
           >
             <span class="flex-1">{{ t(entry.label) }}</span>
-            <Checkmark16
-              v-if="ui.locale === entry.key"
-              class="h-3.5 w-3.5 shrink-0 text-primary"
-            />
+            <Checkmark16 v-if="ui.locale === entry.key" class="h-3.5 w-3.5 shrink-0 text-primary" />
           </button>
         </div>
       </details>

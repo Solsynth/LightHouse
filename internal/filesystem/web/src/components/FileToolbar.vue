@@ -7,6 +7,7 @@ import {
   Catalog16,
   Checkmark16,
   ChevronDown16,
+  ChevronRight16,
   Close16,
   FolderAdd16,
   Grid16,
@@ -93,6 +94,13 @@ function viewLabel(key: ViewMode): string {
 
 const selectionCount = computed(() => vault.selectedItems.length)
 
+const pageTitle = computed(() => {
+  if (mode.value === 'recycle') return t('nav.recycle')
+  if (mode.value === 'unindexed') return t('nav.unindexed')
+  if (mode.value === 'shared') return t('nav.shared')
+  const last = vault.crumbs[vault.crumbs.length - 1]
+  return last && last.id !== null ? last.name : t('nav.drive')
+})
 
 function crumbLabel(crumb: { id: string | null; name: string }): string {
   if (crumb.id !== null) return crumb.name
@@ -143,67 +151,69 @@ function restoreSelection() {
 </script>
 
 <template>
-  <div class="shrink-0 px-3 pb-2 pt-2.5 md:px-4">
-    <div class="flex min-h-[40px] flex-wrap items-center gap-x-2 gap-y-1">
+  <div class="masthead masthead-in">
+    <!-- Path first, then the place itself. At the root there is no path to
+         draw, so the title starts the page on its own. -->
+    <div
+      v-if="vault.crumbs.length > 1"
+      class="flex min-h-[26px] items-center gap-1 overflow-hidden"
+    >
       <IconButton v-if="onDrive && vault.folder" :label="t('drive.up')" @click="up">
         <ArrowUp16 />
       </IconButton>
 
       <nav
-        class="flex min-w-0 items-center gap-0.5 overflow-hidden text-[12.5px]"
+        class="flex min-w-0 items-center gap-0.5 overflow-hidden text-[12px]"
         :aria-label="t('drive.breadcrumb')"
       >
-        <template v-for="(crumb, index) in vault.crumbs" :key="crumb.id ?? 'root'">
-          <span v-if="index > 0" class="shrink-0 px-0.5 text-faint/60" aria-hidden="true">/</span>
-          <button
-            v-if="index < vault.crumbs.length - 1"
-            type="button"
-            class="max-w-[160px] shrink-0 truncate rounded-[12px] px-2 py-1 text-dim transition-colors hover:bg-base-200/70 hover:text-base-content"
-            @click="goCrumb(crumb.id)"
-          >
+        <template v-for="(crumb, index) in vault.crumbs.slice(0, -1)" :key="crumb.id ?? 'root'">
+          <ChevronRight16
+            v-if="index > 0"
+            class="size-3 shrink-0 text-faint/45"
+            aria-hidden="true"
+          />
+          <button type="button" class="crumb" @click="goCrumb(crumb.id)">
             {{ crumbLabel(crumb) }}
           </button>
-          <span
-            v-else
-            class="max-w-[220px] truncate rounded-[12px] px-2 py-1 font-bold text-base-content sm:max-w-[320px]"
-            aria-current="page"
-          >
-            {{ crumbLabel(crumb) }}
-          </span>
         </template>
       </nav>
+    </div>
 
-      <span
-        v-if="vault.activePool"
-        class="chip ml-1 pl-2.5 pr-1"
-        :title="t('drive.filteredTo', { pool: vault.activePool.name })"
-      >
-        {{ vault.activePool.name }}
-        <button
-          type="button"
-          class="grid size-4 place-items-center rounded-full text-faint transition-colors hover:bg-base-300 hover:text-base-content"
-          :aria-label="t('drive.clearPoolFilter')"
-          :title="t('drive.clearPoolFilter')"
-          @click="vault.setPoolFilter(null)"
+    <div class="mt-2 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div class="min-w-0">
+        <h1
+          :key="pageTitle"
+          class="masthead-title display-title text-[27px] leading-[1.03] text-base-content sm:text-[34px]"
         >
-          <Close16 class="h-3 w-3" />
-        </button>
-      </span>
+          {{ pageTitle }}
+        </h1>
 
-      <span v-if="vault.query.trim()" class="chip ml-1 pl-2.5 pr-1">
-        <span class="max-w-[140px] truncate">{{ vault.query.trim() }}</span>
-        <button
-          type="button"
-          class="grid size-4 place-items-center rounded-full text-faint transition-colors hover:bg-base-300 hover:text-base-content"
-          :aria-label="t('drive.clearSearch')"
-          :title="t('drive.clearSearch')"
-          @click="vault.setQuery('')"
+        <div
+          class="masthead-meta mt-2 flex flex-wrap items-center gap-x-2 gap-y-1.5 text-[11.5px] text-faint"
         >
-          <Close16 class="h-3 w-3" />
-        </button>
-      </span>
+          <span class="tabular-nums">{{ vault.showingLabel }}</span>
 
-      <div class="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <template v-if="vault.activePool">
+            <button type="button" class="chip pl-2 pr-1" @click="vault.setPoolFilter(null)">
+              {{ vault.activePool.name }}
+              <Close16 class="size-3" aria-hidden="true" />
+            </button>
+          </template>
+
+          <template v-if="vault.query.trim()">
+            <button type="button" class="chip max-w-[220px] pl-2 pr-1" @click="vault.setQuery('')">
+              <span class="truncate">{{ vault.query.trim() }}</span>
+              <Close16 class="size-3 shrink-0" aria-hidden="true" />
+            </button>
+          </template>
+        </div>
+      </div>
+
+      <div class="flex flex-wrap items-center gap-1.5">
+        <button v-if="onDrive" class="btn btn-outline btn-sm" type="button" @click="newFolder">
+          <FolderAdd16 />
+          <span class="hidden sm:inline">{{ t('drive.newFolder') }}</span>
+        </button>
         <IconButton
           :label="vault.selectMode ? t('drive.exitSelect') : t('drive.select')"
           :active="vault.selectMode"
@@ -218,103 +228,90 @@ function restoreSelection() {
         >
           <Renew16 :class="vault.loading ? 'animate-spin' : ''" />
         </IconButton>
-        <IconButton v-if="onDrive" :label="t('drive.newFolder')" @click="newFolder">
-          <FolderAdd16 />
-        </IconButton>
-
-        <details data-toolbar-menu class="dropdown dropdown-end">
-          <summary
-            class="menu-trigger"
-            :title="`${t('drive.sort')}: ${t(currentSort.label)} ${sortArrow}`"
-            @click="openMenu"
-          >
-            <span class="hidden lg:inline">{{ t('drive.sort') }}</span>
-            <span>{{ t(currentSort.label) }}</span>
-            <span class="text-[10px] text-primary" aria-hidden="true">{{ sortArrow }}</span>
-            <ChevronDown16 class="h-3 w-3 text-faint" aria-hidden="true" />
-          </summary>
-          <div
-            class="menu-plate dropdown-content z-50 mt-2 w-[170px] p-1.5"
-            role="menu"
-            :aria-label="t('drive.sortOrder')"
-          >
-            <button
-              v-for="entry in sorts"
-              :key="entry.key"
-              type="button"
-              role="menuitemradio"
-              class="menu-choice"
-              :aria-checked="vault.order === entry.key"
-              @click="chooseSort(entry.key, $event)"
-            >
-              <span class="flex-1">{{ t(entry.label) }}</span>
-              <span v-if="vault.order === entry.key" class="text-2xs text-faint">
-                {{ sortArrow }}
-              </span>
-              <Checkmark16
-                v-if="vault.order === entry.key"
-                class="h-3.5 w-3.5 shrink-0 text-primary"
-              />
-            </button>
-          </div>
-        </details>
-
-        <details data-toolbar-menu class="dropdown dropdown-end">
-          <summary class="menu-trigger" :title="t(currentKind.label)" @click="openMenu">
-            <span>{{ t(currentKind.label) }}</span>
-            <ChevronDown16 class="h-3 w-3 text-faint" aria-hidden="true" />
-          </summary>
-          <div
-            class="menu-plate dropdown-content z-50 mt-2 w-[160px] p-1.5"
-            role="menu"
-            :aria-label="t('drive.filterKind')"
-          >
-            <button
-              v-for="entry in kinds"
-              :key="entry.key"
-              type="button"
-              role="menuitemradio"
-              class="menu-choice"
-              :aria-checked="vault.kind === entry.key"
-              @click="chooseKind(entry.key, $event)"
-            >
-              <span class="flex-1">{{ t(entry.label) }}</span>
-              <Checkmark16
-                v-if="vault.kind === entry.key"
-                class="h-3.5 w-3.5 shrink-0 text-primary"
-              />
-            </button>
-          </div>
-        </details>
-
-        <div class="seg" role="group" :aria-label="t('view.label')">
-          <button
-            v-for="entry in availableViews"
-            :key="entry.key"
-            type="button"
-            class="seg-item size-7 p-0"
-            :aria-pressed="vault.viewMode === entry.key"
-            :aria-label="t('view.name', { view: viewLabel(entry.key) })"
-            :title="t('view.name', { view: viewLabel(entry.key) })"
-            @click="vault.storeView(entry.key)"
-          >
-            <component :is="entry.icon" aria-hidden="true" />
-          </button>
-        </div>
       </div>
     </div>
 
-    <Transition
-      mode="out-in"
-      enter-active-class="transition duration-150 ease-out"
-      enter-from-class="opacity-0"
-      leave-active-class="transition duration-100 ease-in"
-      leave-to-class="opacity-0"
-    >
+    <div class="mt-3 flex flex-wrap items-center gap-1.5">
+      <details data-toolbar-menu class="dropdown dropdown-end">
+        <summary
+          class="menu-trigger"
+          :title="`${t('drive.sort')}: ${t(currentSort.label)} ${sortArrow}`"
+          @click="openMenu"
+        >
+          <span class="hidden lg:inline">{{ t('drive.sort') }}</span>
+          <span>{{ t(currentSort.label) }}</span>
+          <span class="font-mono text-[10px] text-primary" aria-hidden="true">{{ sortArrow }}</span>
+          <ChevronDown16 class="size-3 text-faint" aria-hidden="true" />
+        </summary>
+        <div
+          class="menu-plate dropdown-content z-50 mt-2 w-[180px] p-1.5"
+          role="menu"
+          :aria-label="t('drive.sortOrder')"
+        >
+          <button
+            v-for="entry in sorts"
+            :key="entry.key"
+            type="button"
+            role="menuitemradio"
+            class="menu-choice"
+            :aria-checked="vault.order === entry.key"
+            @click="chooseSort(entry.key, $event)"
+          >
+            <span class="flex-1">{{ t(entry.label) }}</span>
+            <span v-if="vault.order === entry.key" class="text-2xs text-faint">
+              {{ sortArrow }}
+            </span>
+            <Checkmark16 v-if="vault.order === entry.key" class="size-3.5 shrink-0 text-primary" />
+          </button>
+        </div>
+      </details>
+
+      <details data-toolbar-menu class="dropdown dropdown-end">
+        <summary class="menu-trigger" :title="t(currentKind.label)" @click="openMenu">
+          <span>{{ t(currentKind.label) }}</span>
+          <ChevronDown16 class="size-3 text-faint" aria-hidden="true" />
+        </summary>
+        <div
+          class="menu-plate dropdown-content z-50 mt-2 w-[170px] p-1.5"
+          role="menu"
+          :aria-label="t('drive.filterKind')"
+        >
+          <button
+            v-for="entry in kinds"
+            :key="entry.key"
+            type="button"
+            role="menuitemradio"
+            class="menu-choice"
+            :aria-checked="vault.kind === entry.key"
+            @click="chooseKind(entry.key, $event)"
+          >
+            <span class="flex-1">{{ t(entry.label) }}</span>
+            <Checkmark16 v-if="vault.kind === entry.key" class="size-3.5 shrink-0 text-primary" />
+          </button>
+        </div>
+      </details>
+
+      <div class="seg ml-auto" role="group" :aria-label="t('view.label')">
+        <button
+          v-for="entry in availableViews"
+          :key="entry.key"
+          type="button"
+          class="seg-item size-7 p-0"
+          :aria-pressed="vault.viewMode === entry.key"
+          :aria-label="t('view.name', { view: viewLabel(entry.key) })"
+          :title="t('view.name', { view: viewLabel(entry.key) })"
+          @click="vault.storeView(entry.key)"
+        >
+          <component :is="entry.icon" aria-hidden="true" />
+        </button>
+      </div>
+    </div>
+
+    <Transition name="tab">
       <div
         v-if="vault.selectMode"
         key="selection"
-        class="mt-2 flex min-h-[42px] flex-wrap items-center gap-2 rounded-control bg-primary/12 px-2.5 py-1.5"
+        class="mt-3 flex min-h-[44px] flex-wrap items-center gap-2 rounded-[16px] bg-tint px-2.5 py-1.5"
       >
         <span class="flex items-center gap-2 pl-1 text-[12px] text-base-content">
           <Checkmark16 class="text-primary" aria-hidden="true" />

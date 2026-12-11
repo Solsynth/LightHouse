@@ -109,21 +109,25 @@ function onKeydown(event: KeyboardEvent, file: CloudFile) {
 </script>
 
 <template>
-  <div class="min-h-0 flex-1 overflow-auto scroll-region p-2 md:p-3">
-    <section v-if="folders.length > 0" class="mb-3" :aria-label="t('drive.kindFolders')">
-      <h2 class="eyebrow px-1">{{ t('drive.kindFolders') }}</h2>
+  <div class="min-h-0 flex-1 overflow-auto scroll-region px-2 py-2 md:px-3 md:py-3">
+    <section v-if="folders.length > 0" class="mb-4" :aria-label="t('drive.kindFolders')">
+      <h2 class="px-1 text-[11px] font-semibold text-faint">{{ t('drive.kindFolders') }}</h2>
       <div class="mt-2 flex flex-wrap gap-1.5">
         <button
           v-for="folder in folders"
           :key="folder.id"
           type="button"
-          class="chip max-w-full bg-base-200/60 px-2.5 py-1 hover:bg-base-300 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
+          class="group flex max-w-full items-center gap-2 rounded-[12px] bg-base-300/22 px-2.5 py-1.5 text-[11.5px] text-dim transition-[background-color,transform] duration-200 ease-[var(--ease-sheet)] hover:-translate-y-px hover:bg-base-300/45 hover:text-base-content focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
           :title="displayName(folder)"
           @click="activate(folder)"
         >
           <FileGlyph :file="folder" />
           <span class="max-w-[15rem] truncate">{{ displayName(folder) }}</span>
-          <span class="tabular-nums text-faint">{{ formatCount(folder.children_count ?? 0) }}</span>
+          <span
+            class="rounded-full bg-base-200/60 px-1.5 py-0.5 text-[10px] tabular-nums text-faint"
+          >
+            {{ formatCount(folder.children_count ?? 0) }}
+          </span>
         </button>
       </div>
     </section>
@@ -134,38 +138,40 @@ function onKeydown(event: KeyboardEvent, file: CloudFile) {
       :aria-label="t('drive.objects')"
     >
       <article
-        v-for="tile in tiles"
+        v-for="(tile, index) in tiles"
         :key="tile.file.id"
         tabindex="0"
         role="listitem"
-        class="group relative mb-2.5 cursor-default break-inside-avoid rounded-card p-1.5 transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary"
-        :class="isSelected(tile.file) ? 'bg-primary/12' : 'bg-base-200/75 hover:bg-base-300/70'"
+        class="object-tile row-in group mb-2.5 break-inside-avoid"
+        :class="isSelected(tile.file) ? 'is-selected' : ''"
+        :style="{ '--delay': `${Math.min(index, 14) * 22}ms` }"
         :aria-selected="isSelected(tile.file)"
         @click="activate(tile.file)"
         @contextmenu="openFileMenu($event, tile.file, vault.selectedItems)"
         @keydown="onKeydown($event, tile.file)"
       >
-        <div
-          class="relative overflow-hidden rounded-chip bg-base-300/40"
-          :style="{ aspectRatio: tile.ratio }"
-        >
+        <div class="object-thumb" :style="{ aspectRatio: tile.ratio }">
           <img
             v-if="tile.url"
             :src="tile.url"
             alt=""
             loading="lazy"
             decoding="async"
-            class="h-full w-full object-cover"
+            class="h-full w-full object-cover opacity-90 group-hover:opacity-100"
             @error="markBroken(tile.file.id)"
           />
           <div v-else class="grid h-full w-full place-items-center">
-            <FileGlyph :file="tile.file" size="lg" />
+            <FileGlyph
+              :file="tile.file"
+              size="xl"
+              class="opacity-55 transition-opacity duration-300 group-hover:opacity-80"
+            />
           </div>
 
           <input
             v-if="vault.selectMode"
             type="checkbox"
-            class="checkbox checkbox-xs absolute left-2 top-2 bg-base-100/85"
+            class="object-select checkbox checkbox-xs"
             :checked="isSelected(tile.file)"
             :aria-label="t('drive.selectObject', { name: displayName(tile.file) })"
             @change="vault.toggle(tile.file, ($event as MouseEvent).shiftKey)"
@@ -173,11 +179,14 @@ function onKeydown(event: KeyboardEvent, file: CloudFile) {
           />
         </div>
 
-        <div class="flex min-w-0 flex-col gap-0.5 px-1.5 py-1.5">
-          <span class="truncate text-2xs font-semibold text-base-content" :title="displayName(tile.file)">
+        <div class="object-caption flex min-w-0 flex-col gap-0.5 px-2 pb-1 pt-2.5">
+          <span
+            class="truncate text-[11.5px] font-semibold text-base-content"
+            :title="displayName(tile.file)"
+          >
             {{ displayName(tile.file) }}
           </span>
-          <span class="truncate text-2xs text-faint tabular-nums">
+          <span class="truncate text-[10.5px] tabular-nums text-faint">
             {{ kindLabel(tile.file) }} · {{ formatBytes(tile.file.object?.size) }}
           </span>
         </div>

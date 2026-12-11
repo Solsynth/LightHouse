@@ -9,7 +9,14 @@ import IconButton from './IconButton.vue'
 import TextField from './TextField.vue'
 import { PERM_DELETE, PERM_MANAGE, PERM_READ, PERM_SHARE, PERM_WRITE } from '@/lib/api/types'
 import type { ACLEffect, ACLEntryInput, ACLSubjectType, FileACLDetail } from '@/lib/api/types'
-import { formatBytes, formatCount, formatDateTime, kindLabel, mimeOf, shortHash } from '@/lib/format'
+import {
+  formatBytes,
+  formatCount,
+  formatDateTime,
+  kindLabel,
+  mimeOf,
+  shortHash,
+} from '@/lib/format'
 import { useFileOpener } from '@/lib/opening'
 import { useSessionStore } from '@/stores/session'
 import { useUiStore } from '@/stores/ui'
@@ -55,7 +62,9 @@ let permissionSeq = 0
 const publicAccess = computed(
   () => permissionDraft.value.find((entry) => entry.subject_type === 'public')?.effect === 'allow',
 )
-const grants = computed(() => permissionDraft.value.filter((entry) => entry.subject_type !== 'public'))
+const grants = computed(() =>
+  permissionDraft.value.filter((entry) => entry.subject_type !== 'public'),
+)
 const inheritedEntries = computed(() => permissionDetail.value?.inherited ?? [])
 const subjectNeedsId = computed(
   () => newSubjectType.value !== 'public' && newSubjectType.value !== 'authenticated',
@@ -88,7 +97,11 @@ const inspectFacts = computed(() => {
     { key: 'kind', label: t('meta.kind'), value: kindLabel(file) },
     { key: 'type', label: t('meta.type'), value: mimeOf(file), mono: true },
     { key: 'size', label: t('meta.size'), value: formatBytes(file.object?.size) },
-    { key: 'indexed', label: t('meta.indexed'), value: file.indexed ? t('meta.yes') : t('meta.no') },
+    {
+      key: 'indexed',
+      label: t('meta.indexed'),
+      value: file.indexed ? t('meta.yes') : t('meta.no'),
+    },
     { key: 'access', label: t('dialog.inspectAccess'), value: inspectAccess.value },
     { key: 'owner', label: t('dialog.inspectOwner'), value: inspectOwner.value, mono: true },
     { key: 'parent', label: t('dialog.inspectParent'), value: file.parent_id ?? '—', mono: true },
@@ -453,26 +466,29 @@ function openInspected() {
     >
       <div
         v-if="dialog"
-        class="fixed inset-0 z-[75] flex items-end justify-center overflow-y-auto bg-black/50 p-0 backdrop-blur-sm sm:items-center sm:p-6"
+        class="palette-backdrop fixed inset-0 z-[75] flex items-end justify-center overflow-y-auto bg-base-100/66 p-0 backdrop-blur-md sm:items-center sm:p-6"
         @mousedown.self="close"
       >
         <div
-          class="palette-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-sheet bg-base-100 shadow-[0_30px_80px_-40px_rgb(0_0_0/0.7)] sm:max-h-[min(88dvh,880px)] sm:rounded-sheet"
+          class="palette-in relative flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-t-[28px] bg-base-200 shadow-[0_50px_120px_-60px_rgb(0_0_0/0.95)] sm:max-h-[min(88dvh,880px)] sm:rounded-[28px]"
           :class="dialogWidth"
           role="dialog"
           aria-modal="true"
           aria-labelledby="dialog-title"
         >
-          <header class="flex shrink-0 items-start gap-3 bg-base-200/40 px-5 py-4 sm:px-6">
+          <header class="flex shrink-0 items-start gap-3 bg-base-100/22 px-5 py-4 sm:px-6 sm:py-5">
             <div class="min-w-0 flex-1">
               <h2
                 id="dialog-title"
-                class="title break-words text-[17px] leading-snug"
+                class="display-title break-words text-[18px] leading-snug"
                 :class="dialog.kind === 'purge' ? 'text-error' : 'text-base-content'"
               >
                 {{ dialogHeading }}
               </h2>
-              <p v-if="dialogNote" class="mt-1.5 max-w-[62ch] text-[12.5px] leading-relaxed text-faint">
+              <p
+                v-if="dialogNote"
+                class="mt-1.5 max-w-[62ch] text-[12.5px] leading-relaxed text-faint"
+              >
                 {{ dialogNote }}
               </p>
             </div>
@@ -496,7 +512,7 @@ function openInspected() {
                 maxlength="160"
               />
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
@@ -524,7 +540,7 @@ function openInspected() {
                 maxlength="255"
               />
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
@@ -546,11 +562,16 @@ function openInspected() {
                 @change="onDestination"
               />
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="submitMove">
+              <button
+                class="btn btn-primary btn-sm"
+                type="button"
+                :disabled="busy"
+                @click="submitMove"
+              >
                 {{ busy ? t('dialog.moving') : t('dialog.moveHere') }}
               </button>
             </footer>
@@ -569,11 +590,16 @@ function openInspected() {
                 </div>
               </div>
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button class="btn btn-primary btn-sm" type="button" :disabled="busy" @click="submitRecycle">
+              <button
+                class="btn btn-primary btn-sm"
+                type="button"
+                :disabled="busy"
+                @click="submitRecycle"
+              >
                 {{ busy ? t('dialog.recycling') : t('dialog.moveToRecycle') }}
               </button>
             </footer>
@@ -588,11 +614,16 @@ function openInspected() {
                 {{ t('dialog.purgeWarning') }}
               </div>
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
-              <button class="btn btn-error btn-sm" type="button" :disabled="busy" @click="submitPurge">
+              <button
+                class="btn btn-error btn-sm"
+                type="button"
+                :disabled="busy"
+                @click="submitPurge"
+              >
                 {{ busy ? t('dialog.purging') : t('preview.deleteForever') }}
               </button>
             </footer>
@@ -619,7 +650,9 @@ function openInspected() {
                 </div>
               </dl>
             </div>
-            <footer class="flex shrink-0 flex-wrap justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer
+              class="flex shrink-0 flex-wrap justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6"
+            >
               <button class="btn btn-ghost btn-sm" type="button" @click="inspectPermissions">
                 {{ t('menu.permissions') }}
               </button>
@@ -636,7 +669,11 @@ function openInspected() {
           <template v-else-if="dialog.kind === 'permissions'">
             <div class="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:px-6">
               <div v-if="permissionLoading" class="flex flex-col gap-1">
-                <div v-for="row in 3" :key="row" class="h-11 rounded-chip bg-base-300/40 pulse-soft" />
+                <div
+                  v-for="row in 3"
+                  :key="row"
+                  class="h-11 rounded-chip bg-base-300/40 pulse-soft"
+                />
               </div>
 
               <div v-else-if="permissionError" class="rounded-card bg-error/12 px-3.5 py-3">
@@ -677,7 +714,9 @@ function openInspected() {
                   >
                     <span
                       class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                      :class="inheritDraft ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'"
+                      :class="
+                        inheritDraft ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
+                      "
                     />
                   </button>
                 </div>
@@ -692,7 +731,9 @@ function openInspected() {
                       :class="publicAccess ? 'text-primary' : 'text-faint'"
                     >
                       {{
-                        publicAccess ? t('dialog.permissionsPublicOn') : t('dialog.permissionsPublicOff')
+                        publicAccess
+                          ? t('dialog.permissionsPublicOn')
+                          : t('dialog.permissionsPublicOff')
                       }}
                     </div>
                   </div>
@@ -707,7 +748,9 @@ function openInspected() {
                   >
                     <span
                       class="absolute top-[3px] size-[18px] rounded-full transition-[left] duration-150"
-                      :class="publicAccess ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'"
+                      :class="
+                        publicAccess ? 'left-[23px] bg-primary-content' : 'left-[3px] bg-faint'
+                      "
                     />
                   </button>
                 </div>
@@ -732,7 +775,10 @@ function openInspected() {
                     <code class="min-w-0 flex-1 truncate font-mono text-[10.5px] text-dim">
                       {{ entry.subject_id || '—' }}
                     </code>
-                    <span class="chip shrink-0" :class="entry.effect === 'deny' ? 'text-error' : ''">
+                    <span
+                      class="chip shrink-0"
+                      :class="entry.effect === 'deny' ? 'text-error' : ''"
+                    >
                       {{
                         entry.effect === 'deny'
                           ? t('dialog.permissionsDeny')
@@ -751,7 +797,10 @@ function openInspected() {
                     </button>
                   </li>
                 </ul>
-                <p v-else class="mt-1 rounded-chip bg-base-300/20 px-2.5 py-2 text-[11px] text-faint">
+                <p
+                  v-else
+                  class="mt-1 rounded-chip bg-base-300/20 px-2.5 py-2 text-[11px] text-faint"
+                >
                   {{ t('dialog.permissionsNoGrants') }}
                 </p>
 
@@ -870,7 +919,7 @@ function openInspected() {
                 </div>
               </template>
             </div>
-            <footer class="flex shrink-0 justify-end gap-2 bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end gap-2 bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-ghost btn-sm" type="button" @click="close">
                 {{ t('dialog.cancel') }}
               </button>
@@ -900,7 +949,7 @@ function openInspected() {
                 </div>
               </dl>
             </div>
-            <footer class="flex shrink-0 justify-end bg-base-200/40 px-5 py-4 sm:px-6">
+            <footer class="flex shrink-0 justify-end bg-base-100/22 px-5 py-4 sm:px-6">
               <button class="btn btn-primary btn-sm" type="button" @click="close">
                 {{ t('dialog.close') }}
               </button>

@@ -9,9 +9,11 @@ const props = withDefaults(
   defineProps<{
     size?: 'sm' | 'md' | 'lg'
     legend?: boolean
+    /** The two-line used-of-quota caption inside the ring. */
+    detail?: boolean
     caption?: string
   }>(),
-  { size: 'md', legend: true },
+  { size: 'md', legend: true, detail: true },
 )
 
 const { t } = useI18n()
@@ -64,7 +66,7 @@ const axis = computed(() => vault.usedFraction > 0.86)
           :r="RADIUS"
           fill="none"
           stroke="var(--color-line-soft)"
-          stroke-width="4"
+          stroke-width="3"
         />
         <circle
           v-if="hasQuota"
@@ -73,7 +75,7 @@ const axis = computed(() => vault.usedFraction > 0.86)
           :r="RADIUS"
           fill="none"
           :stroke="axis ? 'var(--color-error)' : 'var(--color-primary)'"
-          stroke-width="4"
+          stroke-width="3.5"
           stroke-linecap="round"
           :stroke-dasharray="arcLength"
           class="platter-arc"
@@ -81,17 +83,17 @@ const axis = computed(() => vault.usedFraction > 0.86)
       </svg>
 
       <div class="absolute inset-0 flex flex-col items-center justify-center text-center">
-        <span class="text-[11px] text-faint">{{
+        <span class="text-[10.5px] text-faint">{{
           hasQuota ? volumeCaption : t('storage.noQuota')
         }}</span>
         <div
-          class="title mt-1.5 tabular-nums"
+          class="display-title mt-1.5 tabular-nums"
           :class="[percentClass, axis ? 'text-error' : 'text-base-content']"
         >
           {{ displayPercent
-          }}<span v-if="hasQuota" class="text-[0.46em] font-normal text-dim">%</span>
+          }}<span v-if="hasQuota" class="text-[0.42em] font-normal text-faint">%</span>
         </div>
-        <span v-if="size !== 'sm'" class="mt-2 text-[11px] tabular-nums text-faint">
+        <span v-if="detail && size !== 'sm'" class="mt-2 text-[10.5px] tabular-nums text-faint">
           {{
             t('status.usedOfQuota', {
               used: formatBytes(vault.usedBytes),
@@ -99,7 +101,7 @@ const axis = computed(() => vault.usedFraction > 0.86)
             })
           }}
         </span>
-        <span v-else class="mt-1 text-[11px] tabular-nums text-faint">
+        <span v-else-if="detail" class="mt-1 text-[11px] tabular-nums text-faint">
           {{ t('storage.usedAmount', { size: formatBytes(vault.usedBytes) }) }}
         </span>
       </div>

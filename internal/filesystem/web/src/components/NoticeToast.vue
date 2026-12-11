@@ -28,20 +28,16 @@ const { t } = useI18n()
       <div
         v-for="item in notice.items"
         :key="item.id"
-        class="pointer-events-auto flex items-start gap-2 rounded-card bg-base-200 px-3 py-2 shadow-[0_18px_40px_-24px_rgb(0_0_0/0.55)]"
+        class="notice-in pointer-events-auto flex items-start gap-2.5 rounded-[16px] bg-base-200/95 px-3.5 py-2.5 shadow-[0_24px_50px_-32px_rgb(0_0_0/0.9)] backdrop-blur-md"
       >
         <span
           class="mt-1 size-1.5 shrink-0 rounded-full"
           :class="
-            item.tone === 'error'
-              ? 'bg-error'
-              : item.tone === 'ok'
-                ? 'bg-success'
-                : 'bg-primary'
+            item.tone === 'error' ? 'bg-error' : item.tone === 'ok' ? 'bg-success' : 'bg-primary'
           "
           aria-hidden="true"
         />
-        <span class="min-w-0 flex-1 text-[11.5px] leading-4 text-base-content">
+        <span class="min-w-0 flex-1 text-[11.5px] leading-[1.45] text-base-content">
           {{ item.message }}
         </span>
         <button

@@ -73,9 +73,9 @@ function sortState(key: 'name' | 'size' | 'date') {
 </script>
 
 <template>
-  <div class="min-h-0 flex-1 overflow-auto scroll-region px-2 pb-2">
+  <div class="min-h-0 flex-1 overflow-auto scroll-region px-2 pb-3 pt-0.5">
     <table class="ledger w-full table-fixed">
-      <thead class="sticky top-0 z-10 bg-base-100">
+      <thead class="sticky top-0 z-10 bg-base-200/95 backdrop-blur-md">
         <tr class="text-[11px] font-medium text-faint">
           <th scope="col" class="w-10 pl-3 pr-1 text-left">
             <span class="sr-only">{{ t('drive.selectColumn') }}</span>
@@ -140,8 +140,8 @@ function sortState(key: 'name' | 'size' | 'date') {
           <td class="pl-3 pr-1"><span class="block h-3 w-3 rounded-[6px] bg-base-300" /></td>
           <td>
             <div class="flex items-center gap-2.5">
-              <span class="size-4 rounded-[6px] bg-base-300 pulse-soft" />
-              <span class="h-3 w-40 rounded-[6px] bg-base-300 pulse-soft" />
+              <span class="size-7 rounded-[9px] bg-base-300/50 pulse-soft" />
+              <span class="h-3 w-40 rounded-[6px] bg-base-300/50 pulse-soft" />
             </div>
           </td>
           <td class="hidden md:table-cell">
@@ -161,9 +161,9 @@ function sortState(key: 'name' | 'size' | 'date') {
           v-for="(file, index) in vault.items"
           :key="file.id"
           tabindex="0"
-          class="row-in group h-[46px] cursor-default"
+          class="row-in group h-[48px] cursor-default"
           :class="vault.selection.includes(file.id) ? 'is-selected' : ''"
-          :style="{ animationDelay: `${Math.min(index, 12) * 16}ms` }"
+          :style="{ '--delay': `${Math.min(index, 14) * 18}ms` }"
           :aria-selected="vault.selection.includes(file.id)"
           @click="open(file)"
           @contextmenu="openFileMenu($event, file, vault.selectedItems)"
@@ -182,16 +182,26 @@ function sortState(key: 'name' | 'size' | 'date') {
           </td>
           <td class="min-w-0 py-1.5">
             <div class="flex min-w-0 items-center gap-2.5">
-              <FileGlyph :file="file" />
-              <div class="flex min-w-0 items-center gap-1.5">
-                <span class="truncate text-[13px] font-medium" :title="displayName(file)">
-                  {{ displayName(file) }}
+              <span
+                class="grid size-7 shrink-0 place-items-center rounded-[9px] bg-base-300/30 transition-colors duration-200 group-hover:bg-base-300/55"
+              >
+                <FileGlyph :file="file" />
+              </span>
+              <div class="flex min-w-0 flex-col">
+                <div class="flex min-w-0 items-center gap-1.5">
+                  <span class="truncate text-[12.5px] font-semibold" :title="displayName(file)">
+                    {{ displayName(file) }}
+                  </span>
+                  <Link16
+                    v-if="isPublic(file)"
+                    class="size-3 shrink-0 text-primary/70"
+                    :title="t('drive.publishedByLink')"
+                  />
+                </div>
+                <span class="truncate text-[10.5px] text-faint sm:hidden">
+                  {{ kindLabel(file) }} ·
+                  {{ file.is_folder ? '—' : formatBytes(file.object?.size) }}
                 </span>
-                <Link16
-                  v-if="isPublic(file)"
-                  class="h-3 w-3 shrink-0 text-primary/70"
-                  :title="t('drive.publishedByLink')"
-                />
               </div>
             </div>
           </td>

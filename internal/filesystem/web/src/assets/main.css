@@ -4,49 +4,48 @@
   themes: false;
 }
 
-/* SnFS — the Solar Network file system console, drawn with the Solar Network
-   console vocabulary (see docs/design-system.md).
+/* SnFS — the file console of Solar Network.
 
-   Chrome is a set of islands: the header, rail, and footer are sheets on the
-   page ground, while the working surface between them is the ground itself.
-   There is no border between regions and no rule between rows; a change of
-   tone and a gap are the only separations the interface uses.
+   The interface is a light table. Chrome is a dark graphite desk; the work
+   surface is a sheet of paper laid on it. Objects are contact prints: they sit
+   directly on the sheet and lift under the hand, instead of living inside a
+   grid of identical cards.
 
-   The palette is Solian's neutral ramp — a near-neutral lavender-gray, not
-   blue-gray and not warm — plus one brand signal (indigo). No second hue is
-   spent on decoration: semantic tones appear only where state demands them. */
+   The palette is still the fleet's lavender-gray ramp and its single indigo
+   signal. This surface spends that signal on location, selection, and focus;
+   the volume's own amber appears only when capacity is genuinely tight. */
 @plugin 'daisyui/theme' {
   name: 'snfs';
   default: true;
   color-scheme: dark;
 
-  --color-base-100: #171618;
-  --color-base-200: #1d1d20;
-  --color-base-300: #2e2e31;
-  --color-base-content: #edeaee;
+  --color-base-100: #0f0e12;
+  --color-base-200: #1b1a21;
+  --color-base-300: #2b2934;
+  --color-base-content: #f1eef4;
 
-  --console-line: #4b4b4f;
-  --console-line-soft: #2a2a2d;
-  --console-faint: #97959b;
-  --console-dim: #c8c5ca;
+  --console-line: #413f49;
+  --console-line-soft: #2a2830;
+  --console-faint: #9c98a5;
+  --console-dim: #d0ccd6;
 
-  --color-primary: #bac3ff;
-  --color-primary-content: #222c61;
-  --color-secondary: #c3c5dd;
+  --color-primary: #bcc6ff;
+  --color-primary-content: #1b2047;
+  --color-secondary: #c8c4da;
   --color-secondary-content: #2d2f42;
-  --color-accent: #d9bfcf;
+  --color-accent: #dfc2d1;
   --color-accent-content: #3a2b35;
-  --color-neutral: #242326;
-  --color-neutral-content: #c8c5ca;
+  --color-neutral: #24222a;
+  --color-neutral-content: #d0ccd6;
 
-  --color-info: #a1cce8;
-  --color-info-content: #171618;
-  --color-success: #a8d1a8;
-  --color-success-content: #171618;
-  --color-warning: #fdba55;
-  --color-warning-content: #171618;
-  --color-error: #ffb4ab;
-  --color-error-content: #171618;
+  --color-info: #a7d0ea;
+  --color-info-content: #121116;
+  --color-success: #add6ad;
+  --color-success-content: #121116;
+  --color-warning: #fdc46a;
+  --color-warning-content: #121116;
+  --color-error: #ffb7ae;
+  --color-error-content: #121116;
 
   --radius-selector: 12px;
   --radius-field: 16px;
@@ -57,46 +56,42 @@
   --depth: 0;
   --noise: 0;
 
-  /* A field is a tonal well: the fill alone defines it at rest, the tone steps
-     up under the pointer, and focus is an inset ring rather than a line. */
-  --field-fill: #232326;
-  --field-fill-hover: #28282c;
-  --field-fill-focus: #2d2d32;
-  --field-line: #3c3c40;
-  /* ── Sheets ─────────────────────────────────────────────────────────────
-     The card is a sheet one step above the ground so it reads as an object
-     without an outline; `tint` is the brand hue mixed into a quiet chrome
-     sheet, used only for the thing asking to be noticed. */
-  --surface-raised: #232326;
-  --surface-raised-hover: #2a2a2e;
-  --surface-tint: #262833;
+  --surface-sheet: #1b1a21;
+  --surface-raised: #25232c;
+  --surface-raised-hover: #2d2a35;
+  --surface-tint: #24273d;
+
+  --field-fill: #201e26;
+  --field-fill-hover: #27242e;
+  --field-fill-focus: #2d2933;
+  --field-line: #3f3c48;
 }
 
-/* Daylight drive: the same ramp read at the light end, derived from the same
-   indigo seed rather than inverted from the dark theme. */
+/* Daylight is the same table under a window: a near-white sheet on a cool
+   lavender desk, not an inverted dark theme. */
 @plugin 'daisyui/theme' {
   name: 'snfs-light';
   default: false;
   color-scheme: light;
 
-  --color-base-100: #faf7f9;
-  --color-base-200: #f6f2f6;
-  --color-base-300: #e4e1e5;
-  --color-base-content: #1f1f22;
+  --color-base-100: #f2edf2;
+  --color-base-200: #fffdfe;
+  --color-base-300: #e8e2ea;
+  --color-base-content: #1d1a22;
 
-  --console-line: #d3d1d5;
-  --console-line-soft: #e9e6ea;
-  --console-faint: #636367;
-  --console-dim: #4b4b4f;
+  --console-line: #d5cfd8;
+  --console-line-soft: #ece6ee;
+  --console-faint: #64606c;
+  --console-dim: #46424f;
 
-  --color-primary: #515b92;
+  --color-primary: #4f5997;
   --color-primary-content: #ffffff;
   --color-secondary: #5b5d72;
   --color-secondary-content: #ffffff;
   --color-accent: #6d5966;
   --color-accent-content: #ffffff;
-  --color-neutral: #e4e1e5;
-  --color-neutral-content: #2a2a2d;
+  --color-neutral: #e8e2ea;
+  --color-neutral-content: #2a2730;
 
   --color-info: #2d5f79;
   --color-info-content: #ffffff;
@@ -115,26 +110,24 @@
   --border: 0;
   --depth: 0;
   --noise: 0;
-  --surface-raised: #efebf0;
-  --surface-raised-hover: #e9e4eb;
-  --surface-tint: #e8e9f5;
 
-  --field-fill: #efeaf0;
-  --field-fill-hover: #eae4eb;
-  --field-fill-focus: #e4dee6;
-  --field-line: #cbc5cc;
+  --surface-sheet: #fffdfe;
+  --surface-raised: #f4eff5;
+  --surface-raised-hover: #eee8f0;
+  --surface-tint: #e9eaf7;
+
+  --field-fill: #f3eef4;
+  --field-fill-hover: #ede7ef;
+  --field-fill-focus: #e7e0e9;
+  --field-line: #cdc6d0;
 }
 
 @theme {
-  /* Nunito is the voice of the fleet; mono is kept for machine-printed data
-     only — paths, hashes, MIME types, storage keys, one-time codes. File names
-     are read by people, so they are set in the sans face like the rest. */
+  /* Nunito carries the whole interface, as it does across the fleet. Mono is
+     reserved for strings checked character by character. */
   --font-sans: 'Nunito', ui-sans-serif, system-ui, sans-serif;
   --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
 
-  /* One shape family at every size: sheet, card, control, chip, mark. A card
-     is the primary object of the interface, so its corner is the dominant
-     visual signal. Controls keep a rounded rectangle rather than a capsule. */
   --radius-mark: 8px;
   --radius-chip: 12px;
   --radius-input: 16px;
@@ -142,8 +135,6 @@
   --radius-card: 20px;
   --radius-sheet: 28px;
 
-  /* Chrome colours resolve through the active theme, so a theme swap repaints
-     secondary text without duplicating utilities. */
   --color-line: var(--console-line);
   --color-line-soft: var(--console-line-soft);
   --color-faint: var(--console-faint);
@@ -151,31 +142,30 @@
   --color-raised: var(--surface-raised);
   --color-raised-hover: var(--surface-raised-hover);
   --color-tint: var(--surface-tint);
-  --color-ink: var(--color-base-100);
   --text-2xs: 0.6875rem;
 
-  /* Motion. One curve, three durations; a control borrows the base step
-     unless it has a reason to be slower. */
+  /* One physical language: paper settles on a surface. `sheet` is the curve
+     for a thing arriving, `lift` for something following the pointer. */
   --ease-out: cubic-bezier(0.33, 1, 0.68, 1);
   --ease-in: cubic-bezier(0.32, 0, 0.67, 0);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --ease-sheet: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-lift: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-back: cubic-bezier(0.34, 1.56, 0.64, 1);
-  --duration-fast: 120ms;
-  --duration-base: 180ms;
-  --duration-slow: 260ms;
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 420ms;
+  --duration-settle: 720ms;
 
-  /* Spacing: one 4 px unit, with the named steps the layout uses. */
   --spacing-page: 1.25rem;
   --spacing-page-wide: 2rem;
   --spacing-section: 1.5rem;
   --spacing-card: 1.25rem;
   --spacing-field: 0.75rem;
+
+  --shadow-sheet: 0 32px 90px -56px rgb(0 0 0 / 0.9);
 }
 
-/* ── Safe areas ─────────────────────────────────────────────────────────
-   On a phone the ground runs to the physical edge while the chrome starts
-   past the notch and the home indicator. A gutter is the larger of the page
-   step and the inset, never the inset alone. */
 @utility px-shell {
   padding-inline: max(var(--spacing-page), env(safe-area-inset-left, 0px))
     max(var(--spacing-page), env(safe-area-inset-right, 0px));
@@ -210,7 +200,7 @@
   }
 
   ::selection {
-    background: color-mix(in oklab, var(--color-primary) 30%, transparent);
+    background: color-mix(in oklab, var(--color-primary) 32%, transparent);
     color: var(--color-base-content);
   }
 
@@ -225,18 +215,22 @@
 
   /* A scrollbar is a hint, not a rule: no track, no edge. */
   ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
+    width: 11px;
+    height: 11px;
   }
   ::-webkit-scrollbar-track {
     background: transparent;
   }
   ::-webkit-scrollbar-thumb {
-    background: color-mix(in oklab, var(--color-base-content) 16%, transparent);
+    background: color-mix(in oklab, var(--color-base-content) 14%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
     border-radius: 99px;
   }
   ::-webkit-scrollbar-thumb:hover {
-    background: color-mix(in oklab, var(--color-base-content) 28%, transparent);
+    background: color-mix(in oklab, var(--color-base-content) 26%, transparent);
+    border: 3px solid transparent;
+    background-clip: padding-box;
   }
 
   dialog::backdrop {
@@ -247,62 +241,74 @@
 @layer components {
   /* ── Voice and type ─────────────────────────────────────────────────── */
 
+  /* A group name is a quiet caption, not a tracked-out rubber stamp. */
   .eyebrow {
-    @apply text-2xs font-bold uppercase tracking-[0.1em] text-faint;
+    @apply text-[11px] font-semibold tracking-[0.01em] text-dim;
   }
 
-  /* Human voice: guidance and empty states, one step dimmer than the
-     interface text around it. */
   .voice {
     @apply font-sans text-[13.5px] leading-relaxed text-dim;
   }
 
-  /* Display face: page titles and sheet headings. Nunito's bold carries a
-     headline without a second family, and the negative tracking keeps a
-     rounded face from looking soft at 24 px. */
   .title {
     @apply font-sans font-bold tracking-[-0.01em];
+  }
+
+  /* Display is scale, not a second face: Nunito at size carries the location
+     and the volume figure. */
+  .display-title {
+    @apply font-sans font-bold tracking-[-0.02em];
+    font-feature-settings: 'tnum' 1;
   }
 
   .numeric {
     font-variant-numeric: tabular-nums;
   }
 
-  /* Terminal-style ledger built on the same bar: border-spacing opens the
-     gutter, and each cell inherits the row's tone. */
+  /* ── Ledger ─────────────────────────────────────────────────────────── */
+
   .ledger {
     width: 100%;
     border-collapse: separate;
-    border-spacing: 0 2px;
+    border-spacing: 0 3px;
     text-align: left;
   }
 
   .ledger th {
-    padding: 0 14px 8px;
+    padding: 0 14px 7px;
     color: var(--color-faint);
-    font-size: 10.5px;
-    font-weight: 700;
-    letter-spacing: 0.1em;
-    text-transform: uppercase;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.01em;
     white-space: nowrap;
     border: 0;
   }
 
+  .ledger tbody tr {
+    transition: transform var(--duration-base) var(--ease-sheet);
+  }
+
+  .ledger tbody tr:hover {
+    transform: translateX(2px);
+  }
+
   .ledger tbody tr.is-selected td {
-    background-color: color-mix(in oklab, var(--color-primary) 14%, transparent);
+    background-color: color-mix(in oklab, var(--color-primary) 13%, var(--color-base-200));
   }
 
   .ledger tbody tr.is-selected:hover td {
-    background-color: color-mix(in oklab, var(--color-primary) 20%, transparent);
+    background-color: color-mix(in oklab, var(--color-primary) 19%, var(--color-base-200));
   }
 
   .ledger td {
-    padding: 11px 14px;
+    padding: 9px 14px;
     vertical-align: middle;
-    background-color: color-mix(in oklab, var(--color-base-300) 45%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-300) 25%, transparent);
     font-variant-numeric: tabular-nums;
     border: 0;
-    transition: background-color var(--duration-fast) var(--ease-out);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
 
   .ledger td:first-child {
@@ -319,11 +325,11 @@
   }
 
   .ledger tbody tr:hover td {
-    background-color: color-mix(in oklab, var(--color-base-300) 72%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-300) 48%, transparent);
   }
 
-  /* Full-bleed ledger: cancels the sheet's padding so the bars meet its edge
-     while the cell text keeps the sheet rhythm. */
+  /* Full-bleed ledger: the row bars meet the sheet's edge while the cell text
+     keeps the sheet's rhythm. */
   .table-bleed {
     margin-inline: -1.25rem;
   }
@@ -346,15 +352,17 @@
   /* ── Chips ──────────────────────────────────────────────────────────── */
 
   .chip {
-    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-300/50 px-2 py-0.5 text-2xs text-dim;
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-300/45 px-2 py-0.5 text-2xs text-dim;
     transition:
       background-color var(--duration-base) var(--ease-out),
-      color var(--duration-base) var(--ease-out);
+      color var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-sheet);
   }
 
   a.chip:hover,
   button.chip:hover {
     @apply bg-base-300 text-base-content;
+    transform: translateY(-1px);
   }
 
   .chip-active {
@@ -366,7 +374,7 @@
   }
 
   .kbd {
-    @apply inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-[6px] bg-base-300/70 px-1 font-mono text-[10px] leading-none text-faint;
+    @apply inline-flex h-[19px] min-w-[19px] items-center justify-center rounded-[6px] bg-base-300/70 px-1 font-mono text-[10px] leading-none text-faint;
   }
 
   .dot {
@@ -381,24 +389,6 @@
   }
 
   /* ── Status notes ───────────────────────────────────────────────────── */
-
-  /* The one shape for an inline error, confirmation, or warning: a tinted
-     block, never a line beside a sentence. */
-  .note {
-    @apply rounded-chip px-3.5 py-2.5 text-xs leading-relaxed;
-  }
-
-  .note-error {
-    @apply bg-error/12 text-error;
-  }
-
-  .note-success {
-    @apply bg-success/12 text-success;
-  }
-
-  .note-warning {
-    @apply bg-warning/12 text-warning;
-  }
 
   .alert {
     border-radius: var(--radius-chip);
@@ -561,11 +551,11 @@
     pointer-events: none;
     transform-origin: left center;
     transition:
-      inset-block-start 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-      translate 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-      font-size 160ms cubic-bezier(0.2, 0.7, 0.2, 1),
-      letter-spacing 160ms ease,
-      color 160ms ease;
+      inset-block-start 180ms var(--ease-sheet),
+      translate 180ms var(--ease-sheet),
+      font-size 180ms var(--ease-sheet),
+      letter-spacing 180ms ease,
+      color 180ms ease;
   }
 
   .field.is-floated .field-label-float,
@@ -646,13 +636,11 @@
   }
 
   .field-label {
-    @apply mb-2.5 block text-2xs font-bold uppercase tracking-[0.1em] text-faint;
+    @apply mb-2.5 block text-[11px] font-semibold text-faint;
   }
 
   /* ── Buttons ────────────────────────────────────────────────────────── */
 
-  /* A button is a tonal rectangle: fill defines it, the corner is the only
-     edge, and nothing is outlined at rest. */
   .btn {
     @apply font-sans text-[13px] font-semibold tracking-[0.005em];
     border-width: 0;
@@ -660,12 +648,17 @@
     box-shadow: none;
     transition:
       background-color var(--duration-base) var(--ease-out),
-      transform var(--duration-base) var(--ease-out),
-      color var(--duration-base) var(--ease-out);
+      box-shadow var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-sheet);
+  }
+
+  .btn:not(:disabled):hover {
+    transform: translateY(-1px);
   }
 
   .btn:not(:disabled):active {
-    transform: translateY(1px) scale(0.985);
+    transform: translateY(1px) scale(0.98);
   }
 
   .btn-square,
@@ -678,7 +671,7 @@
   }
 
   .btn-ghost:hover {
-    @apply bg-base-300 text-base-content;
+    @apply bg-base-300/70 text-base-content;
   }
 
   .btn-primary {
@@ -692,17 +685,15 @@
     @apply bg-error/25 text-error;
   }
 
-  /* daisyUI surfaces realigned to the island ramp. Separation comes from
-     surface tone and space, never from a border or a drop shadow. */
+  /* daisyUI surfaces realigned to the table. Separation comes from surface
+     tone and space, never from a border or a drop shadow. */
   .card {
     border-radius: var(--radius-card);
-    background-color: color-mix(in oklab, var(--color-base-200) 50%, transparent);
+    background-color: color-mix(in oklab, var(--color-base-300) 30%, transparent);
     border: 0;
     box-shadow: none;
   }
 
-  /* A grouped region, one step above the ground. The sheet carries no border:
-     separation is the fill and the space around it. */
   .plate {
     @apply rounded-card bg-raised;
   }
@@ -715,20 +706,21 @@
     @apply rounded-card bg-tint;
   }
 
-  /* A dialog is a sheet on the page, not a second page: the header and footer
-     are tinted bands, and the body keeps the full measure between them. */
+  /* A dialog is a sheet on the page, not a second page. */
   .modal-box {
     border-radius: var(--radius-sheet);
     border: 0;
-    background-color: var(--color-base-100);
-    box-shadow: 0 30px 80px -40px rgb(0 0 0 / 0.7);
+    background-color: var(--color-base-200);
+    box-shadow: 0 40px 100px -50px rgb(0 0 0 / 0.85);
   }
 
-  /* ── Entity tiles ─────────────────────────────────────────────────────
-     One shape for a section, a list entry, or an empty state: a tinted glyph
-     tile names the object, so the label can stay quiet. */
+  /* ── Entity tiles ───────────────────────────────────────────────────── */
+
   .icon-tile {
-    @apply grid size-9 shrink-0 place-items-center rounded-chip bg-base-300/60 text-dim;
+    @apply grid size-9 shrink-0 place-items-center rounded-chip bg-base-300/45 text-dim;
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
   }
 
   .icon-tile-primary {
@@ -743,34 +735,19 @@
     @apply grid size-10 shrink-0 place-items-center rounded-chip bg-tint text-[15px] font-bold text-primary;
   }
 
-  /* ── Entity rows ──────────────────────────────────────────────────────
-     One object per row: leading tile or avatar, a title and a second line,
-     trailing actions. Interactive rows take a tone step under the pointer;
-     static rows do not, so a table of settings never pretends to be a list
-     of links. */
+  /* ── Entity rows ────────────────────────────────────────────────────── */
+
   .row-tile {
     @apply flex items-center gap-3 rounded-chip bg-raised px-3.5 py-3;
-    transition: background-color var(--duration-base) var(--ease-out);
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-sheet);
   }
 
   a.row-tile:hover,
   button.row-tile:hover {
     @apply bg-raised-hover;
-  }
-
-  .row-flat {
-    @apply flex items-center gap-3 rounded-chip px-1.5 py-3;
-  }
-
-  /* A quiet action for row headers and filters: no fill at rest, a tonal step
-     under the pointer. */
-  .btn-quiet {
-    @apply bg-transparent text-dim;
-  }
-
-  .btn-quiet:hover {
-    background-color: color-mix(in oklab, var(--color-base-300) 70%, transparent);
-    @apply text-base-content;
+    transform: translateY(-1px);
   }
 
   .post-menu-row {
@@ -792,15 +769,12 @@
     color: var(--color-base-content);
   }
 
-  .menu-sep {
-    height: 0.375rem;
-  }
-
   .dropdown-content,
   .menu {
     border-radius: var(--radius-card);
     background-color: var(--color-base-200);
     border: 0;
+    box-shadow: 0 28px 60px -36px rgb(0 0 0 / 0.8);
   }
 
   .badge {
@@ -811,11 +785,13 @@
     letter-spacing: 0.01em;
   }
 
-  /* Checks and switches are tonal, not outlined boxes. */
   .checkbox,
   .radio {
     border: 0;
     background-color: var(--color-base-300);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
 
   .checkbox:checked,
@@ -834,8 +810,6 @@
     color: var(--color-primary-content);
   }
 
-  /* The brand mark is masked rather than drawn, so it takes the theme's text
-     colour: a white glyph would vanish on the light field. */
   .brand-mark {
     display: block;
     background-color: currentColor;
@@ -844,7 +818,7 @@
   }
 
   .brand-mark-live {
-    transition: transform 700ms var(--ease-out);
+    transition: transform 900ms var(--ease-sheet);
   }
 
   .group:hover .brand-mark-live {
@@ -853,47 +827,102 @@
 
   /* ── Navigation ─────────────────────────────────────────────────────── */
 
-  /* A location is a rounded tonal row. The active one is lifted by tone and
-     the brand glyph, not by a bar or a border. */
   .nav-row {
-    @apply flex items-center gap-2.5 rounded-control px-3 text-[12.5px] text-dim;
+    @apply flex items-center gap-2.5 rounded-control px-2.5 text-[12.5px] text-dim;
     transition:
       background-color var(--duration-base) var(--ease-out),
       color var(--duration-base) var(--ease-out);
   }
 
   .nav-row:hover {
-    @apply bg-base-300/60 text-base-content;
+    @apply bg-base-300/45 text-base-content;
   }
 
   .nav-row-active {
     @apply bg-tint font-semibold text-base-content;
   }
 
+  .nav-row .nav-glyph {
+    transition:
+      color var(--duration-base) var(--ease-out),
+      transform var(--duration-base) var(--ease-sheet);
+  }
+
+  .nav-row:hover .nav-glyph {
+    transform: translateX(1px);
+  }
+
   .nav-row-active .nav-glyph {
     @apply text-primary;
+  }
+
+  /* The glyph gets a tile only when a row is active, so the eye can find the
+     current location without a row of decorations. */
+  .nav-glyph-tile {
+    @apply grid size-6 shrink-0 place-items-center rounded-[8px];
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      color var(--duration-base) var(--ease-out);
+  }
+
+  .nav-row-active .nav-glyph-tile {
+    @apply bg-primary/15;
   }
 
   /* ── Segmented control ──────────────────────────────────────────────── */
 
   .seg {
-    @apply inline-flex items-center gap-0.5 rounded-control bg-base-200/60 p-0.5;
+    @apply relative inline-flex items-center gap-0.5 rounded-[13px] bg-base-100/55 p-[3px];
+  }
+
+  /* The thumb is one object that slides, so switching views reads as a
+     movement rather than as a repaint of four unrelated buttons. */
+  .seg::before {
+    content: '';
+    position: absolute;
+    z-index: 0;
+    inset-block: 3px;
+    inset-inline-start: 3px;
+    width: 28px;
+    border-radius: 10px;
+    background-color: var(--color-base-300);
+    transition:
+      transform 300ms var(--ease-sheet),
+      opacity 160ms ease;
+  }
+
+  .seg:not(:has(.seg-item[aria-pressed='true']))::before {
+    opacity: 0;
+  }
+
+  .seg:has(.seg-item:nth-child(1)[aria-pressed='true'])::before {
+    transform: translateX(0);
+  }
+  .seg:has(.seg-item:nth-child(2)[aria-pressed='true'])::before {
+    transform: translateX(30px);
+  }
+  .seg:has(.seg-item:nth-child(3)[aria-pressed='true'])::before {
+    transform: translateX(60px);
+  }
+  .seg:has(.seg-item:nth-child(4)[aria-pressed='true'])::before {
+    transform: translateX(90px);
   }
 
   .seg-item {
-    @apply grid h-7 place-items-center rounded-[12px] px-2 text-[11.5px] text-faint;
+    @apply relative z-[1] grid h-7 place-items-center rounded-[10px] px-2 text-[11.5px] text-faint;
     transition:
-      background-color var(--duration-fast) var(--ease-out),
-      color var(--duration-fast) var(--ease-out);
+      color var(--duration-fast) var(--ease-out),
+      transform var(--duration-base) var(--ease-sheet);
   }
 
   .seg-item:hover {
     @apply text-dim;
+    transform: translateY(-1px);
   }
 
   .seg-item[aria-pressed='true'],
   .seg-item[aria-selected='true'] {
-    @apply bg-base-300 font-semibold text-base-content;
+    @apply font-semibold text-base-content;
   }
 
   /* ── Menus and sheets ───────────────────────────────────────────────── */
@@ -901,21 +930,20 @@
   .menu-plate {
     border-radius: var(--radius-card);
     background-color: var(--color-base-200);
-    box-shadow: 0 24px 50px -28px rgb(0 0 0 / 0.55);
+    box-shadow: 0 32px 70px -38px rgb(0 0 0 / 0.85);
     transform-origin: top right;
-    animation: menu-pop var(--duration-base) var(--ease-back) both;
+    animation: menu-pop var(--duration-base) var(--ease-sheet) both;
   }
-  /* A toolbar menu is a compact tonal trigger: the current value is the
-     label, so the control reads as one line instead of a row of chips. */
+
   .menu-trigger {
-    @apply flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-[12px] bg-base-200/60 px-2.5 text-[11.5px] text-dim;
+    @apply flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-[11px] bg-base-300/30 px-2.5 text-[11.5px] text-dim;
     transition:
       background-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out);
   }
 
   .menu-trigger:hover {
-    @apply bg-base-300/70 text-base-content;
+    @apply bg-base-300/55 text-base-content;
   }
 
   .menu-trigger::-webkit-details-marker {
@@ -927,7 +955,7 @@
   }
 
   details[open] > .menu-trigger {
-    @apply bg-base-300/80 text-base-content;
+    @apply bg-base-300/65 text-base-content;
   }
 
   .menu-choice {
@@ -938,14 +966,13 @@
   }
 
   .menu-choice:hover {
-    @apply bg-base-300/70 text-base-content;
+    @apply bg-base-300/60 text-base-content;
   }
 
   .menu-choice[aria-checked='true'] {
     @apply font-semibold text-base-content;
   }
 
-  /* The one destructive row in a context menu: tinted, never a second palette. */
   .menu-choice-danger {
     @apply text-error;
   }
@@ -957,7 +984,7 @@
   @keyframes menu-pop {
     from {
       opacity: 0;
-      transform: scale(0.94) translateY(-4px);
+      transform: scale(0.95) translateY(-5px);
     }
     to {
       opacity: 1;
@@ -966,17 +993,194 @@
   }
 }
 
-/* ── Utilities ────────────────────────────────────────────────────────────
-   daisyUI registers its component rules in a sublayer of `utilities`, so a
-   rule in `@layer components` loses to them. These declarations restate a
-   daisyUI class's shape, so they live in `utilities` — or unlayered when they
-   must outrank the sublayer without `!important`. */
+@layer components {
+  /* ── The shell ────────────────────────────────────────────────────────
+     The desk and the sheet. The shell is never a card: it is the ground.
+     The working area is the one sheet, with a faint top edge where the room
+     lights it. */
+  .work-surface {
+    background-color: var(--surface-sheet);
+    border-radius: var(--radius-card);
+    box-shadow: var(--shadow-sheet);
+  }
 
-/* The soft button: `btn-outline` in the old skin was a hairline rectangle.
-   In the island language the same variant is a tonal fill that steps up under
-   the pointer, so existing call sites keep their meaning without a line. */
+  html[data-theme='snfs-light'] .work-surface {
+    box-shadow: 0 36px 80px -60px rgb(31 26 34 / 0.35);
+  }
+
+  .app-bar {
+    position: relative;
+    z-index: 40;
+    isolation: isolate;
+    flex-shrink: 0;
+  }
+
+  /* ── The location masthead ──────────────────────────────────────────── */
+
+  .masthead {
+    @apply shrink-0 px-4 pb-3 pt-4 md:px-6 md:pt-5;
+  }
+
+  .crumb {
+    @apply max-w-[170px] shrink-0 truncate rounded-[8px] px-1.5 py-0.5 text-[12px] text-faint;
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      color var(--duration-fast) var(--ease-out);
+  }
+
+  .crumb:hover {
+    @apply bg-base-300/45 text-base-content;
+  }
+
+  /* ── Object contact sheet ───────────────────────────────────────────── */
+
+  .object-tile {
+    position: relative;
+    border-radius: 18px;
+    padding: 6px;
+    background-color: transparent;
+    cursor: default;
+    transition:
+      transform var(--duration-slow) var(--ease-lift),
+      background-color var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+
+  .object-tile:hover {
+    background-color: color-mix(in oklab, var(--color-base-300) 42%, transparent);
+    transform: translateY(-3px);
+  }
+
+  .object-tile:focus-visible {
+    outline-offset: -2px;
+  }
+
+  .object-tile.is-selected {
+    background-color: color-mix(in oklab, var(--color-primary) 15%, transparent);
+  }
+
+  .object-thumb {
+    position: relative;
+    overflow: hidden;
+    border-radius: 13px;
+    background-color: color-mix(in oklab, var(--color-base-300) 42%, transparent);
+  }
+
+  .object-thumb img {
+    transition:
+      transform 700ms var(--ease-sheet),
+      opacity var(--duration-base) var(--ease-out);
+  }
+
+  .object-tile:hover .object-thumb img {
+    transform: scale(1.035);
+  }
+
+  .object-tile .object-caption {
+    transition:
+      color var(--duration-base) var(--ease-out),
+      transform var(--duration-slow) var(--ease-lift);
+  }
+
+  .object-tile:hover .object-caption {
+    transform: translateY(-1px);
+  }
+
+  .object-select {
+    position: absolute;
+    left: 10px;
+    top: 10px;
+    z-index: 2;
+    border-radius: 6px;
+    background-color: color-mix(in oklab, var(--color-base-100) 82%, transparent);
+    backdrop-filter: blur(6px);
+  }
+
+  /* A thumb needs a corner badge when the object is published: it is a state
+     of the object, not a second caption. */
+  .object-badge {
+    @apply absolute right-2.5 top-2.5 z-[1] grid size-6 place-items-center rounded-full;
+    background-color: color-mix(in oklab, var(--color-base-100) 70%, transparent);
+    color: var(--color-primary);
+    backdrop-filter: blur(6px);
+  }
+
+  /* ── Volume instrument ──────────────────────────────────────────────── */
+
+  .volume-card {
+    border-radius: var(--radius-card);
+    background-color: color-mix(in oklab, var(--color-base-300) 24%, transparent);
+    transition:
+      background-color var(--duration-base) var(--ease-out),
+      transform var(--duration-slow) var(--ease-lift);
+  }
+
+  .volume-card:hover {
+    background-color: color-mix(in oklab, var(--color-base-300) 38%, transparent);
+  }
+
+  .volume-hero {
+    position: relative;
+    overflow: hidden;
+    border-radius: var(--radius-sheet);
+    background-color: color-mix(in oklab, var(--color-base-300) 22%, transparent);
+  }
+
+  .meter {
+    overflow: hidden;
+    border-radius: 99px;
+    background-color: color-mix(in oklab, var(--color-base-100) 62%, transparent);
+  }
+
+  .meter-fill {
+    width: var(--fill, 0%);
+    height: 100%;
+    border-radius: inherit;
+    background-color: color-mix(in oklab, var(--color-primary) 78%, transparent);
+    transform-origin: left center;
+    animation: meter-grow 860ms var(--ease-sheet) both;
+    transition: width 320ms var(--ease-sheet);
+  }
+
+  .meter-fill.is-done {
+    background-color: var(--color-success);
+  }
+
+  .meter-fill.is-warning {
+    background-color: var(--color-warning);
+  }
+
+  .meter-fill.is-error {
+    background-color: var(--color-error);
+  }
+
+  /* ── Preview stage ──────────────────────────────────────────────────── */
+
+  .preview-stage {
+    background-color: var(--color-base-200);
+  }
+
+  .preview-screen-main {
+    padding-bottom: max(86px, calc(76px + env(safe-area-inset-bottom, 0px)));
+  }
+
+  /* ── Section ────────────────────────────────────────────────────────── */
+
+  .section-head {
+    @apply flex items-start gap-3;
+  }
+
+  .section-title {
+    @apply text-[13px] font-semibold leading-snug text-base-content;
+  }
+
+  .section-note {
+    @apply pt-0.5 text-2xs tabular-nums text-faint;
+  }
+}
+
 @utility btn-outline {
-  background-color: color-mix(in oklab, var(--color-base-300) 55%, transparent);
+  background-color: color-mix(in oklab, var(--color-base-300) 34%, transparent);
   color: var(--color-dim);
 }
 
@@ -997,9 +1201,7 @@
   }
 }
 
-/* daisyUI's `.input` width clamp would make a full-width field 320 px wide;
-   unlayered rules outrank every layer, which is the only way to win without
-   `!important`. The field itself is a tonal well with no outline. */
+/* daisyUI's `.input` width clamp would make a full-width field 320 px wide. */
 input.input,
 select.select,
 textarea.textarea {
@@ -1040,6 +1242,11 @@ textarea.textarea::placeholder {
   color: var(--color-base-content);
 }
 
+.btn.btn-primary {
+  background-color: var(--color-primary);
+  color: var(--color-primary-content);
+}
+
 .btn.btn-primary:hover {
   background-color: color-mix(in oklab, var(--color-primary) 88%, white);
 }
@@ -1053,12 +1260,54 @@ textarea.textarea::placeholder {
 }
 
 /* ── Motion ───────────────────────────────────────────────────────────────
-   Motion explains a change: a page arriving, a row settling, a transfer
-   advancing. Nothing loops for decoration. */
+   Motion explains a change: a location arriving, a sheet settling, a transfer
+   advancing. One orchestrated entrance per navigation; nothing loops for
+   decoration. */
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(5px);
+    transform: translateY(9px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes develop {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.985);
+    filter: blur(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+@keyframes sheet-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.995);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes title-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+    clip-path: inset(0 0 100% 0);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+    clip-path: inset(0 0 -20% 0);
   }
 }
 
@@ -1071,7 +1320,33 @@ textarea.textarea::placeholder {
 @keyframes panel-in {
   from {
     opacity: 0;
-    transform: translateY(-5px) scale(0.995);
+    transform: translateY(-8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes column-in {
+  from {
+    opacity: 0;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes dock-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 
@@ -1087,10 +1362,19 @@ textarea.textarea::placeholder {
 @keyframes pulse-soft {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.4;
   }
   50% {
-    opacity: 0.85;
+    opacity: 0.78;
+  }
+}
+
+@keyframes meter-grow {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
   }
 }
 
@@ -1106,22 +1390,43 @@ textarea.textarea::placeholder {
   background: linear-gradient(
     90deg,
     transparent,
-    color-mix(in oklab, var(--color-primary) 60%, transparent),
+    color-mix(in oklab, var(--color-primary) 68%, transparent),
     transparent
   );
   animation: scan 1.2s ease-in-out infinite;
 }
 
+.shell-in {
+  animation: sheet-in var(--duration-settle) var(--ease-sheet) both;
+}
+
+.masthead-in .masthead-title {
+  animation: title-in 620ms 60ms var(--ease-sheet) both;
+}
+
+.masthead-in .masthead-meta {
+  animation: rise 520ms 180ms var(--ease-sheet) both;
+}
+
 .rise {
-  animation: rise 320ms var(--ease-out) both;
+  animation: rise 420ms var(--ease-sheet) both;
+}
+
+.develop {
+  animation: develop 620ms var(--ease-sheet) both;
+  animation-delay: var(--delay, 0ms);
 }
 
 .palette-in {
-  animation: panel-in 200ms var(--ease-out) both;
+  animation: panel-in 260ms var(--ease-sheet) both;
+}
+
+.palette-backdrop {
+  animation: fade-in 200ms ease both;
 }
 
 .notice-in {
-  animation: fade-in 180ms ease both;
+  animation: rise 260ms var(--ease-sheet) both;
 }
 
 .pulse-soft {
@@ -1129,20 +1434,69 @@ textarea.textarea::placeholder {
 }
 
 .row-in {
-  animation: rise 280ms var(--ease-out) both;
+  animation: develop 560ms var(--ease-sheet) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.column-in {
+  animation: column-in 440ms var(--ease-sheet) both;
+  animation-delay: var(--delay, 0ms);
+}
+
+.dock-in {
+  animation: dock-in 360ms var(--ease-sheet) both;
 }
 
 .tab-enter-active,
 .tab-leave-active {
   transition:
-    opacity 160ms ease,
-    transform 160ms ease;
+    opacity 180ms ease,
+    transform 180ms ease;
 }
 
 .tab-enter-from,
 .tab-leave-to {
   opacity: 0;
-  transform: translateY(4px);
+  transform: translateY(5px);
+}
+
+/* The page swap: the sheet does not slide away, the new one is laid on it. */
+.page-enter-active {
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 360ms var(--ease-sheet);
+}
+.page-leave-active {
+  transition:
+    opacity 120ms ease-in,
+    transform 160ms ease-in;
+}
+.page-enter-from {
+  opacity: 0;
+  transform: translateY(8px) scale(0.997);
+}
+.page-leave-to {
+  opacity: 0;
+  transform: translateY(-4px) scale(0.998);
+}
+
+.view-enter-active {
+  transition:
+    opacity 220ms ease,
+    transform 300ms var(--ease-sheet);
+}
+.view-leave-active {
+  transition:
+    opacity 120ms ease-in,
+    transform 160ms ease-in;
+}
+.view-enter-from {
+  opacity: 0;
+  transform: scale(0.995) translateY(4px);
+}
+.view-leave-to {
+  opacity: 0;
+  transform: scale(0.998);
 }
 
 @media (prefers-reduced-motion: reduce) {
