@@ -3,6 +3,7 @@ module srv.solsynth.dev/sosys/blade
 go 1.26.2
 
 require (
+	github.com/alicebob/miniredis/v2 v2.41.0
 	github.com/coder/websocket v1.8.14
 	github.com/gin-contrib/cors v1.7.6
 	github.com/gin-gonic/gin v1.10.1
@@ -14,6 +15,8 @@ require (
 	google.golang.org/grpc v1.83.2
 	google.golang.org/protobuf v1.36.11
 )
+
+require github.com/yuin/gopher-lua v1.1.1 // indirect
 
 require (
 	github.com/bytedance/sonic v1.13.3 // indirect

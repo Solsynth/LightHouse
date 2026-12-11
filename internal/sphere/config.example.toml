@@ -133,7 +133,9 @@ priority = 10
 # Optional signed image proxy. External avatars, thumbnails and attachments are
 # rewritten to a Blade relay URL, so clients fetch them from the edge cache
 # instead of the third party. Disabled, or without a proxy-capable relay in the
-# catalog, every response keeps the original external URL.
+# catalog, every response keeps the original external URL. An empty
+# catalogUrl/signingKey is filled from Blade's [configHub]
+# ("mediaProxy.*" entries) at boot when the hub is available.
 enabled = false
 catalogUrl = "https://api.solian.app/relays/files"
 # Required when enabled: >= 32 bytes, identical to every relay's
@@ -146,6 +148,8 @@ tlsSkipVerify = false
 [edgeWorker]
 # Optional outbound task relay on Cloudflare Workers (the shared
 # shared/platform/edgeworker project, deployed as lighthouse-requester).
+# Both settings may stay empty: when Blade runs a [configHub] declaring the
+# "edgeWorker.*" entries, boot fills them from the hub.
 # OpenGraph link fetches and ActivityPub deliveries are forwarded to the worker
 # over a signed HTTPS channel, so the server's own IP never talks to remote
 # hosts. When the worker is unreachable or over quota, sphere falls back to

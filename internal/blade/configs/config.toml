@@ -176,3 +176,17 @@ service = "pulsar"
 target = "/m"
 prefix = true
 
+
+# Cross-service configuration and secret center. Every name listed here is
+# resolvable through DyConfigHubService (gRPC port); anything else answers
+# NotFound. A secret entry with an empty value generates a 32-byte hex key on
+# first resolve and stays stable afterwards — point every consumer at the hub
+# instead of pasting the same key into each service's config. Rotation is a
+# deliberate rewrite of the value below. Requires cache.redisUrl.
+# [configHub]
+# prefix = "blade:confighub"
+# [configHub.entries]
+# "mediaProxy.signingKey" = { secret = true }            # relay proxy ↔ every service's mediaProxy.signingKey
+# "edgeWorker.secret" = { secret = true }                # sphere ↔ the lighthouse-requester Worker's TASK_HMAC_SECRET
+# "edgeWorker.target" = { secret = false, value = "https://lighthouse-requester.example.workers.dev" }
+# "mediaProxy.catalogUrl" = { secret = false, value = "https://<relay>/api/solian/app/relays/files" }

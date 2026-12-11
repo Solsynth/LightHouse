@@ -22,6 +22,32 @@ type Config struct {
 	Routes      []RouteRule       `mapstructure:"routes"`
 	Maintenance MaintenanceConfig `mapstructure:"maintenance"`
 	SiteURL     string            `mapstructure:"siteUrl"`
+	// ConfigHub is the cross-service configuration and secret center. See
+	// package internal/blade/confighub for the storage rules.
+	ConfigHub ConfigHubConfig `mapstructure:"configHub"`
+}
+
+// ConfigHubConfig declares which named entries DyConfigHubService serves. A
+// name absent from Entries is unresolvable; a secret entry with an empty
+// value is generated once on first resolve and then stable.
+type ConfigHubConfig struct {
+	// Prefix namespaces the entries in Redis; keep it unique per Blade so
+	// environments sharing a Redis do not share secrets.
+	Prefix string `mapstructure:"prefix"`
+	// Entries maps entry names (e.g. "mediaProxy.signingKey") to their
+	// declaration.
+	Entries map[string]EntryConfig `mapstructure:"entries"`
+}
+
+// EntryConfig is one entry declaration. package internal/blade/confighub
+// holds the resolve rules.
+type EntryConfig struct {
+	// Secret marks keys and tokens. Empty value + secret generates a 32-byte
+	// hex key on first resolve; a set value pins the entry, e.g. to match a
+	// key already deployed elsewhere.
+	Secret bool `mapstructure:"secret"`
+	// Value is the entry's value. Factual entries must set it.
+	Value string `mapstructure:"value"`
 }
 
 // ProxyConfig describes the edge in front of the gateway. Blade always rebuilds
@@ -164,6 +190,7 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("discovery.leaderLeaseSeconds", 15)
 	viper.SetDefault("discovery.registrationToken", "")
 	viper.SetDefault("discovery.relayServiceName", "relay")
+	viper.SetDefault("configHub.prefix", "blade:confighub")
 
 	viper.SetDefault("websocket.enabled", true)
 	viper.SetDefault("websocket.path", "/ws")

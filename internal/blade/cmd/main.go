@@ -28,6 +28,7 @@ import (
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 	"srv.solsynth.dev/sosys/blade/capabilities"
 	"srv.solsynth.dev/sosys/blade/config"
+	"srv.solsynth.dev/sosys/blade/confighub"
 	discovery "srv.solsynth.dev/sosys/blade/discovery"
 	"srv.solsynth.dev/sosys/blade/health"
 	"srv.solsynth.dev/sosys/blade/logging"
@@ -445,6 +446,18 @@ func main() {
 		}
 		if registry != nil {
 			gen.RegisterDyServiceDiscoveryServiceServer(grpcSrv, discovery.NewGRPCService(registry))
+		}
+		if len(cfg.ConfigHub.Entries) > 0 {
+			if redisClient == nil {
+				logging.Log.Fatal().Msg("configHub requires cache.redisUrl")
+			}
+			declared := make(map[string]config.EntryConfig, len(cfg.ConfigHub.Entries))
+			for name, entry := range cfg.ConfigHub.Entries {
+				declared[name] = config.EntryConfig{Secret: entry.Secret, Value: entry.Value}
+			}
+			store := confighub.NewStore(redisClient, cfg.ConfigHub.Prefix, declared)
+			gen.RegisterDyConfigHubServiceServer(grpcSrv, confighub.NewGRPCService(store))
+			logging.Log.Info().Int("entries", len(cfg.ConfigHub.Entries)).Str("prefix", cfg.ConfigHub.Prefix).Msg("Config hub enabled")
 		}
 		reflection.Register(grpcSrv)
 

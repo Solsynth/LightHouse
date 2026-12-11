@@ -1,0 +1,42 @@
+// DyConfigHubService is Blade's cross-service configuration and secret
+// center. Long-lived services pull named entries from it at boot instead of
+// every deployment pasting the same HMAC keys and endpoint URLs into several
+// config files. Secret entries are generated once on the hub (32-byte hex)
+// and stay stable afterwards, so every caller of a name converges on one
+// value. The gRPC listener is the internal-network trust boundary, exactly
+// like DyServiceDiscoveryService.
+syntax = "proto3";
+
+package proto;
+
+option go_package = "src.solsynth.dev/sosys/lighthouse/shared/proto;proto";
+
+// DyConfigHubService resolves shared configuration entries.
+service DyConfigHubService {
+  // Resolve returns every requested entry. Unknown names fail the whole call
+  // with NotFound so a typo cannot silently configure an empty key.
+  rpc Resolve(DyConfigResolveRequest) returns (DyConfigResolveResponse);
+}
+
+// DyConfigEntry is one named value. Secret entries carry keys and tokens:
+// transports must log them, ever.
+message DyConfigEntry {
+  // name is the entry key, e.g. "mediaProxy.signingKey".
+  string name = 1;
+  // value is the entry's current value. Secret values are hex-encoded keys.
+  string value = 2;
+  // secret marks values that must never be logged or exposed over HTTP.
+  bool secret = 3;
+  // updatedAtUnixMs is when the value was last written, for drift debugging.
+  int64 updated_at_unix_ms = 4;
+}
+
+message DyConfigResolveRequest {
+  // names lists the entry keys to resolve.
+  repeated string names = 1;
+}
+
+message DyConfigResolveResponse {
+  // entries maps each requested name to its resolved entry.
+  map<string, DyConfigEntry> entries = 1;
+}

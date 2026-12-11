@@ -7,7 +7,11 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
+	"strings"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/confighub"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
@@ -39,6 +43,7 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 		Factories: factories,
 		Migrate:   migrate.Run,
 		Build: func(ctx context.Context, env *platformapp.Env) (*core.Services, error) {
+			resolveHubConfig(ctx, cfg, log)
 			proxy, err := mediaproxy.New(cfg.MediaProxy, log)
 			if err != nil {
 				return nil, fmt.Errorf("sphere: media proxy: %w", err)
@@ -54,3 +59,48 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 
 // LogLevel is exported for cmd/sphere.
 func LogLevel() slog.Level { return platformapp.LogLevel() }
+
+// hubCandidates lists every Blade config-hub entry sphere may need, mapped to
+// the config field it fills. Only empty fields get filled; a deployment that
+// pins its values in config never talks to the hub.
+func hubCandidates(cfg *config.Config) map[string]*string {
+	candidates := map[string]*string{}
+	if cfg.MediaProxy.Enabled {
+		candidates[confighub.NameMediaProxySigningKey] = &cfg.MediaProxy.SigningKey
+		candidates[confighub.NameMediaProxyCatalogURL] = &cfg.MediaProxy.CatalogURL
+	}
+	// The worker needs both halves; an empty target with a filled secret (or
+	// the reverse) would still leave it disabled, so fill both when either
+	// is missing.
+	if cfg.EdgeWorker.Target == "" || cfg.EdgeWorker.Secret == "" {
+		candidates[confighub.NameEdgeWorkerTarget] = &cfg.EdgeWorker.Target
+		candidates[confighub.NameEdgeWorkerSecret] = &cfg.EdgeWorker.Secret
+	}
+	for name, target := range candidates {
+		if strings.TrimSpace(*target) != "" {
+			delete(candidates, name)
+		}
+	}
+	return candidates
+}
+
+// resolveHubConfig fills unset settings from Blade's config hub. Any hub
+// failure is a warning: static config keeps working with Blade unreachable.
+func resolveHubConfig(ctx context.Context, cfg *config.Config, log *slog.Logger) {
+	names := hubCandidates(cfg)
+	if len(names) == 0 {
+		return
+	}
+	client, err := confighub.New(&cfg.Base)
+	if err != nil {
+		log.Warn("config hub unavailable; keeping static configuration", "error", err)
+		return
+	}
+	defer client.Close()
+	resolved, err := client.Resolve(ctx, slices.Collect(maps.Keys(names))...)
+	if err != nil {
+		log.Warn("config hub resolve failed; keeping static configuration", "error", err)
+		return
+	}
+	confighub.FillIfEmpty(names, resolved, log)
+}
