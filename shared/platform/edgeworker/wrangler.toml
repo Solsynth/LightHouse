@@ -1,0 +1,7 @@
+name = "lighthouse-requester"
+main = "src/index.ts"
+compatibility_date = "2025-11-01"
+
+# The HMAC secret is NOT a var: set it with `wrangler secret put TASK_HMAC_SECRET`
+# (and put the same value into sphere's edgeWorker.secret / SPHERE_EDGE_WORKER_SECRET).
+# For `wrangler dev`, put TASK_HMAC_SECRET into a .dev.vars file.

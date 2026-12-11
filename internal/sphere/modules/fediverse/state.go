@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
@@ -38,6 +39,9 @@ type server struct {
 	moderation *moderationService
 
 	http            *http.Client
+	// edge relays deliveries to the shared task worker; nil means the worker is
+	// disabled and every delivery goes out from this server directly.
+	edge            *edgerequester.Client
 	authorizedFetch gin.HandlerFunc
 }
 
@@ -67,6 +71,16 @@ func newServer(c *core.Services, settings map[string]any, log *slog.Logger) *ser
 		fileBase: fileBase,
 	}
 	s.http = newSafeClient()
+	if cfg.EdgeWorker.Enabled() {
+		edge, err := edgerequester.NewClient(cfg.EdgeWorker, nil, log)
+		if err != nil {
+			// Validate() should have caught this at boot; a broken worker block
+			// only degrades to direct delivery.
+			log.Warn("edge worker client unavailable; deliveries stay direct", "error", err)
+		} else {
+			s.edge = edge
+		}
+	}
 	s.keys = newKeyService(c.DB, log, s.serverKeyPath(), s.serverKeyID())
 	s.discovery = &discoveryService{s: s}
 	s.delivery = newDeliveryService(s)

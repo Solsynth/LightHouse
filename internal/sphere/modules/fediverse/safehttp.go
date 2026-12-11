@@ -81,6 +81,10 @@ func allowedScheme(scheme string) bool {
 	return scheme == "http" || scheme == "https"
 }
 
+// lookupIPAddr is the resolver seam behind validateOutboundURL. Tests stub it
+// to point inboxes at local servers; production always uses the real resolver.
+var lookupIPAddr = net.DefaultResolver.LookupIPAddr
+
 // validateOutboundURL checks the scheme and every resolved address before a
 // request is issued. The dial-time check repeats it on the actual endpoint.
 func validateOutboundURL(raw string) error {
@@ -95,7 +99,7 @@ func validateOutboundURL(raw string) error {
 	if host == "" {
 		return fmt.Errorf("fediverse: URL has no host")
 	}
-	addresses, err := net.DefaultResolver.LookupIPAddr(context.Background(), host)
+	addresses, err := lookupIPAddr(context.Background(), host)
 	if err != nil {
 		return fmt.Errorf("fediverse: resolve %s: %w", host, err)
 	}

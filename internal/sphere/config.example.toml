@@ -142,3 +142,19 @@ signingKey = ""
 refreshInterval = "30s"
 requestTimeout = "5s"
 tlsSkipVerify = false
+
+[edgeWorker]
+# Optional outbound task relay on Cloudflare Workers (the shared
+# shared/platform/edgeworker project, deployed as lighthouse-requester).
+# OpenGraph link fetches and ActivityPub deliveries are forwarded to the worker
+# over a signed HTTPS channel, so the server's own IP never talks to remote
+# hosts. When the worker is unreachable or over quota, sphere falls back to
+# fetching and delivering directly.
+# Empty target disables the worker entirely: sphere fetches and delivers
+# directly (the classic behavior).
+target = ""
+# Required when target is set: identical to the worker's TASK_HMAC_SECRET
+# (`wrangler secret put TASK_HMAC_SECRET`).
+secret = ""
+# Bounds one task round-trip.
+timeout = "10s"

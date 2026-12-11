@@ -6,6 +6,7 @@ package reader
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"log/slog"
@@ -22,6 +23,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -57,6 +59,9 @@ type instance struct {
 	core    *core.Services
 	log     *slog.Logger
 	fetcher *fetcher
+	// edge relays OpenGraph fetches to the shared task worker; nil means the
+	// worker is disabled and every fetch stays local.
+	edge *edgerequester.Client
 }
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
@@ -72,6 +77,16 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		schemes = host.Core.Config.Scrap.AllowedSchemes
 	}
 	i.fetcher = newFetcher(domains, schemes, host.Log)
+	if host.Core.Config != nil && host.Core.Config.EdgeWorker.Enabled() {
+		edge, err := edgerequester.NewClient(host.Core.Config.EdgeWorker, nil, host.Log)
+		if err != nil {
+			// Validate() should have caught this at boot; a broken worker block
+			// only degrades to local fetching.
+			host.Log.Warn("edge worker client unavailable; link previews stay local", "error", err)
+		} else {
+			i.edge = edge
+		}
+	}
 
 	api := host.API
 	api.GET("/scrap/link", authn.RequireAuth(), i.scrapLink)
@@ -126,9 +141,13 @@ func (i *instance) getLinkPreview(ctx context.Context, rawURL string, bypassCach
 		}
 	}
 
-	result, err := i.fetcher.fetch(ctx, rawURL)
-	if err != nil {
-		return model.LinkEmbed{}, err
+	result := i.fetchViaEdge(ctx, rawURL)
+	if result == nil {
+		var err error
+		result, err = i.fetcher.fetch(ctx, rawURL)
+		if err != nil {
+			return model.LinkEmbed{}, err
+		}
 	}
 
 	if !strings.HasPrefix(result.contentType, "text/html") {
@@ -145,6 +164,45 @@ func (i *instance) getLinkPreview(ctx context.Context, rawURL string, bypassCach
 	embed := extractLinkEmbed(result.finalURL, result.body)
 	i.storePreview(ctx, rawURL, embed)
 	return embed, nil
+}
+
+// fetchViaEdge tries the edge worker first, mapping its result onto the same
+// shape the local fetcher produces. A nil result means "fall back to the local
+// fetcher" — the worker being down, over quota or misconfigured must never
+// break a preview, only degrade to the direct fetch. SSRF enforcement happens
+// worker-side; the local path keeps the fetcher's own dial-time guard.
+func (i *instance) fetchViaEdge(ctx context.Context, rawURL string) *fetchResult {
+	if i.edge == nil {
+		return nil
+	}
+	og, err := i.edge.FetchOG(ctx, rawURL)
+	if err != nil {
+		if i.log != nil {
+			i.log.Warn("edge worker OG fetch failed; falling back to local fetch", "url", rawURL, "error", err)
+		}
+		return nil
+	}
+	body, err := base64.StdEncoding.DecodeString(og.BodyB64)
+	if err != nil {
+		if i.log != nil {
+			i.log.Warn("edge worker OG fetch returned an undecodable body; falling back to local fetch",
+				"url", rawURL, "error", err)
+		}
+		return nil
+	}
+	finalURL, err := url.Parse(og.FinalURL)
+	if err != nil || finalURL.Host == "" {
+		if i.log != nil {
+			i.log.Warn("edge worker OG fetch returned an invalid final URL; falling back to local fetch",
+				"url", rawURL, "final", og.FinalURL)
+		}
+		return nil
+	}
+	return &fetchResult{
+		finalURL:    finalURL,
+		contentType: mediaType(og.ContentType),
+		body:        body,
+	}
 }
 
 // scrapeArticle returns the preview plus the inner HTML of the page's article

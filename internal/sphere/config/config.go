@@ -4,6 +4,7 @@ package config
 import (
 	"strings"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 )
@@ -78,6 +79,13 @@ type Config struct {
 	// It is opt-in: disabled or relay-less deployments keep the original
 	// external URLs in every response.
 	MediaProxy mediaproxy.Config `toml:"mediaProxy"`
+
+	// EdgeWorker relays outbound tasks — OpenGraph link fetches and
+	// ActivityPub deliveries — to the shared Cloudflare task worker
+	// (shared/platform/edgeworker), so the server's IP never talks to remote
+	// hosts directly. Opt-in: an empty target keeps every fetch and delivery
+	// local, with the worker path as the only change.
+	EdgeWorker edgerequester.Config `toml:"edgeWorker"`
 }
 
 // AutomodRuleSeed mirrors the C# Automod:R rules configuration block.
@@ -157,6 +165,9 @@ func applyDefaults(cfg *Config) {
 	if cfg.MediaProxy.RequestTimeout == "" {
 		cfg.MediaProxy.RequestTimeout = "5s"
 	}
+	if cfg.EdgeWorker.Timeout == "" {
+		cfg.EdgeWorker.Timeout = "10s"
+	}
 }
 
 func applyEnv(cfg *Config) {
@@ -207,6 +218,9 @@ func applyEnv(cfg *Config) {
 	config.SetStr("SPHERE_MEDIAPROXY_REFRESHINTERVAL", &cfg.MediaProxy.RefreshInterval)
 	config.SetStr("SPHERE_MEDIAPROXY_REQUESTTIMEOUT", &cfg.MediaProxy.RequestTimeout)
 	config.SetBool("SPHERE_MEDIAPROXY_TLSSKIPVERIFY", &cfg.MediaProxy.TLSSkipVerify)
+	config.SetStr("SPHERE_EDGE_WORKER_TARGET", &cfg.EdgeWorker.Target)
+	config.SetStr("SPHERE_EDGE_WORKER_SECRET", &cfg.EdgeWorker.Secret)
+	config.SetStr("SPHERE_EDGE_WORKER_TIMEOUT", &cfg.EdgeWorker.Timeout)
 }
 
 func validate(cfg *Config) error {
@@ -215,6 +229,11 @@ func validate(cfg *Config) error {
 	}
 	if err := cfg.MediaProxy.Validate(); err != nil {
 		return err
+	}
+	if cfg.EdgeWorker.Target != "" {
+		if err := cfg.EdgeWorker.Validate(); err != nil {
+			return err
+		}
 	}
 	return nil
 }

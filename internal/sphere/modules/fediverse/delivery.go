@@ -3,6 +3,7 @@ package fediverse
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -117,10 +118,16 @@ func (d *deliveryService) saveDelivery(ctx context.Context, delivery *store.Acti
 	}
 }
 
-// send signs and POSTs one activity document.
+// send signs and POSTs one activity document. When the edge worker is
+// configured it relays the signed request; a worker failure falls back to the
+// direct path. A non-2xx answer from the inbox is the real delivery result in
+// both paths, never a fallback trigger.
 func (d *deliveryService) send(ctx context.Context, raw []byte, inboxURI, actorURI string, signActor *store.PublisherEntity) (int, string, time.Duration, error) {
 	if err := validateOutboundURL(inboxURI); err != nil {
 		return 0, "", 0, err
+	}
+	if status, body, retryAfter, relayed := d.sendViaEdge(ctx, raw, inboxURI, signActor); relayed {
+		return status, body, retryAfter, nil
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inboxURI, bytes.NewReader(raw))
 	if err != nil {
@@ -143,6 +150,50 @@ func (d *deliveryService) send(ctx context.Context, raw []byte, inboxURI, actorU
 		text = text[:500]
 	}
 	return resp.StatusCode, text, parseRetryAfter(resp.Header.Get("Retry-After")), nil
+}
+
+// sendViaEdge relays one delivery through the edge worker. The ActivityPub
+// signature is computed against the inbox request-target and host exactly like
+// the direct path, so the remote server cannot tell the relayed POST from a
+// direct one; the worker forwards the signed headers verbatim. A worker
+// transport error returns relayed=false so the caller falls back to sending
+// from this server.
+func (d *deliveryService) sendViaEdge(ctx context.Context, raw []byte, inboxURI string, signActor *store.PublisherEntity) (int, string, time.Duration, bool) {
+	if d.s.edge == nil {
+		return 0, "", 0, false
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, inboxURI, bytes.NewReader(raw))
+	if err != nil {
+		return 0, "", 0, false
+	}
+	req.Header.Set("Content-Type", "application/activity+json")
+	req.Header.Set("Accept", "application/activity+json, application/ld+json")
+	req.Header.Set("User-Agent", "DysonNetwork/1.0 (Lighthouse)")
+	if err := d.s.signRequestAs(ctx, req, raw, signActor); err != nil {
+		d.s.log.Warn("sign delivery for edge relay; falling back to direct send", "inbox", inboxURI, "error", err)
+		return 0, "", 0, false
+	}
+	headers := make(map[string]string, 6)
+	for _, name := range []string{"Content-Type", "Accept", "User-Agent", "Date", "Digest", "Signature"} {
+		if value := req.Header.Get(name); value != "" {
+			headers[name] = value
+		}
+	}
+
+	result, err := d.s.edge.DeliverActivity(ctx, inboxURI, headers, raw)
+	if err != nil {
+		d.s.log.Warn("edge relay delivery failed; falling back to direct send", "inbox", inboxURI, "error", err)
+		return 0, "", 0, false
+	}
+	body, err := base64.StdEncoding.DecodeString(result.BodyB64)
+	if err != nil {
+		body = nil
+	}
+	text := string(body)
+	if len(text) > 500 {
+		text = text[:500]
+	}
+	return result.StatusCode, text, parseRetryAfter(result.RetryAfterHeader), true
 }
 
 func (d *deliveryService) maxRetries() int {
