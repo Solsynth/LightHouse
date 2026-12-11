@@ -492,7 +492,7 @@ func (s *service) visibleFediverseActorIDs(ctx context.Context, accountID uuid.U
 // ---------------------------------------------------------------------------
 
 // listEventsForAnyone mirrors TimelineService.ListEventsForAnyone.
-func (s *service) listEventsForAnyone(ctx context.Context, take int, cursor *time.Time, mode timelineMode, scope timelineFeedScope) (model.TimelinePage, error) {
+func (s *service) listEventsForAnyone(ctx context.Context, take int, cursor *time.Time, mode timelineMode, scope timelineFeedScope, excludeEvents map[string]struct{}) (model.TimelinePage, error) {
 	realms := s.cachedPublicRealms(ctx, "", 0)
 	realmIDs := make([]uuid.UUID, 0, len(realms))
 	for _, realm := range realms {
@@ -538,10 +538,11 @@ func (s *service) listEventsForAnyone(ctx context.Context, take int, cursor *tim
 		// would distort it; discovery blocks are inserted after the merge so
 		// their "now" timestamp cannot reorder the feed.
 		if mode != modeTop {
-			postEvents = mergeEventsByTime(take, postEvents, s.serviceFeedEvents(ctx, cursor, take))
+			postEvents = mergeEventsByTime(take, postEvents, s.serviceFeedEvents(ctx, cursor, take, nil, excludeEvents))
 		}
+		_, excludeDiscovery := excludeEvents["discovery"]
 		for i := range postEvents {
-			if rand.Float64() < 0.15 {
+			if !excludeDiscovery && rand.Float64() < 0.15 {
 				if discovery := s.maybeGetAnonymousDiscoveryActivity(ctx); discovery != nil {
 					activities = append(activities, *discovery)
 				}
@@ -582,6 +583,7 @@ func (s *service) listEvents(
 	filter string,
 	scope timelineFeedScope,
 	aggressive bool,
+	excludeEvents map[string]struct{},
 ) (model.TimelinePage, error) {
 	accountID, err := uuid.Parse(user.GetId())
 	if err != nil {
@@ -712,19 +714,32 @@ func (s *service) listEvents(
 	for i := range posts {
 		postEvents = append(postEvents, postTimelineEvent(posts[i], postInstant(&posts[i])))
 	}
-	statusEvents := s.cachedFriendsStatuses(ctx, accountID, friends)
-	presenceAccountIDs := append(append([]uuid.UUID{}, friends...), accountID)
-	presenceEvents := s.cachedFriendsPresence(ctx, accountID, presenceAccountIDs, cursor, take)
+	var statusEvents []model.TimelineEvent
+	if _, excluded := excludeEvents["status.friend"]; !excluded {
+		statusEvents = s.cachedFriendsStatuses(ctx, accountID, friends)
+	}
+	var presenceEvents []model.TimelineEvent
+	if _, excluded := excludeEvents["presence.friend"]; !excluded {
+		presenceAccountIDs := append(append([]uuid.UUID{}, friends...), accountID)
+		presenceEvents = s.cachedFriendsPresence(ctx, accountID, presenceAccountIDs, cursor, take)
+	}
 	// The explorable feed mixes in the fleet timeline events (realm joins,
 	// work reviews/status) between posts; filtered feeds stay post-only, and
 	// `top` keeps its score ranking intact.
 	merged := mergeEventsByTime(take, postEvents, presenceEvents, statusEvents)
 	if trimSpace(filter) == "" && mode != modeTop {
-		merged = mergeEventsByTime(take, merged, s.serviceFeedEvents(ctx, cursor, take))
+		excluded := make(map[uuid.UUID]struct{}, len(blockedAccountIDs)+len(mutedAccountIDs))
+		for _, id := range blockedAccountIDs {
+			excluded[id] = struct{}{}
+		}
+		for _, id := range mutedAccountIDs {
+			excluded[id] = struct{}{}
+		}
+		merged = mergeEventsByTime(take, merged, s.serviceFeedEvents(ctx, cursor, take, excluded, excludeEvents))
 	}
 
 	discoveryIndex := -1
-	if cursor == nil && len(merged) >= 4 {
+	if _, excludeDiscovery := excludeEvents["discovery"]; !excludeDiscovery && cursor == nil && len(merged) >= 4 {
 		discoveryIndex = 4
 	}
 	var personalized *model.TimelineEvent

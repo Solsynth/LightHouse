@@ -80,10 +80,12 @@ func (s *service) handleListEvents(c *gin.Context) {
 		return
 	}
 
+	excludedEvents := parseExcludedEventTypes(c.QueryArray("exclude_events"))
+
 	user := authn.CurrentUser(c)
 	var page any
 	if user == nil {
-		result, err := s.listEventsForAnyone(ctx, take, cursor, mode, scope)
+		result, err := s.listEventsForAnyone(ctx, take, cursor, mode, scope, excludedEvents)
 		if err != nil {
 			s.log.Error("timeline: anonymous feed", "error", err)
 			httpx.Internal(c)
@@ -91,7 +93,7 @@ func (s *service) handleListEvents(c *gin.Context) {
 		}
 		page = result
 	} else {
-		result, err := s.listEvents(ctx, take, cursor, user, mode, c.Query("filter"), scope, aggressive)
+		result, err := s.listEvents(ctx, take, cursor, user, mode, c.Query("filter"), scope, aggressive, excludedEvents)
 		if err != nil {
 			s.log.Error("timeline: feed", "error", err)
 			httpx.Internal(c)
