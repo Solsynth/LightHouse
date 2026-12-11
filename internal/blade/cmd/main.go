@@ -452,7 +452,14 @@ func main() {
 				logging.Log.Fatal().Msg("configHub requires cache.redisUrl")
 			}
 			declared := make(map[string]config.EntryConfig, len(cfg.ConfigHub.Entries))
-			for name, entry := range cfg.ConfigHub.Entries {
+			for _, entry := range cfg.ConfigHub.Entries {
+				name := strings.TrimSpace(entry.Name)
+				if name == "" {
+					logging.Log.Fatal().Msg("configHub entry with empty name")
+				}
+				if _, clash := declared[name]; clash {
+					logging.Log.Fatal().Str("name", name).Msg("configHub entry declared twice")
+				}
 				declared[name] = config.EntryConfig{Secret: entry.Secret, Value: entry.Value}
 			}
 			store := confighub.NewStore(redisClient, cfg.ConfigHub.Prefix, declared)

@@ -185,8 +185,14 @@ prefix = true
 # deliberate rewrite of the value below. Requires cache.redisUrl.
 # [configHub]
 # prefix = "blade:confighub"
-# [configHub.entries]
-# "mediaProxy.signingKey" = { secret = true }            # relay proxy ↔ every service's mediaProxy.signingKey
-# "edgeWorker.secret" = { secret = true }                # sphere ↔ the lighthouse-requester Worker's TASK_HMAC_SECRET
-# "edgeWorker.target" = { secret = false, value = "https://lighthouse-requester.example.workers.dev" }
-# "mediaProxy.catalogUrl" = { secret = false, value = "https://<relay>/api/solian/app/relays/files" }
+# Entries are an array of tables: viper nests dotted map keys, which would
+# corrupt names like "edgeWorker.secret".
+# [[configHub.entries]]
+# name = "mediaProxy.signingKey"                          # relay proxy ↔ every service's mediaProxy.signingKey
+# secret = true
+# [[configHub.entries]]
+# name = "edgeWorker.secret"                              # sphere ↔ the lighthouse-requester Worker's TASK_HMAC_SECRET
+# secret = true
+# [[configHub.entries]]
+# name = "edgeWorker.target"
+# value = "https://lighthouse-requester.example.workers.dev"

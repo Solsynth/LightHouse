@@ -170,3 +170,47 @@ aliases = { dist = "express", express = "drive" }
 		t.Fatal("expected a chained alias to be rejected")
 	}
 }
+
+func TestLoadConfig_ConfigHubEntriesKeepDottedNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	toml := `
+[cache]
+redisUrl = "redis://cache:6379/1"
+
+[configHub]
+prefix = "blade:confighub"
+[[configHub.entries]]
+name = "edgeWorker.secret"
+secret = true
+[[configHub.entries]]
+name = "edgeWorker.target"
+value = "https://worker.example.com"
+[[configHub.entries]]
+name = "mediaProxy.signingKey"
+secret = true
+value = "pinned"
+`
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.ConfigHub.Entries) != 3 {
+		t.Fatalf("entries = %+v, want 3", cfg.ConfigHub.Entries)
+	}
+	byName := map[string]ConfigHubEntry{}
+	for _, entry := range cfg.ConfigHub.Entries {
+		byName[entry.Name] = entry
+	}
+	if entry := byName["edgeWorker.secret"]; !entry.Secret || entry.Value != "" {
+		t.Fatalf("edgeWorker.secret = %+v", entry)
+	}
+	if entry := byName["edgeWorker.target"]; entry.Value != "https://worker.example.com" || entry.Secret {
+		t.Fatalf("edgeWorker.target = %+v", entry)
+	}
+	if entry := byName["mediaProxy.signingKey"]; !entry.Secret || entry.Value != "pinned" {
+		t.Fatalf("mediaProxy.signingKey = %+v", entry)
+	}
+}

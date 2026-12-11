@@ -29,25 +29,36 @@ type Config struct {
 
 // ConfigHubConfig declares which named entries DyConfigHubService serves. A
 // name absent from Entries is unresolvable; a secret entry with an empty
-// value is generated once on first resolve and then stable.
+// value is generated once on first resolve and then stable. Entries are an
+// array of tables because viper splits dotted map keys into nested paths,
+// which would corrupt names like "edgeWorker.secret".
 type ConfigHubConfig struct {
 	// Prefix namespaces the entries in Redis; keep it unique per Blade so
 	// environments sharing a Redis do not share secrets.
 	Prefix string `mapstructure:"prefix"`
-	// Entries maps entry names (e.g. "mediaProxy.signingKey") to their
-	// declaration.
-	Entries map[string]EntryConfig `mapstructure:"entries"`
+	// Entries lists the entry declarations.
+	Entries []ConfigHubEntry `mapstructure:"entries"`
 }
 
-// EntryConfig is one entry declaration. package internal/blade/confighub
+// ConfigHubEntry is one entry declaration. package internal/blade/confighub
 // holds the resolve rules.
-type EntryConfig struct {
+type ConfigHubEntry struct {
+	// Name is the entry key, e.g. "edgeWorker.secret". Must not be empty or
+	// duplicated.
+	Name string `mapstructure:"name"`
 	// Secret marks keys and tokens. Empty value + secret generates a 32-byte
 	// hex key on first resolve; a set value pins the entry, e.g. to match a
 	// key already deployed elsewhere.
 	Secret bool `mapstructure:"secret"`
 	// Value is the entry's value. Factual entries must set it.
 	Value string `mapstructure:"value"`
+}
+
+// EntryConfig is the resolved form one entry reaches the store as; the
+// confighub store is keyed by name.
+type EntryConfig struct {
+	Secret bool
+	Value  string
 }
 
 // ProxyConfig describes the edge in front of the gateway. Blade always rebuilds
