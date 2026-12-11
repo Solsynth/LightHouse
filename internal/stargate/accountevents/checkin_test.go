@@ -88,3 +88,72 @@ func TestIsBirthdayFiresAfterLocalMidnight(t *testing.T) {
 		t.Error("isBirthday at May 4 22:00 CST should be false")
 	}
 }
+
+// TestIsGlobalPresetDay pins the preset detection to the LocalizableKeys the
+// built-in global holidays carry, so the fortune context can reserve slots
+// for them ahead of region-seeded rows.
+func TestIsGlobalPresetDay(t *testing.T) {
+	for year := 2025; year <= 2027; year++ {
+		for _, day := range GetGlobalHolidays(year, "cn") {
+			if !isGlobalPresetDay(day) {
+				t.Errorf("global holiday %d %v not detected as preset", year, day.LocalizableKey)
+			}
+		}
+	}
+	if isGlobalPresetDay(NotableDay{}) {
+		t.Error("empty notable day should not be a preset")
+	}
+	key := "SpringFestival"
+	if isGlobalPresetDay(NotableDay{LocalizableKey: &key}) {
+		t.Error("region-seeded day should not be a preset")
+	}
+}
+
+// TestFormatUpcomingEvent pins the countdown to whole calendar days in the
+// account's zone: tomorrow reads as one day, not a partial-day ceil or the
+// old off-by-one "2d".
+func TestFormatUpcomingEvent(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dayStart := time.Date(2026, 12, 11, 0, 0, 0, 0, time.UTC) // local Dec 11 encoded as UTC
+
+	cases := []struct {
+		title   string
+		start   time.Time
+		chinese bool
+		want    string
+	}{
+		{"Standup", time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC), false, "Standup (in 1d)"},
+		{"Review", time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC), false, "Review (in 3d)"},
+		{"站会", time.Date(2026, 12, 12, 6, 0, 0, 0, time.UTC), true, "站会（1天后）"},
+		// A UTC-midnight notable day resolves to the same local date.
+		{"圣诞节", time.Date(2026, 12, 15, 0, 0, 0, 0, time.UTC), true, "圣诞节（4天后）"},
+	}
+	for _, tc := range cases {
+		if got := formatUpcomingEvent(tc.title, tc.start, dayStart, shanghai, tc.chinese); got != tc.want {
+			t.Errorf("formatUpcomingEvent(%q) = %q, want %q", tc.title, got, tc.want)
+		}
+	}
+}
+
+// TestNotableDayName pins the display-name preference: Chinese readers see
+// the local name, everyone else the global name with local fallback.
+func TestNotableDayName(t *testing.T) {
+	local := "春节"
+	global := "Spring Festival"
+	day := NotableDay{LocalName: &local, GlobalName: &global}
+	if got := notableDayName(day, true); got != local {
+		t.Errorf("notableDayName(chinese) = %q, want %q", got, local)
+	}
+	if got := notableDayName(day, false); got != global {
+		t.Errorf("notableDayName(english) = %q, want %q", got, global)
+	}
+	if got := notableDayName(NotableDay{LocalName: &local}, false); got != local {
+		t.Errorf("notableDayName(local fallback) = %q, want %q", got, local)
+	}
+	if got := notableDayName(NotableDay{}, false); got != "" {
+		t.Errorf("notableDayName(empty) = %q, want empty", got)
+	}
+}

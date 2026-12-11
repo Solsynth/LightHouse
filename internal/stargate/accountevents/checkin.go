@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,6 +31,11 @@ const (
 
 	checkInRewardPoints     = 10
 	checkInRewardExperience = 100
+
+	checkInFortuneTodayEvents  = 4
+	checkInFortuneNotableLimit = 3
+	checkInFortuneNotableTake  = 8
+	checkInFortuneUpcomingDays = 4
 )
 
 var (
@@ -285,29 +291,40 @@ func (s *Service) buildFortuneContext(
 		}
 		dayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location).UTC()
 		dayEnd := dayStart.Add(24 * time.Hour)
-		upcomingEnd := dayStart.Add(4 * 24 * time.Hour)
+		upcomingEnd := dayStart.Add(checkInFortuneUpcomingDays * 24 * time.Hour)
 		if events, err := s.deps.Store.ListAccountEvents(ctx, accountID, &accountID, CalendarEventFilter{
 			StartTime: &dayStart,
 			EndTime:   &upcomingEnd,
 		}); err == nil {
+			// The SQL filter passes recurring rows regardless of their stored
+			// dates, so occurrences must be materialised for the real window;
+			// otherwise a weekly event created months ago reports its original
+			// (long past) start as today's schedule.
+			events = ExpandCalendarEventsForRange(events, &dayStart, &upcomingEnd)
+			var upcoming *upcomingEventCandidate
 			for _, ev := range events {
 				title := truncateRunes(strings.TrimSpace(ev.Title), 60)
 				if title == "" {
 					continue
 				}
+				// Finished events only confuse the model; for a backdated
+				// check-in "finished" means before the check-in instant.
+				if ev.EndTime.Time().Before(instant) {
+					continue
+				}
 				start := ev.StartTime.Time()
 				if start.Before(dayEnd) {
-					if len(fortuneCtx.TodayEvents) < 4 {
+					if len(fortuneCtx.TodayEvents) < checkInFortuneTodayEvents {
 						fortuneCtx.TodayEvents = append(fortuneCtx.TodayEvents, title)
 					}
-				} else if len(fortuneCtx.UpcomingEvents) < 3 {
-					days := int(start.Sub(dayStart).Hours()/24) + 1
-					if isChineseLanguage(account.Language) {
-						fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents, fmt.Sprintf("%s（%d天后）", title, days))
-					} else {
-						fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents, fmt.Sprintf("%s (in %dd)", title, days))
-					}
+				} else if upcoming == nil || start.Before(upcoming.start) {
+					// One upcoming event is enough context: keep the nearest.
+					upcoming = &upcomingEventCandidate{title: title, start: start}
 				}
+			}
+			if upcoming != nil {
+				fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents,
+					formatUpcomingEvent(upcoming.title, upcoming.start, dayStart, location, isChineseLanguage(account.Language)))
 			}
 		}
 	}
@@ -317,20 +334,44 @@ func (s *Service) buildFortuneContext(
 		if region == "" {
 			region = "cn"
 		}
+		chinese := isChineseLanguage(account.Language)
 		dayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
 		dayEnd := dayStart.Add(24 * time.Hour)
-		if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayStart, &dayEnd, "", nil, 0, 3); err == nil {
+		upcomingEnd := dayStart.Add(checkInFortuneUpcomingDays * 24 * time.Hour)
+		if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayStart, &dayEnd, "", nil, 0, checkInFortuneNotableTake); err == nil {
+			// The built-in global festival presets share the day with
+			// region-seeded rows and used to be crowded out of the capped
+			// list; presets take the first slots so they always surface.
+			var presets, regional []string
 			for _, item := range notable {
-				name := ""
-				if isChineseLanguage(account.Language) && item.LocalName != nil && strings.TrimSpace(*item.LocalName) != "" {
-					name = strings.TrimSpace(*item.LocalName)
-				} else if item.GlobalName != nil && strings.TrimSpace(*item.GlobalName) != "" {
-					name = strings.TrimSpace(*item.GlobalName)
-				} else if item.LocalName != nil {
-					name = strings.TrimSpace(*item.LocalName)
+				name := notableDayName(item, chinese)
+				if name == "" {
+					continue
 				}
-				if name != "" && len(fortuneCtx.NotableDays) < 3 {
-					fortuneCtx.NotableDays = append(fortuneCtx.NotableDays, name)
+				if isGlobalPresetDay(item) {
+					presets = append(presets, name)
+				} else {
+					regional = append(regional, name)
+				}
+			}
+			fortuneCtx.NotableDays = append(fortuneCtx.NotableDays, presets...)
+			for _, name := range regional {
+				if len(fortuneCtx.NotableDays) >= checkInFortuneNotableLimit {
+					break
+				}
+				fortuneCtx.NotableDays = append(fortuneCtx.NotableDays, name)
+			}
+		}
+
+		// With no user-configured upcoming event, the next notable day in the
+		// lookahead window (regional day or global preset) fills the single
+		// upcoming slot.
+		if len(fortuneCtx.UpcomingEvents) == 0 {
+			if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayEnd, &upcomingEnd, "", nil, 0, 1); err == nil && len(notable) > 0 {
+				next := notable[0]
+				if name := notableDayName(next, chinese); name != "" && !slices.Contains(fortuneCtx.NotableDays, name) {
+					fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents,
+						formatUpcomingEvent(name, next.Date.Time(), dayStart, location, chinese))
 				}
 			}
 		}
@@ -360,6 +401,60 @@ func truncateRunes(value string, maxRunes int) string {
 		return value
 	}
 	return string(runes[:maxRunes])
+}
+
+// upcomingEventCandidate is the single nearest future event kept for the
+// fortune context.
+type upcomingEventCandidate struct {
+	title string
+	start time.Time
+}
+
+// globalPresetKeys are the LocalizableKeys of the built-in global holidays
+// GetGlobalHolidays merges into every notable-day listing.
+var globalPresetKeys = map[string]struct{}{
+	"NewYear":     {},
+	"Christmas":   {},
+	"Anniversary": {},
+}
+
+// isGlobalPresetDay reports whether the notable day is one of the built-in
+// global festival presets rather than a region-seeded row.
+func isGlobalPresetDay(day NotableDay) bool {
+	if day.LocalizableKey == nil {
+		return false
+	}
+	_, ok := globalPresetKeys[*day.LocalizableKey]
+	return ok
+}
+
+// notableDayName picks a display name: the local name wins for Chinese
+// readers, otherwise the global name with the local name as fallback.
+func notableDayName(day NotableDay, chinese bool) string {
+	if chinese && day.LocalName != nil && strings.TrimSpace(*day.LocalName) != "" {
+		return strings.TrimSpace(*day.LocalName)
+	}
+	if day.GlobalName != nil && strings.TrimSpace(*day.GlobalName) != "" {
+		return strings.TrimSpace(*day.GlobalName)
+	}
+	if day.LocalName != nil {
+		return strings.TrimSpace(*day.LocalName)
+	}
+	return ""
+}
+
+// formatUpcomingEvent renders the countdown on the local calendar: an event
+// tomorrow reads as "in 1d" / "（1天后）".
+func formatUpcomingEvent(title string, start, dayStart time.Time, location *time.Location, chinese bool) string {
+	local := start.In(location)
+	days := int(time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).Sub(dayStart).Hours() / 24)
+	if days < 1 {
+		days = 1
+	}
+	if chinese {
+		return fmt.Sprintf("%s（%d天后）", title, days)
+	}
+	return fmt.Sprintf("%s (in %dd)", title, days)
 }
 
 // PrepareCheckInResult applies the version contract: version >= 2 always
