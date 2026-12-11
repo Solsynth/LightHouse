@@ -48,11 +48,15 @@ func RegisterFileRoutes(r *gin.Engine, d Deps) {
 	// Clean public address for shared files; the API keeps the authenticated
 	// surface at /api/files/{id}.
 	r.GET("/files/:id", func(c *gin.Context) { publicFile(c, d.Config, files, quota) })
+	// A host asks this deployment what it can preview and where a webview
+	// should open it. The answer names no file and needs no session.
+	r.GET("/api/preview", previewCapabilities)
 	f := r.Group("/api/files")
 	{
 		f.GET("/meta", func(c *gin.Context) { listFilesMetadata(c, files, quota) })
 		f.GET("/:id", func(c *gin.Context) { openFile(c, d.Config, files, quota) })
 		f.GET("/:id/info", func(c *gin.Context) { fileInfo(c, files, quota) })
+		f.GET("/:id/preview", func(c *gin.Context) { filePreview(c, files, quota) })
 		f.GET("/:id/breadcrumb", func(c *gin.Context) { fileBreadcrumb(c, files, quota) })
 		f.GET("/:id/open", func(c *gin.Context) { openFile(c, d.Config, files, quota) })
 		f.GET("/:id/url", func(c *gin.Context) { fileLink(c, files, quota) })

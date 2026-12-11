@@ -332,6 +332,24 @@ WOPI endpoints:
 - `POST /wopi/files/:id/contents`
 - `POST /wopi/files/:id`
 
+### Preview descriptors
+
+The web console renders PDFs with `pdfjs-dist` and OOXML packages with
+`@silurus/ooxml`. A host application can ask the API which address and format
+to use instead of hard-coding the console's routes.
+
+- `GET /api/preview` is public. It returns `route` (`/preview/{id}`), an
+  absolute `url_template` built from the request origin (honouring
+  `X-Forwarded-Proto` and `X-Forwarded-Host`), `auth` (`authorization`), the
+  supported preview `kinds`, and the `extensions` that select each kind.
+- `GET /api/files/:id/preview` returns the file's `kind`, `previewable` flag,
+  and absolute preview `url`. It follows the same read policy as
+  `GET /api/files/:id/info`: anonymous callers reach public files, signed-in
+  callers without a grant get `403`, and missing files get `404`.
+
+Preview kinds are `image`, `video`, `audio`, `pdf`, `office` (`.docx`, `.xlsx`,
+`.pptx`) and `text`; `none` means the console offers a download instead.
+
 ### Media transforms
 
 The content routes (`GET /api/files/:id` and `GET /api/files/:id/open`) can
@@ -528,7 +546,7 @@ Files expose read/write/manage permissions through `GET /files/:id/permissions` 
 - File rows written before pool attribution carry no `pool_id` and are attributed to the configured default pool
 - Permission checks inherit from ancestor folders
 - `PUT /files/:id/permissions` replaces the full permission set in one batch
-- Anonymous requests to `GET /api/files/:id`, `GET /api/files/:id/open`, `GET /api/files/:id/info` and `GET /api/files/meta` are refused with `401` unless the file is public; authenticated callers get `403` instead
+- Anonymous requests to `GET /api/files/:id`, `GET /api/files/:id/open`, `GET /api/files/:id/info`, `GET /api/files/:id/preview` and `GET /api/files/meta` are refused with `401` unless the file is public; authenticated callers get `403` instead
 - `GET /api/pools` and `GET /api/pools/:id` require an authenticated account, and pool responses never carry storage credentials (`secret_id`/`secret_key` are stripped and omitted from the JSON)
 
 Request body:

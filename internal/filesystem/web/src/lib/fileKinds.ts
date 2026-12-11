@@ -87,6 +87,11 @@ const audioExtensions = extensionSet(['mp3', 'flac', 'wav', 'ogg', 'm4a', 'aac',
 const sheetExtensions = extensionSet(['xls', 'xlsx', 'csv', 'ods'])
 const slideExtensions = extensionSet(['ppt', 'pptx', 'odp', 'key'])
 const documentExtensions = extensionSet(['pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'pages'])
+/**
+ * OOXML packages the in-browser viewer renders. Legacy `.doc`, `.xls` and
+ * `.ppt` stay out until their optional reader is part of the bundle.
+ */
+const officeExtensions = extensionSet(['docx', 'xlsx', 'pptx'])
 
 export function fileKind(file: CloudFile): FileKind {
   if (file.is_folder) {
@@ -162,10 +167,19 @@ export function fileKind(file: CloudFile): FileKind {
 
 /**
  * How a file can be presented inside a preview tab: an inline browser surface
- * (image, video, audio, pdf, or text fetched and rendered as code), a stored
- * derivative, or nothing but its metadata.
+ * (image, video, audio, pdf), a canvas-rendered Office package, or text fetched
+ * and rendered as code.
  */
-export type PreviewMode = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none'
+export type PreviewMode = 'image' | 'video' | 'audio' | 'pdf' | 'office' | 'text' | 'none'
+
+export type OfficeFamily = 'docx' | 'xlsx' | 'pptx'
+
+export function officeFamily(file: CloudFile): OfficeFamily | null {
+  if (file.is_folder) return null
+  const extension = extensionOf(file.name)
+  if (!officeExtensions[extension]) return null
+  return extension as OfficeFamily
+}
 
 /** Extensions whose bytes are worth fetching and printing as source text. */
 const textPreviewExtensions: Record<string, true> = {
@@ -190,6 +204,7 @@ export function previewMode(file: CloudFile): PreviewMode {
 
   const extension = extensionOf(file.name)
   if (extension === 'pdf') return 'pdf'
+  if (officeExtensions[extension]) return 'office'
   if (textPreviewExtensions[extension]) return 'text'
   return 'none'
 }

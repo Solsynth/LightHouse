@@ -18,6 +18,7 @@ import {
 
 import CopyButton from '@/components/CopyButton.vue'
 import FileGlyph from '@/components/FileGlyph.vue'
+import DocumentPreview from '@/components/preview/DocumentPreview.vue'
 import { contentUrl, driveApi, fetchTextPreview, openUrl, publicFileUrl } from '@/lib/api/drive'
 import type { CloudFile } from '@/lib/api/types'
 import { previewMode } from '@/lib/fileKinds'
@@ -338,12 +339,8 @@ async function toggleVisibility() {
           </div>
         </template>
 
-        <template v-else-if="file && mode === 'pdf'">
-          <iframe
-            :src="openUrl(file.id)"
-            :title="displayName(file)"
-            class="min-h-0 w-full flex-1 border-0 bg-base-100/40"
-          />
+        <template v-else-if="file && (mode === 'pdf' || mode === 'office')">
+          <DocumentPreview :file="file" />
         </template>
 
         <template v-else-if="file && mode === 'text'">

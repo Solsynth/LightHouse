@@ -139,6 +139,39 @@ export function publicFileUrl(fileId: string): string {
 export function contentUrl(fileId: string): string {
   return buildUrl(`/files/${fileId}`, { original: 1 })
 }
+/**
+ * Reads the original bytes for renderers that need the whole document.
+ *
+ * The API hands back a short-lived signed storage URL, which is then fetched
+ * without credentials. Sending the session or a host-injected Authorization
+ * header through `/open`'s cross-origin redirect would make storage reject the
+ * request or fail the CORS check; the signature already authorizes the read.
+ */
+export async function fetchFileBytes(fileId: string, signal?: AbortSignal): Promise<ArrayBuffer> {
+  const link = await request<{ url: string }>(`/files/${encodeURIComponent(fileId)}/url`, {
+    signal,
+  })
+  if (!link?.url) {
+    throw new DriveError(502, translate('apiError.readFailed'))
+  }
+
+  let response: Response
+  try {
+    response = await fetch(link.url, { credentials: 'omit', mode: 'cors', signal })
+  } catch (caught) {
+    if (caught instanceof DOMException && caught.name === 'AbortError') throw caught
+    throw new DriveError(0, translate('apiError.readFailed'))
+  }
+  if (!response.ok) {
+    throw new DriveError(
+      response.status,
+      response.status === 403
+        ? translate('apiError.cannotReadBytes')
+        : translate('apiError.readFailed'),
+    )
+  }
+  return response.arrayBuffer()
+}
 
 /**
  * The pre-generated small preview. Non-image cards cannot paint the source

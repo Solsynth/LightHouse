@@ -69,6 +69,31 @@ then fetch it with `credentials: 'omit'`: storage answers CORS with
 request. Never follow `/open`'s cross-origin redirect with `credentials:
 'include'`; use the link endpoint instead.
 
+## Previewing documents
+
+PDF pages render with [`pdfjs-dist`](https://www.npmjs.com/package/pdfjs-dist);
+`.docx`, `.xlsx` and `.pptx` packages render with
+[`@silurus/ooxml`](https://ooxml.silurus.dev/) (Rust/WASM + Canvas). Both read
+the original bytes through `GET /api/files/<id>?original=1`, so the request
+carries the session cookie or the `Authorization` header a host injects. The
+renderers are imported on demand: opening a non-document file never downloads
+the PDF worker or an Office parser.
+
+The drive's tab is `/file/<id>`. A host application that wants a full-window
+viewer opens `/preview/<id>` (or `/preview?id=<id>`) in its webview. That route
+renders no drive shell and no session gate, and the address carries no token —
+the host authorizes every request with its `Authorization` header. Discovery:
+
+- `GET /api/preview` is public: it returns the `route`, an absolute
+  `url_template`, the accepted `kinds` and `extensions`, and
+  `auth: "authorization"`.
+- `GET /api/files/<id>/preview` follows the file-info read policy and returns
+  the file's `kind`, `previewable` flag, and absolute preview `url`.
+
+Document kinds are `pdf` and `office` (`docx`, `xlsx`, `pptx`), alongside the
+existing image, video, audio and text surfaces. Legacy `.doc`/`.xls`/`.ppt` and
+OpenDocument packages are not part of the default bundle.
+
 ## Editing text in the browser
 
 A text preview can be edited in place. Saving sends the whole buffer to
@@ -117,10 +142,10 @@ The console calls same-origin `/api` unless the master injects a runtime
 without a rebuild. A cross-origin gateway must allow the console origin with
 credentials.
 
-Images, videos and PDFs render from the file's own bytes: the web client does
-not request on-the-fly media transforms. Non-image cards still use the
-pre-generated small thumbnail, because an `<img>` cannot paint a video or PDF
-directly.
+Images, video, audio, PDF and Office documents render from the file's own
+bytes: the web client does not request on-the-fly media transforms. Non-image
+cards still use the pre-generated small thumbnail, because an `<img>` cannot
+paint a video or PDF directly.
 
 ## File picker for other apps
 

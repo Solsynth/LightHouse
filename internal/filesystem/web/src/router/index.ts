@@ -8,6 +8,8 @@ declare module 'vue-router' {
     mode?: 'drive' | 'unindexed' | 'recycle' | 'shared' | 'preview' | 'storage'
     /** Translation key for the document title, resolved per locale. */
     titleKey?: string
+    /** A host-owned surface: no drive shell, session gate, or sidebar. */
+    bare?: boolean
   }
 }
 
@@ -52,6 +54,15 @@ const router = createRouter({
       name: 'preview',
       component: () => import('@/views/PreviewView.vue'),
       meta: { mode: 'preview', titleKey: 'app.titles.preview' },
+    },
+    {
+      // A host application opens this address in a webview: the file fills the
+      // window and no drive chrome is rendered. The id is accepted in the path
+      // or as `?id=`/`?file=` for clients that build query addresses.
+      path: '/preview/:id?',
+      name: 'preview-screen',
+      component: () => import('@/views/PreviewScreenView.vue'),
+      meta: { mode: 'preview', titleKey: 'app.titles.preview', bare: true },
     },
     {
       path: '/storage',
