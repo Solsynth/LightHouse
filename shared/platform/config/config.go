@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/pelletier/go-toml/v2"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 )
 
 // ServiceTarget is one outbound gRPC dependency.
@@ -251,4 +252,15 @@ func SetList(key string, dst *[]string) {
 		}
 	}
 	*dst = out
+}
+
+// GRPCFiles returns this service's outbound fleet gRPC certificate material:
+// the CA bundle, client certificate and key every Blade-facing client
+// presents on the fleet's mTLS listeners.
+func (b *Base) GRPCFiles() grpctls.Files {
+	return grpctls.Files{
+		CAFile:   b.GRPC.CAFile,
+		CertFile: b.GRPC.ClientCertFile,
+		KeyFile:  b.GRPC.ClientKeyFile,
+	}
 }

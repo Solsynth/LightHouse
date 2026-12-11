@@ -22,7 +22,7 @@ import (
 	"google.golang.org/grpc/status"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/discovery"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
@@ -57,7 +57,7 @@ type Client struct {
 // New dials Blade's gRPC target. The target follows [services.blade] with
 // [discovery] as the fallback, matching how the other outbound clients pick
 // their endpoint.
-func New(base *config.Base) (*Client, error) {
+func New(base *config.Base, tls grpctls.Files) (*Client, error) {
 	target := strings.TrimSpace(base.Services.Blade.GRPC)
 	if target == "" {
 		target = strings.TrimSpace(base.Discovery.Target)
@@ -65,9 +65,20 @@ func New(base *config.Base) (*Client, error) {
 	if target == "" {
 		return nil, errors.New("confighub: no blade gRPC target configured")
 	}
-	// DialTarget forces bare host:port targets to the dns scheme: RFC 3986
-	// parses "blade:5000" as scheme "blade", which breaks name resolution.
-	conn, err := grpcclient.Dial(discovery.DialTarget(target))
+	// The hub rides Blade's gRPC listener with the fleet's TLS conventions:
+	// a bare host:port target is forced to the dns scheme (RFC 3986 parses
+	// "blade:5000" as scheme "blade", which breaks name resolution) and
+	// self-signed fleet certificates mean the client presents the shared
+	// client certificate instead of verifying the server.
+	files := tls
+	if files.CertFile == "" && files.KeyFile == "" {
+		files = grpctls.FromEnv()
+	}
+	creds, err := grpctls.Client(files)
+	if err != nil {
+		return nil, fmt.Errorf("confighub: tls: %w", err)
+	}
+	conn, err := grpc.NewClient(discovery.DialTarget(target), grpc.WithTransportCredentials(creds))
 	if err != nil {
 		return nil, fmt.Errorf("confighub: dial %s: %w", target, err)
 	}

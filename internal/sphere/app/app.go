@@ -91,7 +91,7 @@ func resolveHubConfig(ctx context.Context, cfg *config.Config, log *slog.Logger)
 	if len(names) == 0 {
 		return
 	}
-	client, err := confighub.New(&cfg.Base)
+	client, err := confighub.New(&cfg.Base, cfg.GRPCFiles())
 	if err != nil {
 		log.Warn("config hub unavailable; keeping static configuration", "error", err)
 		return
