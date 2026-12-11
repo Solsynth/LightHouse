@@ -34,10 +34,11 @@ func (d *discoveryService) fetchDocument(ctx context.Context, target string, sig
 	}
 	req.Header.Set("Accept", "application/activity+json, application/ld+json")
 	req.Header.Set("User-Agent", "DysonNetwork/1.0 (Lighthouse)")
-	if signAs != nil {
-		if err := d.s.signRequestAs(ctx, req, nil, signAs); err != nil {
-			d.s.log.Debug("failed to sign discovery request", "url", target, "error", err)
-		}
+	// Sign every discovery fetch: instances with authorized fetch enabled
+	// (GoToSocial defaults, strict Mastodon) reject unsigned GETs with 401.
+	// signRequestAs falls back to the server key when signAs is nil.
+	if err := d.s.signRequestAs(ctx, req, nil, signAs); err != nil {
+		d.s.log.Debug("failed to sign discovery request", "url", target, "error", err)
 	}
 	resp, err := d.s.http.Do(req)
 	if err != nil {
