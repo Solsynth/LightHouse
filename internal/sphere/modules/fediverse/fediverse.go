@@ -178,6 +178,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		host.Core.Jobs.Every("activitypub_delivery_retry", time.Minute, srv.delivery.retryFailed)
 		host.Core.Jobs.Cron("activitypub_delivery_cleanup", "0 0 3 * * ?", srv.delivery.cleanup)
 		host.Core.Jobs.Cron("activitypub_delivery_health", "0 */5 * * * ?", srv.delivery.healthCheck)
+		host.Core.Jobs.Every("activitypub_instance_janitor", time.Hour, srv.discovery.sweepDeadInstances)
 	}
 	return nil
 }

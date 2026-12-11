@@ -569,6 +569,10 @@ type FediverseInstanceEntity struct {
 	LastFetchedAt          *time.Time     `gorm:"column:last_fetched_at"`
 	LastActivityAt         *time.Time     `gorm:"column:last_activity_at"`
 	MetadataFetchedAt      *time.Time     `gorm:"column:metadata_fetched_at"`
+	// Liveness bookkeeping for the instance janitor: consecutive probe
+	// failures retire the instance and its mirrored actors.
+	LivenessCheckedAt *time.Time `gorm:"column:liveness_checked_at"`
+	LivenessFailures  int        `gorm:"column:liveness_failures"`
 }
 
 func (FediverseInstanceEntity) TableName() string { return "fediverse_instances" }
