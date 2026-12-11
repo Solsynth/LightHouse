@@ -5,6 +5,7 @@ export type Locale = 'en' | 'zh-CN'
 
 export const THEME_KEY = 'snfs.theme'
 export const LOCALE_KEY = 'snfs.locale'
+export const SIDEBAR_COLLAPSED_KEY = 'snfs.sidebarCollapsed'
 
 export const themeNames: Record<Theme, string> = {
   dark: 'snfs',
@@ -40,4 +41,17 @@ export function readLocale(): Locale {
 export function applyLocale(locale: Locale) {
   if (typeof document === 'undefined') return
   document.documentElement.lang = locale
+}
+
+/** The desktop rail starts expanded unless the operator hid it. */
+export function readSidebarCollapsed(): boolean {
+  return storage()?.getItem(SIDEBAR_COLLAPSED_KEY) === '1'
+}
+
+export function writeSidebarCollapsed(collapsed: boolean) {
+  try {
+    storage()?.setItem(SIDEBAR_COLLAPSED_KEY, collapsed ? '1' : '0')
+  } catch {
+    // A browser that refuses storage still gets the in-memory state.
+  }
 }

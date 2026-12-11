@@ -74,8 +74,12 @@ function selectPool(poolId: string | null) {
   />
 
   <aside
+    id="app-sidebar"
     class="fixed inset-y-2 left-2 z-50 flex w-[248px] shrink-0 flex-col overflow-hidden rounded-card bg-base-200 shadow-[0_24px_60px_-28px_rgb(0_0_0/0.5)] transition-transform duration-200 ease-out lg:static lg:inset-auto lg:z-auto lg:h-full lg:translate-x-0 lg:rounded-none lg:bg-transparent lg:shadow-none"
-    :class="ui.sidebarOpen ? 'translate-x-0' : '-translate-x-full'"
+    :class="[
+      ui.sidebarOpen ? 'translate-x-0' : '-translate-x-full',
+      ui.sidebarCollapsed ? 'lg:hidden' : '',
+    ]"
     :aria-label="t('app.console')"
   >
     <nav class="flex-1 overflow-y-auto px-2 py-3 scroll-region" :aria-label="t('nav.locations')">

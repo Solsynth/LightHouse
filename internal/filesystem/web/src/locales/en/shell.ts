@@ -40,6 +40,8 @@ export default {
     allPools: 'All pools',
     openNavigation: 'Open navigation',
     closeNavigation: 'Close navigation',
+    collapseNavigation: 'Collapse sidebar',
+    expandNavigation: 'Expand sidebar',
   },
   view: {
     label: 'View mode',

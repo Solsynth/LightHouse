@@ -2,7 +2,16 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
-import { Checkmark16, Menu16, Moon16, Search16, Sun16, Upload16 } from '@carbon/icons-vue'
+import {
+  Checkmark16,
+  Menu16,
+  Moon16,
+  Search16,
+  SidePanelClose16,
+  SidePanelOpen16,
+  Sun16,
+  Upload16,
+} from '@carbon/icons-vue'
 
 import AccountAvatar from './AccountAvatar.vue'
 import BrandMark from './BrandMark.vue'
@@ -76,6 +85,19 @@ onBeforeUnmount(() => {
       @click="ui.toggleSidebar()"
     >
       <Menu16 aria-hidden="true" />
+    </button>
+
+    <button
+      class="btn btn-ghost btn-xs hidden size-8 place-items-center px-0 lg:grid"
+      type="button"
+      :aria-label="ui.sidebarCollapsed ? t('nav.expandNavigation') : t('nav.collapseNavigation')"
+      :title="ui.sidebarCollapsed ? t('nav.expandNavigation') : t('nav.collapseNavigation')"
+      :aria-expanded="!ui.sidebarCollapsed"
+      aria-controls="app-sidebar"
+      @click="ui.toggleSidebarCollapsed()"
+    >
+      <SidePanelOpen16 v-if="ui.sidebarCollapsed" aria-hidden="true" />
+      <SidePanelClose16 v-else aria-hidden="true" />
     </button>
 
     <!-- The lockup carries the same identity as the Solar Network console,

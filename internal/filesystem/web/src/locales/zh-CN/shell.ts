@@ -40,6 +40,8 @@ export default {
     allPools: '所有存储池',
     openNavigation: '打开导航',
     closeNavigation: '关闭导航',
+    collapseNavigation: '收起侧边栏',
+    expandNavigation: '展开侧边栏',
   },
   view: {
     label: '视图模式',

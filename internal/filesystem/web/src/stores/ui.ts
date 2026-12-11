@@ -8,7 +8,9 @@ import {
   applyLocale,
   applyTheme,
   readLocale,
+  readSidebarCollapsed,
   readTheme,
+  writeSidebarCollapsed,
   type Locale,
   type Theme,
 } from '@/lib/prefs'
@@ -27,6 +29,7 @@ export type DialogState =
 
 export const useUiStore = defineStore('ui', () => {
   const sidebarOpen = ref(false)
+  const sidebarCollapsed = ref(readSidebarCollapsed())
   const paletteOpen = ref(false)
   const dialog = ref<DialogState>(null)
   const theme = ref<Theme>(readTheme())
@@ -61,9 +64,18 @@ export const useUiStore = defineStore('ui', () => {
   function toggleSidebar() {
     sidebarOpen.value = !sidebarOpen.value
   }
+  function setSidebarCollapsed(collapsed: boolean) {
+    if (collapsed === sidebarCollapsed.value) return
+    sidebarCollapsed.value = collapsed
+    writeSidebarCollapsed(collapsed)
+  }
+  function toggleSidebarCollapsed() {
+    setSidebarCollapsed(!sidebarCollapsed.value)
+  }
 
   return {
     sidebarOpen,
+    sidebarCollapsed,
     paletteOpen,
     dialog,
     theme,
@@ -75,5 +87,7 @@ export const useUiStore = defineStore('ui', () => {
     openDialog,
     closeDialog,
     toggleSidebar,
+    setSidebarCollapsed,
+    toggleSidebarCollapsed,
   }
 })
