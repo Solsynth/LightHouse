@@ -38,6 +38,10 @@ func newDeliveryService(s *server) *deliveryService { return &deliveryService{s:
 // ActivityPubDeliveryService.EnqueueActivityDeliveryAsync.
 func (d *deliveryService) enqueue(ctx context.Context, activityType string, activity map[string]any,
 	actorURI, inboxURI, activityID string, signActor *store.PublisherEntity) (bool, error) {
+	// Detach from the caller: a cancelled HTTP request must not abort the
+	// attempt mid-flight or leave the status transitions unsaved, which used
+	// to strand rows at pending forever.
+	ctx = context.WithoutCancel(ctx)
 	if activityID == "" {
 		activityID = getString(activity, "id")
 	}
@@ -67,7 +71,7 @@ func (d *deliveryService) enqueue(ctx context.Context, activityType string, acti
 	now := time.Now().UTC()
 	delivery.Status = deliveryProcessing
 	delivery.LastAttemptAt = &now
-	_ = d.s.db.WithContext(ctx).Save(delivery).Error
+	d.saveDelivery(ctx, delivery)
 
 	status, body, retryAfter, err := d.send(attemptCtx, raw, inboxURI, actorURI, signActor)
 	if err == nil && status >= 200 && status < 300 {
@@ -75,7 +79,7 @@ func (d *deliveryService) enqueue(ctx context.Context, activityType string, acti
 		delivery.Status = deliverySent
 		delivery.SentAt = &sent
 		delivery.ResponseStatusCode = statusCodePointer(status)
-		_ = d.s.db.WithContext(ctx).Save(delivery).Error
+		d.saveDelivery(ctx, delivery)
 		d.s.log.Info("delivered activity", "type", activityType, "id", activityID, "inbox", inboxURI, "status", status)
 		return true, nil
 	}
@@ -93,15 +97,24 @@ func (d *deliveryService) enqueue(ctx context.Context, activityType string, acti
 		delivery.RetryCount++
 		next := nextRetryAt(delivery.RetryCount, retryAfter)
 		delivery.NextRetryAt = &next
-		_ = d.s.db.WithContext(ctx).Save(delivery).Error
+		d.saveDelivery(ctx, delivery)
 		d.s.log.Warn("delivery failed; scheduled retry", "type", activityType, "id", activityID,
 			"inbox", inboxURI, "status", status, "retry", delivery.RetryCount, "next", next)
 		return true, nil
 	}
 	delivery.Status = deliveryExhaustedRetries
-	_ = d.s.db.WithContext(ctx).Save(delivery).Error
-	d.s.log.Error("delivery exhausted retries", "type", activityType, "id", activityID, "inbox", inboxURI, "status", status)
+	d.saveDelivery(ctx, delivery)
+	d.s.log.Error("delivery exhausted retries", "type", activityType, "id", activityID, "inbox", inboxURI, "status", status, "error", reason)
 	return true, nil
+}
+
+// saveDelivery persists a status transition, logging failures instead of
+// discarding them — a silently failed save is what used to strand rows.
+func (d *deliveryService) saveDelivery(ctx context.Context, delivery *store.ActivityPubDeliveryEntity) {
+	if err := d.s.db.WithContext(ctx).Save(delivery).Error; err != nil {
+		d.s.log.Warn("failed to save delivery status", "id", delivery.ID,
+			"status", delivery.Status, "error", err)
+	}
 }
 
 // send signs and POSTs one activity document.
@@ -140,14 +153,29 @@ func (d *deliveryService) maxRetries() int {
 	return maxRetries
 }
 
-// retryFailed is DeliveryRetryJob: failed deliveries whose next_retry_at has
-// passed are re-attempted, and exhausted ones move to the dead letters.
+// staleDeliveryAfter is how long a pending/processing delivery can sit without
+// a recorded attempt before the retry job treats it as orphaned (a cancelled
+// request context, or a restart between creation and the inline attempt).
+const staleDeliveryAfter = 15 * time.Minute
+
+// retryFailed is DeliveryRetryJob: due failed deliveries are re-attempted,
+// orphaned pending/processing rows are recovered, and exhausted ones move to
+// the dead letters.
 func (d *deliveryService) retryFailed(ctx context.Context) error {
 	now := time.Now().UTC()
+	staleCutoff := now.Add(-staleDeliveryAfter)
+
 	var deliveries []store.ActivityPubDeliveryEntity
 	if err := d.s.db.WithContext(ctx).
-		Where("status = ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?", deliveryFailed, now).
-		Order("next_retry_at ASC").
+		Where(
+			"(status = ? AND next_retry_at IS NOT NULL AND next_retry_at <= ?) "+
+				"OR (status IN ? AND (last_attempt_at IS NULL OR last_attempt_at < ?)) "+
+				"OR status = ?",
+			deliveryFailed, now,
+			[]int{deliveryPending, deliveryProcessing}, staleCutoff,
+			deliveryExhaustedRetries,
+		).
+		Order("COALESCE(next_retry_at, last_attempt_at, created_at) ASC").
 		Limit(500).
 		Find(&deliveries).Error; err != nil {
 		return err
@@ -155,55 +183,67 @@ func (d *deliveryService) retryFailed(ctx context.Context) error {
 	if len(deliveries) == 0 {
 		return nil
 	}
+
 	for i := range deliveries {
 		delivery := &deliveries[i]
-		if delivery.RetryCount >= d.maxRetries() {
+		if delivery.Status == deliveryExhaustedRetries || delivery.RetryCount >= d.maxRetries() {
 			d.moveToDeadLetter(ctx, delivery, "Max retries exceeded")
 			continue
 		}
-		raw := []byte("{}")
-		if delivery.ActivityPayload != nil {
-			raw = []byte(*delivery.ActivityPayload)
+		if delivery.Status != deliveryFailed {
+			d.s.log.Info("recovering orphaned delivery", "type", delivery.ActivityType,
+				"id", delivery.ActivityID, "inbox", delivery.InboxURI, "status", delivery.Status,
+				"retry", delivery.RetryCount)
 		}
-		var signActor *store.PublisherEntity
-		if actor, err := d.s.discovery.actorByURI(ctx, delivery.ActorURI); err == nil {
-			signActor = actor
-		}
-		attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-		status, body, retryAfter, err := d.send(attemptCtx, raw, delivery.InboxURI, delivery.ActorURI, signActor)
-		cancel()
-		attempted := time.Now().UTC()
-		delivery.LastAttemptAt = &attempted
-		if err == nil && status >= 200 && status < 300 {
-			delivery.Status = deliverySent
-			delivery.SentAt = &attempted
-			delivery.ResponseStatusCode = statusCodePointer(status)
-			delivery.ErrorMessage = nil
-			delivery.NextRetryAt = nil
-		} else {
-			reason := body
-			if err != nil {
-				reason = err.Error()
-			}
-			delivery.ErrorMessage = &reason
-			if status > 0 {
-				delivery.ResponseStatusCode = statusCodePointer(status)
-			}
-			delivery.RetryCount++
-			if delivery.RetryCount >= d.maxRetries() {
-				delivery.Status = deliveryExhaustedRetries
-				delivery.NextRetryAt = nil
-			} else {
-				delivery.Status = deliveryFailed
-				next := nextRetryAt(delivery.RetryCount, retryAfter)
-				delivery.NextRetryAt = &next
-			}
-		}
-		if err := d.s.db.WithContext(ctx).Save(delivery).Error; err != nil {
-			d.s.log.Warn("failed to save delivery retry", "id", delivery.ID, "error", err)
-		}
+		d.attempt(ctx, delivery)
 	}
 	return nil
+}
+
+// attempt performs one signed delivery attempt against the row's inbox and
+// records the outcome, scheduling the next retry or exhausting the row.
+func (d *deliveryService) attempt(ctx context.Context, delivery *store.ActivityPubDeliveryEntity) {
+	raw := []byte("{}")
+	if delivery.ActivityPayload != nil {
+		raw = []byte(*delivery.ActivityPayload)
+	}
+	var signActor *store.PublisherEntity
+	if actor, err := d.s.discovery.actorByURI(ctx, delivery.ActorURI); err == nil {
+		signActor = actor
+	}
+	attemptCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	status, body, retryAfter, err := d.send(attemptCtx, raw, delivery.InboxURI, delivery.ActorURI, signActor)
+	cancel()
+	attempted := time.Now().UTC()
+	delivery.LastAttemptAt = &attempted
+	if err == nil && status >= 200 && status < 300 {
+		delivery.Status = deliverySent
+		delivery.SentAt = &attempted
+		delivery.ResponseStatusCode = statusCodePointer(status)
+		delivery.ErrorMessage = nil
+		delivery.NextRetryAt = nil
+	} else {
+		reason := body
+		if err != nil {
+			reason = err.Error()
+		}
+		delivery.ErrorMessage = &reason
+		if status > 0 {
+			delivery.ResponseStatusCode = statusCodePointer(status)
+		}
+		delivery.RetryCount++
+		if delivery.RetryCount >= d.maxRetries() {
+			delivery.Status = deliveryExhaustedRetries
+			delivery.NextRetryAt = nil
+		} else {
+			delivery.Status = deliveryFailed
+			next := nextRetryAt(delivery.RetryCount, retryAfter)
+			delivery.NextRetryAt = &next
+		}
+	}
+	if err := d.s.db.WithContext(ctx).Save(delivery).Error; err != nil {
+		d.s.log.Warn("failed to save delivery retry", "id", delivery.ID, "error", err)
+	}
 }
 
 // moveToDeadLetter mirrors DeliveryDeadLetterService.MoveToDeadLetterAsync.
@@ -293,6 +333,7 @@ func (d *deliveryService) healthCheck(ctx context.Context) error {
 		"delivered", counts[deliverySent],
 		"failed", counts[deliveryFailed],
 		"pending", counts[deliveryPending]+counts[deliveryProcessing],
+		"exhausted", counts[deliveryExhaustedRetries],
 		"dead_letters", deadLetters,
 		"pending_older_than_hour", pendingOld,
 	)
@@ -411,7 +452,8 @@ func (d *deliveryService) sendAccept(ctx context.Context, signActor *store.Publi
 
 func shouldRetryStatus(status int) bool {
 	switch status {
-	case http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
+	case 0, // transport-level failure (DNS, dial, TLS, SSRF guard): retry with backoff
+		http.StatusRequestTimeout, http.StatusTooManyRequests, http.StatusInternalServerError,
 		http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
 		return true
 	}

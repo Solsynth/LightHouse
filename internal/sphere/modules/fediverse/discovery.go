@@ -358,31 +358,42 @@ func (d *discoveryService) searchActors(ctx context.Context, query string, limit
 		return nil, err
 	}
 	if !includeRemote || len(actors) > 0 {
+		if includeRemote && len(actors) > 0 {
+			d.s.log.Info("remote actor resolution skipped; local mirrors matched",
+				"query", query, "count", len(actors))
+		}
 		return actors, nil
 	}
 
 	if strings.HasPrefix(query, "https://") {
-		if actor, err := d.getOrCreateActor(ctx, query, "", nil); err == nil {
-			return []store.PublisherEntity{*actor}, nil
+		actor, err := d.getOrCreateActor(ctx, query, "", nil)
+		if err != nil {
+			d.s.log.Warn("failed to resolve remote actor URL", "query", query, "error", err)
+			return actors, nil
 		}
-		return actors, nil
+		return []store.PublisherEntity{*actor}, nil
 	}
 	if handle, domain, ok := splitHandle(query); ok && !strings.EqualFold(domain, d.s.domain) {
-		if uri := d.resolveWebFinger(ctx, handle, domain); uri != "" {
-			if actor, err := d.getOrCreateActor(ctx, uri, handle, nil); err == nil {
-				return []store.PublisherEntity{*actor}, nil
-			}
+		uri, err := d.resolveWebFinger(ctx, handle, domain)
+		if err != nil {
+			d.s.log.Warn("webfinger lookup failed", "query", query, "domain", domain, "error", err)
+		} else if uri == "" {
+			d.s.log.Warn("webfinger returned no ActivityPub self link", "query", query, "domain", domain)
+		} else if actor, err := d.getOrCreateActor(ctx, uri, handle, nil); err != nil {
+			d.s.log.Warn("failed to fetch remote actor document", "query", query, "uri", uri, "error", err)
+		} else {
+			return []store.PublisherEntity{*actor}, nil
 		}
 	}
 	return actors, nil
 }
 
-func (d *discoveryService) resolveWebFinger(ctx context.Context, username, domain string) string {
+func (d *discoveryService) resolveWebFinger(ctx context.Context, username, domain string) (string, error) {
 	target := "https://" + domain + "/.well-known/webfinger?resource=acct:" +
 		url.QueryEscape(username) + "%40" + url.QueryEscape(domain)
 	document, err := d.fetchDocument(ctx, target, nil)
 	if err != nil {
-		return ""
+		return "", err
 	}
 	for _, raw := range getObjects(document, "links") {
 		link, ok := raw.(map[string]any)
@@ -390,10 +401,10 @@ func (d *discoveryService) resolveWebFinger(ctx context.Context, username, domai
 			continue
 		}
 		if getString(link, "rel") == "self" && strings.Contains(getString(link, "type"), "activity+json") {
-			return getString(link, "href")
+			return getString(link, "href"), nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func splitHandle(value string) (username, domain string, ok bool) {

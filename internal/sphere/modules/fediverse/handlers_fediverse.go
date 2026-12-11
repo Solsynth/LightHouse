@@ -33,7 +33,10 @@ func (s *server) handleActorLookup(c *gin.Context) {
 			Where("lower(username) = ? AND lower(instance_domain) = ?", strings.ToLower(username), strings.ToLower(domain)).
 			First(&actor).Error
 		if err != nil {
-			uri := s.discovery.resolveWebFinger(ctx, username, domain)
+			uri, wfErr := s.discovery.resolveWebFinger(ctx, username, domain)
+			if wfErr != nil {
+				s.log.Warn("webfinger lookup failed", "username", username, "domain", domain, "error", wfErr)
+			}
 			if uri == "" {
 				httpx.Fail(c, errsActorNotFound())
 				return

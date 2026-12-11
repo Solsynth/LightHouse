@@ -52,8 +52,22 @@ func (k *keyService) getServerKey() (*serverKeyData, error) {
 	if data, err := os.ReadFile(k.path); err == nil {
 		var key serverKeyData
 		if err := json.Unmarshal(data, &key); err == nil && key.PrivateKeyPEM != "" && key.PublicKeyPEM != "" {
-			if key.KeyID == "" {
+			// Reconcile the key id: the formula changed across builds (and the
+			// C# service wrote a different one). A stale id points at a URL
+			// that may no longer exist, and remote servers that cannot resolve
+			// it reject every signed request. The key material is unchanged,
+			// so re-pointing the id only forces them to refetch the key.
+			if key.KeyID != k.keyID {
+				k.log.Warn("server signing key has a stale key id; updating it",
+					"old", key.KeyID, "new", k.keyID)
 				key.KeyID = k.keyID
+				if raw, marshalErr := json.Marshal(&key); marshalErr == nil {
+					if writeErr := os.WriteFile(k.path, raw, 0o600); writeErr != nil {
+						k.log.Error("failed to persist reconciled server signing key", "path", k.path, "error", writeErr)
+						// Keep the in-memory key; signatures stay correct for
+						// this process even if the file could not be rewritten.
+					}
+				}
 			}
 			k.cached = &key
 			return k.cached, nil
