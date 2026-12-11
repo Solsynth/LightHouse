@@ -21,6 +21,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/discovery"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
@@ -64,7 +65,9 @@ func New(base *config.Base) (*Client, error) {
 	if target == "" {
 		return nil, errors.New("confighub: no blade gRPC target configured")
 	}
-	conn, err := grpcclient.Dial(target)
+	// DialTarget forces bare host:port targets to the dns scheme: RFC 3986
+	// parses "blade:5000" as scheme "blade", which breaks name resolution.
+	conn, err := grpcclient.Dial(discovery.DialTarget(target))
 	if err != nil {
 		return nil, fmt.Errorf("confighub: dial %s: %w", target, err)
 	}
