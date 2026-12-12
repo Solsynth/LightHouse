@@ -71,6 +71,7 @@ func (s *server) handleActorPosts(c *gin.Context) {
 	}
 	ctx := c.Request.Context()
 	publisher := store.PublisherToModel(actor)
+	offset, take := parseOffsetTake(c, 20)
 
 	var posts []store.PostEntity
 	if err := s.db.WithContext(ctx).
@@ -83,13 +84,14 @@ func (s *server) handleActorPosts(c *gin.Context) {
 	var boosts []store.BoostEntity
 	_ = s.db.WithContext(ctx).Where("publisher_id = ?", actor.ID).Find(&boosts).Error
 
-	// The C# action also pulled the actor's remote outbox and merged it in.
-	// Lighthouse only returns locally mirrored posts; remote-only entries are
-	// not synthesised here.
+	seenURI := make(map[string]struct{}, len(posts)+len(boosts))
 	items := make([]model.Post, 0, len(posts)+len(boosts))
 	for i := range posts {
 		post := store.PostToModel(&posts[i])
 		post.Publisher = &publisher
+		if post.FediverseURI != nil && *post.FediverseURI != "" {
+			seenURI[*post.FediverseURI] = struct{}{}
+		}
 		items = append(items, post)
 	}
 	for i := range boosts {
@@ -101,10 +103,29 @@ func (s *server) handleActorPosts(c *gin.Context) {
 		}
 		post := store.PostToModel(&boosted)
 		post.Publisher = &publisher
+		if post.FediverseURI != nil && *post.FediverseURI != "" {
+			if _, exists := seenURI[*post.FediverseURI]; exists {
+				continue
+			}
+			seenURI[*post.FediverseURI] = struct{}{}
+		}
 		items = append(items, post)
 	}
+
+	remotePosts := s.fetchRemoteOutboxPosts(ctx, actor, publisher, offset+take)
+	for _, remote := range remotePosts {
+		if remote.FediverseURI != nil && *remote.FediverseURI != "" {
+			if _, exists := seenURI[*remote.FediverseURI]; exists {
+				continue
+			}
+			seenURI[*remote.FediverseURI] = struct{}{}
+		}
+		items = append(items, remote)
+	}
+
+	sortPostsByTimeDesc(items)
+
 	total := int64(len(items))
-	offset, take := parseOffsetTake(c, 20)
 	start := offset
 	if start > len(items) {
 		start = len(items)

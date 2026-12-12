@@ -238,6 +238,25 @@ func (k *keyService) resolvePublicKey(ctx context.Context, keyID, actorURI strin
 	return publicPEM, nil
 }
 
+// refreshPublicKey bypasses the local key cache, fetches the key document from
+// keyID, and updates the cached rows. Used when signature verification fails
+// against a potentially rotated remote key.
+func (k *keyService) refreshPublicKey(ctx context.Context, keyID, actorURI string) (string, error) {
+	publicPEM, err := k.fetchPublicKeyDocument(ctx, keyID)
+	if err != nil {
+		return "", err
+	}
+	var publisherID *uuid.UUID
+	var actor store.PublisherEntity
+	if actorErr := k.db.WithContext(ctx).Unscoped().Where("uri = ?", actorURI).First(&actor).Error; actorErr == nil {
+		publisherID = &actor.ID
+		actor.PublicKey = &publicPEM
+		_ = k.db.WithContext(ctx).Unscoped().Model(&actor).Update("public_key", publicPEM).Error
+	}
+	k.storeRemoteKey(ctx, keyID, publicPEM, publisherID)
+	return publicPEM, nil
+}
+
 func (k *keyService) fetchPublicKeyDocument(ctx context.Context, keyID string) (string, error) {
 	if err := validateOutboundURL(keyID); err != nil {
 		return "", err
@@ -245,6 +264,12 @@ func (k *keyService) fetchPublicKeyDocument(ctx context.Context, keyID string) (
 	req, err := newActivityRequest(ctx, keyID)
 	if err != nil {
 		return "", err
+	}
+	// Sign key fetches with the server key so Authorized Fetch instances
+	// (e.g. Mastodon with AUTHORIZED_FETCH=true, GoToSocial) serve the actor
+	// document instead of returning 401.
+	if serverKey, keyErr := k.getServerKey(); keyErr == nil && serverKey != nil && serverKey.PrivateKeyPEM != "" {
+		_ = signHTTPRequest(req, nil, serverKey.KeyID, serverKey.PrivateKeyPEM, false)
 	}
 	client := newSafeClient()
 	resp, err := client.Do(req)
@@ -265,6 +290,20 @@ func (k *keyService) fetchPublicKeyDocument(ctx context.Context, keyID string) (
 	if key := getObject(document, "publicKey"); key != nil {
 		if pem := getString(key, "publicKeyPem"); pem != "" {
 			return pem, nil
+		}
+	}
+	for _, field := range []string{"assertionMethod", "verificationMethod"} {
+		for _, raw := range getObjects(document, field) {
+			method, ok := raw.(map[string]any)
+			if !ok {
+				continue
+			}
+			if id := getString(method, "id"); id != "" && id != keyID {
+				continue
+			}
+			if pem := getString(method, "publicKeyPem"); pem != "" {
+				return pem, nil
+			}
 		}
 	}
 	return "", errors.New("key document has no publicKeyPem")

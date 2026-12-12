@@ -36,7 +36,13 @@ func (s *server) processInbox(ctx context.Context, r *http.Request, body []byte,
 
 	valid, actorURI, err := s.verifyIncoming(r, body)
 	if err != nil || !valid || actorURI == "" {
-		s.log.Warn("inbox signature rejected", "type", activityType, "error", err)
+		s.log.Warn("inbox signature rejected",
+			"type", activityType,
+			"host", r.Host,
+			"target", requestTarget(r),
+			"has_sig_input", r.Header.Get("Signature-Input") != "",
+			"error", err,
+		)
 		return inboxRejected
 	}
 
@@ -188,15 +194,22 @@ func (s *server) handleFollow(ctx context.Context, actorURI string, activity map
 }
 
 func (s *server) handleAccept(ctx context.Context, actorURI string, activity map[string]any) inboxResult {
-	object := getObject(activity, "object")
-	if object == nil {
-		return inboxBadRequest
+	var followActorURI string
+	if object := getObject(activity, "object"); object != nil {
+		if getString(object, "type") != "Follow" {
+			return inboxSuccess
+		}
+		// In Accept(Follow), object.actor is our local follower and
+		// object.object is the remote actor accepting the follow.
+		followActorURI = getString(object, "actor")
+	} else if objectURI := getString(activity, "object"); objectURI != "" {
+		// Some implementations send the Follow activity URI as a string
+		// (e.g. "https://<domain>/activitypub/actors/<name>/follows/<uuid>").
+		if idx := strings.Index(objectURI, "/follows/"); idx > 0 {
+			followActorURI = objectURI[:idx]
+		}
 	}
-	if getString(object, "type") != "Follow" {
-		return inboxSuccess
-	}
-	followObjectURI := getString(object, "object")
-	if followObjectURI == "" {
+	if followActorURI == "" {
 		return inboxBadRequest
 	}
 	actor, err := s.resolveOrCreateActor(ctx, actorURI)
@@ -204,7 +217,7 @@ func (s *server) handleAccept(ctx context.Context, actorURI string, activity map
 		return inboxBadRequest
 	}
 	var local store.PublisherEntity
-	if err := s.db.WithContext(ctx).Where("uri = ?", followObjectURI).First(&local).Error; err != nil {
+	if err := s.db.WithContext(ctx).Where("uri = ?", followActorURI).First(&local).Error; err != nil {
 		return inboxNotFound
 	}
 	now := time.Now().UTC()

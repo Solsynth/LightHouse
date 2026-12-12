@@ -133,6 +133,23 @@ func (d *discoveryService) getOrCreateActor(ctx context.Context, actorURI, usern
 	if err != nil {
 		return nil, err
 	}
+	// Profile URLs like https://floss.social/@zenbrowser redirect or return an
+	// actor document whose canonical "id" is https://floss.social/users/zenbrowser.
+	// Store the canonical id (when on the same host) so inbox activities and
+	// subscriptions match the same row.
+	if canonicalID := getString(document, "id"); canonicalID != "" && canonicalID != actorURI {
+		if canonParsed, parseErr := url.Parse(canonicalID); parseErr == nil &&
+			canonParsed.Scheme == "https" && strings.EqualFold(canonParsed.Host, parsed.Host) {
+			actorURI = canonicalID
+			if row, lookupErr := d.actorByURI(ctx, actorURI); lookupErr == nil {
+				if row.DeletedAt.Valid {
+					row.DeletedAt = gorm.DeletedAt{}
+					_ = d.s.db.WithContext(ctx).Unscoped().Save(row).Error
+				}
+				return row, nil
+			}
+		}
+	}
 	if username == "" {
 		username = getString(document, "preferredUsername")
 	}

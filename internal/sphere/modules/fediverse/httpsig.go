@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/pem"
@@ -39,14 +41,16 @@ type signatureHeader struct {
 
 func parseSignatureHeader(raw string) (*signatureHeader, error) {
 	parts := map[string]string{}
-	for _, chunk := range strings.Split(raw, ",") {
+	for _, chunk := range splitOutsideQuotes(raw, ',') {
 		pair := strings.SplitN(chunk, "=", 2)
 		key := strings.ToLower(strings.TrimSpace(pair[0]))
 		value := ""
 		if len(pair) == 2 {
 			value = strings.Trim(strings.TrimSpace(pair[1]), `"`)
 		}
-		parts[key] = value
+		if key != "" {
+			parts[key] = value
+		}
 	}
 	encoded := parts["signature"]
 	if encoded == "" {
@@ -83,9 +87,17 @@ func parseSignatureHeader(raw string) (*signatureHeader, error) {
 	}, nil
 }
 
-// verifyIncoming validates an inbox request and returns the actor URI the
-// signature belongs to.
+// verifyIncoming validates an inbox request (supporting both RFC 9421 HTTP
+// Message Signatures and draft-cavage) and returns the actor URI the signature
+// belongs to.
 func (s *server) verifyIncoming(r *http.Request, body []byte) (bool, string, error) {
+	if r.Header.Get("Signature-Input") != "" && r.Header.Get("Signature") != "" {
+		return s.verifyIncomingRFC9421(r, body)
+	}
+	return s.verifyIncomingCavage(r, body)
+}
+
+func (s *server) verifyIncomingCavage(r *http.Request, body []byte) (bool, string, error) {
 	raw := r.Header.Get("Signature")
 	if raw == "" {
 		return false, "", errors.New("request is missing the Signature header")
@@ -122,17 +134,465 @@ func (s *server) verifyIncoming(r *http.Request, body []byte) (bool, string, err
 		}
 	}
 
-	publicKey, err := s.keys.resolvePublicKey(context.Background(), signature.KeyID, actorURI)
+	ctx := r.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	publicKey, err := s.keys.resolvePublicKey(ctx, signature.KeyID, actorURI)
 	if err != nil {
 		return false, "", err
 	}
-	signingString := signingString(r.Method, signature.Headers, requestTarget(r), r.Host,
-		r.Header.Get("Date"), r.Header.Get("Digest"), r.Header.Get("Content-Type"),
-		signature.Created, signature.Expires)
-	if err := verifyRSA(publicKey, signingString, signature.Signature); err != nil {
+
+	verifyWithKey := func(pemKey string) error {
+		var lastErr error
+		for _, host := range candidateHosts(r, s.domain) {
+			base := signingStringForRequest(r, signature.Headers, host, signature.Created, signature.Expires)
+			if err := verifySignatureWithAlgorithm(pemKey, signature.Algorithm, base, signature.Signature); err == nil {
+				return nil
+			} else {
+				lastErr = err
+			}
+		}
+		return lastErr
+	}
+
+	if err := verifyWithKey(publicKey); err != nil {
+		// The remote actor may have rotated its key since we cached it.
+		if refreshed, refreshErr := s.keys.refreshPublicKey(ctx, signature.KeyID, actorURI); refreshErr == nil && refreshed != "" && refreshed != publicKey {
+			if retryErr := verifyWithKey(refreshed); retryErr == nil {
+				return true, actorURI, nil
+			}
+		}
 		return false, "", err
 	}
 	return true, actorURI, nil
+}
+
+// ---- RFC 9421 HTTP Message Signatures -------------------------------------
+
+type rfc9421Input struct {
+	Label      string
+	Components []string
+	RawParams  string // exact "(...);..." substring for "@signature-params"
+	KeyID      string
+	Algorithm  string
+	Created    string
+	Expires    string
+}
+
+func (s *server) verifyIncomingRFC9421(r *http.Request, body []byte) (bool, string, error) {
+	inputs, err := parseSignatureInputs(r.Header.Values("Signature-Input"))
+	if err != nil || len(inputs) == 0 {
+		if err == nil {
+			err = errors.New("Signature-Input header is empty")
+		}
+		return false, "", err
+	}
+	sigs, err := parseRFC9421Signatures(r.Header.Values("Signature"))
+	if err != nil || len(sigs) == 0 {
+		if err == nil {
+			err = errors.New("Signature header has no valid RFC 9421 byte sequences")
+		}
+		return false, "", err
+	}
+
+	var chosen *rfc9421Input
+	var sigBytes []byte
+	for i := range inputs {
+		if rawSig, ok := sigs[inputs[i].Label]; ok && inputs[i].KeyID != "" {
+			chosen = &inputs[i]
+			sigBytes = rawSig
+			break
+		}
+	}
+	if chosen == nil {
+		return false, "", errors.New("no matching labeled RFC 9421 signature with keyid found")
+	}
+
+	actorURI := strings.Split(chosen.KeyID, "#")[0]
+	if actorURI == "" {
+		return false, "", errors.New("signature keyid has no actor URI")
+	}
+
+	covered := make(map[string]bool, len(chosen.Components))
+	for _, comp := range chosen.Components {
+		covered[comp] = true
+	}
+	if !covered["@method"] && !covered["@request-target"] {
+		return false, "", errors.New("RFC 9421 signature must cover @method or @request-target")
+	}
+	if !covered["@authority"] && !covered["@target-uri"] && !covered["host"] {
+		return false, "", errors.New("RFC 9421 signature must cover @authority, @target-uri, or host")
+	}
+
+	clockCheck := &signatureHeader{Created: chosen.Created, Expires: chosen.Expires}
+	if err := verifySignatureClock(r, clockCheck); err != nil {
+		return false, "", err
+	}
+	if len(body) > 0 {
+		switch {
+		case covered["content-digest"]:
+			if err := verifyContentDigest(r.Header.Get("Content-Digest"), body); err != nil {
+				return false, "", err
+			}
+		case covered["digest"]:
+			if err := verifyDigest(r.Header.Get("Digest"), body); err != nil {
+				return false, "", err
+			}
+		default:
+			return false, "", errors.New("RFC 9421 signature on request with body must cover content-digest or digest")
+		}
+	}
+
+	ctx := r.Context()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	publicKey, err := s.keys.resolvePublicKey(ctx, chosen.KeyID, actorURI)
+	if err != nil {
+		return false, "", err
+	}
+
+	schemes := []string{"https"}
+	if proto := strings.ToLower(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto"))); proto == "http" {
+		schemes = append(schemes, "http")
+	} else if r.TLS == nil && !strings.HasPrefix(s.baseURL, "https://") {
+		schemes = []string{"http", "https"}
+	}
+
+	verifyWithKey := func(pemKey string) error {
+		var lastErr error
+		for _, host := range candidateHosts(r, s.domain) {
+			for _, scheme := range schemes {
+				base, baseErr := rfc9421SignatureBase(r, chosen, host, scheme)
+				if baseErr != nil {
+					lastErr = baseErr
+					continue
+				}
+				if err := verifySignatureWithAlgorithm(pemKey, chosen.Algorithm, base, sigBytes); err == nil {
+					return nil
+				} else {
+					lastErr = err
+				}
+			}
+		}
+		return lastErr
+	}
+
+	if err := verifyWithKey(publicKey); err != nil {
+		if refreshed, refreshErr := s.keys.refreshPublicKey(ctx, chosen.KeyID, actorURI); refreshErr == nil && refreshed != "" && refreshed != publicKey {
+			if retryErr := verifyWithKey(refreshed); retryErr == nil {
+				return true, actorURI, nil
+			}
+		}
+		return false, "", err
+	}
+	return true, actorURI, nil
+}
+
+func parseSignatureInputs(values []string) ([]rfc9421Input, error) {
+	var result []rfc9421Input
+	for _, header := range values {
+		for _, member := range splitOutsideQuotes(header, ',') {
+			member = strings.TrimSpace(member)
+			if member == "" {
+				continue
+			}
+			eq := strings.IndexByte(member, '=')
+			if eq <= 0 {
+				continue
+			}
+			label := strings.TrimSpace(member[:eq])
+			rawParams := strings.TrimSpace(member[eq+1:])
+			if !strings.HasPrefix(rawParams, "(") {
+				continue
+			}
+			closeIdx := findMatchingParen(rawParams)
+			if closeIdx < 0 {
+				return nil, fmt.Errorf("malformed Signature-Input inner list for %q", label)
+			}
+			inner := rawParams[1:closeIdx]
+			paramTail := rawParams[closeIdx+1:]
+
+			components := parseInnerListComponents(inner)
+			entry := rfc9421Input{
+				Label:      label,
+				Components: components,
+				RawParams:  rawParams,
+			}
+			for _, part := range splitOutsideQuotes(paramTail, ';') {
+				part = strings.TrimSpace(part)
+				if part == "" {
+					continue
+				}
+				kv := strings.SplitN(part, "=", 2)
+				if len(kv) != 2 {
+					continue
+				}
+				k := strings.ToLower(strings.TrimSpace(kv[0]))
+				v := strings.Trim(strings.TrimSpace(kv[1]), `"`)
+				switch k {
+				case "keyid":
+					entry.KeyID = v
+				case "alg":
+					entry.Algorithm = strings.ToLower(v)
+				case "created":
+					entry.Created = v
+				case "expires":
+					entry.Expires = v
+				}
+			}
+			result = append(result, entry)
+		}
+	}
+	return result, nil
+}
+
+func parseRFC9421Signatures(values []string) (map[string][]byte, error) {
+	result := map[string][]byte{}
+	for _, header := range values {
+		for _, member := range splitOutsideQuotes(header, ',') {
+			member = strings.TrimSpace(member)
+			if member == "" {
+				continue
+			}
+			eq := strings.IndexByte(member, '=')
+			if eq <= 0 {
+				continue
+			}
+			label := strings.TrimSpace(member[:eq])
+			val := strings.TrimSpace(member[eq+1:])
+			// Strip optional structured-field parameters after the closing ':'.
+			if !strings.HasPrefix(val, ":") {
+				continue
+			}
+			end := strings.IndexByte(val[1:], ':')
+			if end < 0 {
+				return nil, fmt.Errorf("malformed RFC 9421 signature byte sequence for %q", label)
+			}
+			encoded := val[1 : 1+end]
+			decoded, err := base64.StdEncoding.DecodeString(encoded)
+			if err != nil {
+				return nil, fmt.Errorf("RFC 9421 signature %q is not valid base64: %w", label, err)
+			}
+			result[label] = decoded
+		}
+	}
+	return result, nil
+}
+
+func rfc9421SignatureBase(r *http.Request, input *rfc9421Input, host, scheme string) (string, error) {
+	lines := make([]string, 0, len(input.Components)+1)
+	for _, comp := range input.Components {
+		var value string
+		switch comp {
+		case "@method":
+			value = strings.ToUpper(r.Method)
+		case "@authority":
+			value = strings.ToLower(host)
+		case "@scheme":
+			value = strings.ToLower(scheme)
+		case "@path":
+			path := r.URL.EscapedPath()
+			if path == "" {
+				path = "/"
+			}
+			value = path
+		case "@query":
+			value = "?" + r.URL.RawQuery
+		case "@request-target":
+			value = requestTarget(r)
+		case "@target-uri":
+			value = strings.ToLower(scheme) + "://" + host + requestTarget(r)
+		default:
+			if strings.HasPrefix(comp, "@") {
+				return "", fmt.Errorf("unsupported RFC 9421 derived component %q", comp)
+			}
+			value = headerValueForSigning(r, comp, host)
+		}
+		lines = append(lines, `"`+comp+`": `+value)
+	}
+	lines = append(lines, `"@signature-params": `+input.RawParams)
+	return strings.Join(lines, "\n"), nil
+}
+
+func verifyContentDigest(header string, body []byte) error {
+	if header == "" {
+		return errors.New("Content-Digest header is required for a request with a body")
+	}
+	for _, member := range splitOutsideQuotes(header, ',') {
+		member = strings.TrimSpace(member)
+		eq := strings.IndexByte(member, '=')
+		if eq <= 0 {
+			continue
+		}
+		alg := strings.ToLower(strings.TrimSpace(member[:eq]))
+		val := strings.TrimSpace(member[eq+1:])
+		if !strings.HasPrefix(val, ":") {
+			continue
+		}
+		end := strings.IndexByte(val[1:], ':')
+		if end < 0 {
+			continue
+		}
+		expected := val[1 : 1+end]
+		switch alg {
+		case "sha-256":
+			sum := sha256.Sum256(body)
+			if expected != base64.StdEncoding.EncodeToString(sum[:]) {
+				return errors.New("Content-Digest sha-256 mismatch")
+			}
+			return nil
+		case "sha-512":
+			sum := sha512.Sum512(body)
+			if expected != base64.StdEncoding.EncodeToString(sum[:]) {
+				return errors.New("Content-Digest sha-512 mismatch")
+			}
+			return nil
+		}
+	}
+	return errors.New("Content-Digest header has no supported sha-256 or sha-512 digest")
+}
+
+func splitOutsideQuotes(s string, sep byte) []string {
+	var parts []string
+	start := 0
+	inQuotes := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && inQuotes {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if c == sep && !inQuotes {
+			parts = append(parts, s[start:i])
+			start = i + 1
+		}
+	}
+	parts = append(parts, s[start:])
+	return parts
+}
+
+func findMatchingParen(s string) int {
+	inQuotes := false
+	escaped := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if escaped {
+			escaped = false
+			continue
+		}
+		if c == '\\' && inQuotes {
+			escaped = true
+			continue
+		}
+		if c == '"' {
+			inQuotes = !inQuotes
+			continue
+		}
+		if c == ')' && !inQuotes {
+			return i
+		}
+	}
+	return -1
+}
+
+func parseInnerListComponents(inner string) []string {
+	var result []string
+	i := 0
+	for i < len(inner) {
+		for i < len(inner) && (inner[i] == ' ' || inner[i] == '\t') {
+			i++
+		}
+		if i >= len(inner) {
+			break
+		}
+		if inner[i] == '"' {
+			i++
+			start := i
+			for i < len(inner) && inner[i] != '"' {
+				if inner[i] == '\\' && i+1 < len(inner) {
+					i += 2
+					continue
+				}
+				i++
+			}
+			comp := strings.ToLower(inner[start:i])
+			if i < len(inner) && inner[i] == '"' {
+				i++
+			}
+			// Skip any component parameters (e.g. ;sf, ;bs) for now.
+			for i < len(inner) && inner[i] != ' ' && inner[i] != '\t' {
+				i++
+			}
+			result = append(result, comp)
+		} else {
+			for i < len(inner) && inner[i] != ' ' && inner[i] != '\t' {
+				i++
+			}
+		}
+	}
+	return result
+}
+
+func candidateHosts(r *http.Request, domain string) []string {
+	var hosts []string
+	add := func(h string) {
+		h = strings.TrimSpace(h)
+		if h == "" {
+			return
+		}
+		for _, existing := range hosts {
+			if strings.EqualFold(existing, h) {
+				return
+			}
+		}
+		hosts = append(hosts, h)
+	}
+	add(r.Host)
+	add(domain)
+	return hosts
+}
+
+func headerValueForSigning(r *http.Request, name, host string) string {
+	lower := strings.ToLower(name)
+	switch lower {
+	case "host":
+		return host
+	case "content-length":
+		if values := r.Header.Values("Content-Length"); len(values) > 0 {
+			return joinTrimmed(values)
+		}
+		if r.ContentLength >= 0 {
+			return strconv.FormatInt(r.ContentLength, 10)
+		}
+		return ""
+	default:
+		return joinTrimmed(r.Header.Values(name))
+	}
+}
+
+func joinTrimmed(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+	if len(values) == 1 {
+		return strings.TrimSpace(values[0])
+	}
+	trimmed := make([]string, len(values))
+	for i, v := range values {
+		trimmed[i] = strings.TrimSpace(v)
+	}
+	return strings.Join(trimmed, ", ")
 }
 
 func verifySignatureClock(r *http.Request, signature *signatureHeader) error {
@@ -205,27 +665,23 @@ func requestTarget(r *http.Request) string {
 	return target
 }
 
-func signingString(method string, headers []string, target, host, date, digest, contentType, created, expires string) string {
+func signingStringForRequest(r *http.Request, headers []string, host, created, expires string) string {
 	lines := make([]string, 0, len(headers))
+	target := requestTarget(r)
 	for _, header := range headers {
+		lower := strings.ToLower(header)
 		var value string
-		switch strings.ToLower(header) {
+		switch lower {
 		case "(request-target)":
-			value = strings.ToLower(method) + " " + target
-		case "host":
-			value = host
-		case "date":
-			value = date
-		case "digest":
-			value = digest
-		case "content-type":
-			value = contentType
+			value = strings.ToLower(r.Method) + " " + target
 		case "(created)":
 			value = created
 		case "(expires)":
 			value = expires
+		default:
+			value = headerValueForSigning(r, lower, host)
 		}
-		lines = append(lines, strings.ToLower(header)+": "+value)
+		lines = append(lines, lower+": "+value)
 	}
 	return strings.Join(lines, "\n")
 }
@@ -233,6 +689,10 @@ func signingString(method string, headers []string, target, host, date, digest, 
 // signRequest signs an outbound request the way HttpSignature.SignRequestAsync
 // does. The body must be the exact bytes that will be sent.
 func (s *server) signRequest(req *http.Request, body []byte, keyID, privatePEM string, includeDigest bool) error {
+	return signHTTPRequest(req, body, keyID, privatePEM, includeDigest)
+}
+
+func signHTTPRequest(req *http.Request, body []byte, keyID, privatePEM string, includeDigest bool) error {
 	now := time.Now().UTC()
 	req.Header.Set("Date", now.Format(http.TimeFormat))
 	req.Header.Set("Host", req.URL.Host)
@@ -250,8 +710,7 @@ func (s *server) signRequest(req *http.Request, body []byte, keyID, privatePEM s
 		headers = append(headers, "content-type")
 	}
 
-	base := signingString(req.Method, headers, requestTarget(req), req.Host,
-		req.Header.Get("Date"), req.Header.Get("Digest"), req.Header.Get("Content-Type"), "", "")
+	base := signingStringForRequest(req, headers, req.Host, "", "")
 
 	privateKey, err := parsePrivateKeyPEM(privatePEM)
 	if err != nil {
@@ -283,6 +742,39 @@ func (s *server) signRequestAs(ctx context.Context, req *http.Request, body []by
 }
 
 // ---- crypto helpers -------------------------------------------------------
+
+func verifySignatureWithAlgorithm(publicKeyPEM, algorithm, base string, signature []byte) error {
+	pub, err := parseAnyPublicKeyPEM(publicKeyPEM)
+	if err != nil {
+		return err
+	}
+	alg := strings.ToLower(strings.TrimSpace(algorithm))
+	switch key := pub.(type) {
+	case *rsa.PublicKey:
+		switch alg {
+		case "", "rsa-sha256", "rsa-v1_5-sha256", "hs2019":
+			return verifyRSABytes(key, base, signature)
+		case "rsa-pss-sha512":
+			sum := sha512.Sum512([]byte(base))
+			if err := rsa.VerifyPSS(key, crypto.SHA512, sum[:], signature, &rsa.PSSOptions{SaltLength: rsa.PSSSaltLengthEqualsHash}); err != nil {
+				return fmt.Errorf("signature verification failed: %w", err)
+			}
+			return nil
+		default:
+			return fmt.Errorf("unsupported RSA signature algorithm %q", algorithm)
+		}
+	case ed25519.PublicKey:
+		if alg != "" && alg != "ed25519" && alg != "hs2019" {
+			return fmt.Errorf("unsupported Ed25519 signature algorithm %q", algorithm)
+		}
+		if !ed25519.Verify(key, []byte(base), signature) {
+			return errors.New("signature verification failed: ed25519 verification error")
+		}
+		return nil
+	default:
+		return fmt.Errorf("unsupported public key type %T", pub)
+	}
+}
 
 func verifyRSA(publicKeyPEM, base string, signature []byte) error {
 	publicKey, err := parsePublicKeyPEM(publicKeyPEM)
@@ -319,7 +811,7 @@ func parsePrivateKeyPEM(value string) (*rsa.PrivateKey, error) {
 	return key, nil
 }
 
-func parsePublicKeyPEM(value string) (*rsa.PublicKey, error) {
+func parseAnyPublicKeyPEM(value string) (any, error) {
 	block, _ := pem.Decode([]byte(value))
 	if block == nil {
 		return nil, errors.New("public key is not PEM encoded")
@@ -334,6 +826,14 @@ func parsePublicKeyPEM(value string) (*rsa.PublicKey, error) {
 		} else {
 			return nil, fmt.Errorf("parse public key: %w", err)
 		}
+	}
+	return parsed, nil
+}
+
+func parsePublicKeyPEM(value string) (*rsa.PublicKey, error) {
+	parsed, err := parseAnyPublicKeyPEM(value)
+	if err != nil {
+		return nil, err
 	}
 	key, ok := parsed.(*rsa.PublicKey)
 	if !ok {
