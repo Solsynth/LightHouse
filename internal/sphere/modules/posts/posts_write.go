@@ -432,6 +432,9 @@ func (h *handler) createPost(c *gin.Context) {
 	if isPublishedNow && len(categorySlugs) == 0 {
 		h.enqueueClassification(ent.ID)
 	}
+	if isPublishedNow {
+		h.enqueueSignals(ent.ID)
+	}
 
 	autoChain := true
 	if request.AutoChain != nil {
@@ -1050,24 +1053,25 @@ func (h *handler) updatePost(c *gin.Context) {
 	if err := h.writePostIndex(ctx, &ent); err != nil {
 		h.log.Warn("posts: index updated post failed", "post", ent.ID, "error", err)
 	}
+	contentChanged := !sameOptionalString(oldTitle, ent.Title) ||
+		!sameOptionalString(oldDescription, ent.Description) ||
+		!sameOptionalString(oldContent, ent.Content) ||
+		!sameOptionalString(oldLanguage, ent.Language) ||
+		oldType != ent.Type || tagsChanged
 	if categoriesChanged {
 		// A human chose the taxonomy for this post; the classifier must not
 		// overwrite it on the next pass.
 		h.discardClassification(ctx, ent.ID)
-	} else {
-		contentChanged := !sameOptionalString(oldTitle, ent.Title) ||
-			!sameOptionalString(oldDescription, ent.Description) ||
-			!sameOptionalString(oldContent, ent.Content) ||
-			!sameOptionalString(oldLanguage, ent.Language) ||
-			oldType != ent.Type || tagsChanged
-		if contentChanged || (!wasPublished && isPublished) {
-			// Invalidate even while the post is a draft: publishing later must
-			// not reuse a label derived from the old text.
-			h.resetClassification(ctx, ent.ID)
-			if isPublished {
-				h.enqueueClassification(ent.ID)
-			}
+	} else if contentChanged || (!wasPublished && isPublished) {
+		// Invalidate even while the post is a draft: publishing later must
+		// not reuse a label derived from the old text.
+		h.resetClassification(ctx, ent.ID)
+		if isPublished {
+			h.enqueueClassification(ent.ID)
 		}
+	}
+	if isPublished && (contentChanged || !wasPublished) {
+		h.enqueueSignals(ent.ID)
 	}
 	post, err := h.hydrateOne(ctx, &ent, h.newViewer(c), false, false)
 	if err != nil {
@@ -1156,6 +1160,7 @@ func (h *handler) softDeletePost(ctx context.Context, ent *store.PostEntity) err
 		return err
 	}
 	h.discardClassification(ctx, ent.ID)
+	h.discardSignals(ctx, ent.ID)
 	h.afterPostDeleted(ctx, ent)
 	return nil
 }
@@ -1329,6 +1334,7 @@ func (h *handler) publishDraft(c *gin.Context) {
 		h.resetClassification(ctx, ent.ID)
 		h.enqueueClassification(ent.ID)
 	}
+	h.enqueueSignals(ent.ID)
 	post, err := h.hydrateOne(ctx, &ent, h.newViewer(c), false, false)
 	if err != nil {
 		httpx.Internal(c)

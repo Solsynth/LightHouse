@@ -98,6 +98,25 @@ maxContentChars = 4000
 # accept every answer.
 confidenceThreshold = 0.4
 
+[posts.signals]
+# Score spam, toxicity, clickbait and quality with Persona's Decisions API.
+# The timeline applies a bounded derank penalty, so low-quality posts lose
+# distribution without being hidden. Requires [services].persona, a Persona
+# agent id, and persona.decisionModel declared with type = "decisions".
+enabled = false
+agentId = "post-signals"
+# Optional billing account. Empty means Persona skips billing for the call.
+accountId = ""
+# How often the backfill refreshes posts whose text or question set changed.
+interval = "15m"
+timeout = "30s"
+# Only posts published inside this window are considered.
+lookbackDays = 30
+batchSize = 50
+concurrency = 2
+# Text sent to Persona is truncated to this many characters.
+maxContentChars = 4000
+
 [analytics]
 # Events are buffered in memory and written in batches. The buffer bounds the
 # memory used when the database is slower than inbound traffic; overflow is

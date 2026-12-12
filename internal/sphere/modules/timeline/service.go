@@ -40,6 +40,15 @@ const (
 	subscriptionBoostBonus            = 1.5
 	personalizationBoostMultiplier    = 3.0
 	discoveryLookbackDays             = 45
+
+	// Post-signal penalties are deliberately bounded: a spammy or low-quality
+	// post loses distribution, but a strong post from a followed publisher can
+	// still surface. The scores come from the Decisions API quality pass.
+	signalSpamPenalty      = 4.0
+	signalToxicityPenalty  = 3.0
+	signalClickbaitPenalty = 1.5
+	signalQualityPenalty   = 1.5
+	signalPenaltyCap       = 6.0
 )
 
 const (
@@ -1256,6 +1265,7 @@ func (s *service) rankPosts(
 	}
 	now := time.Now().UTC()
 	meta := s.rankMeta(ctx, posts)
+	signalPenalties := s.postSignalPenalties(ctx, posts)
 
 	var (
 		personalization map[string]float64
@@ -1291,6 +1301,7 @@ func (s *service) rankPosts(
 				penalty = automatedPostPenalty
 			}
 		}
+		penalty += signalPenalties[posts[i].ID]
 		boost := 0.0
 		if _, ok := subscriptions[posts[i].PublisherID]; ok {
 			boost = subscriptionBoostBonus
@@ -1335,6 +1346,59 @@ func (s *service) rankPosts(
 	}
 
 	return selectRankedPosts(visible, take)
+}
+
+// postSignalPenalties loads the Decisions API quality scores for the candidate
+// page. A missing table or a disabled posts module degrades to no penalty.
+func (s *service) postSignalPenalties(ctx context.Context, posts []model.Post) map[string]float64 {
+	if s == nil || s.db == nil || len(posts) == 0 {
+		return nil
+	}
+	ids := make([]uuid.UUID, 0, len(posts))
+	for i := range posts {
+		if id, err := uuid.Parse(posts[i].ID); err == nil {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	var rows []struct {
+		PostID    uuid.UUID `gorm:"column:post_id"`
+		Spam      float64   `gorm:"column:spam"`
+		Toxicity  float64   `gorm:"column:toxicity"`
+		Clickbait float64   `gorm:"column:clickbait"`
+		Quality   float64   `gorm:"column:quality"`
+	}
+	if err := s.db.WithContext(ctx).Table("post_signals").
+		Select("post_id, spam, toxicity, clickbait, quality").
+		Where("status = ? AND deleted_at IS NULL", store.PostSignalReady).
+		Where("post_id IN ?", ids).
+		Scan(&rows).Error; err != nil {
+		if s.log != nil {
+			s.log.Debug("timeline: post signals unavailable", "error", err)
+		}
+		return nil
+	}
+	out := make(map[string]float64, len(rows))
+	for _, row := range rows {
+		out[row.PostID.String()] = signalPenalty(row.Spam, row.Toxicity, row.Clickbait, row.Quality)
+	}
+	return out
+}
+
+func signalPenalty(spam, toxicity, clickbait, quality float64) float64 {
+	penalty := spam*signalSpamPenalty +
+		toxicity*signalToxicityPenalty +
+		clickbait*signalClickbaitPenalty +
+		(1-quality)*signalQualityPenalty
+	if penalty < 0 {
+		return 0
+	}
+	if penalty > signalPenaltyCap {
+		return signalPenaltyCap
+	}
+	return penalty
 }
 
 // selectRankedPosts picks greedily so the repeat penalties affect the actual

@@ -10,10 +10,10 @@ import (
 	"gorm.io/gorm"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // ModuleID is the module's registry ID.
@@ -42,6 +42,7 @@ func Factory() module.Factory[core.Services] {
 		Models: []any{
 			store.PostEntity{},
 			store.PostClassificationEntity{},
+			store.PostSignalEntity{},
 			store.PostReactionEntity{},
 			store.PostBookmarkEntity{},
 			store.PostWatchPreferenceEntity{},
@@ -94,6 +95,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		gen.RegisterDyPostServiceServer(host.GRPC, &grpcService{h: h})
 	}
 	h.startClassification(ctx)
+	h.startSignals(ctx)
 	h.startConsumers(ctx)
 	h.startJobs(host)
 	return nil
@@ -102,6 +104,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 func (i *instance) Stop(context.Context) error {
 	if i.h != nil {
 		i.h.stopClassification()
+		i.h.stopSignals()
 	}
 	return nil
 }

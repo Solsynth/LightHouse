@@ -32,6 +32,10 @@ func (h *handler) startJobs(host *module.Host[core.Services]) {
 		jobs.Every("posts_classification", h.classifier.interval, h.classifier.backfill)
 		jobs.Now("posts_classification_initial", h.classifier.backfill)
 	}
+	if h.signalizer != nil {
+		jobs.Every("posts_signals", h.signalizer.interval, h.signalizer.backfill)
+		jobs.Now("posts_signals_initial", h.signalizer.backfill)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -262,6 +266,7 @@ func (h *handler) publishScheduledPosts(ctx context.Context) error {
 			h.queuePostLinkPreview(&ent)
 			h.resetClassification(ctx, ent.ID)
 			h.enqueueClassification(ent.ID)
+			h.enqueueSignals(ent.ID)
 		}
 		published++
 	}

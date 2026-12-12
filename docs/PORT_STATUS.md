@@ -169,6 +169,28 @@ changes the taxonomy hash and the backfill retries the post automatically.
 - `GET /api/admin/post-classifications` lists the pass result by status and
   `POST /api/admin/post-classifications/:postId/retry` resets one post.
 
+## Post quality signals (Sphere module)
+
+`internal/sphere/modules/posts` can also score spam, toxicity, clickbait and
+quality through the same Decisions API call path. The pass stores one
+`post_signals` row per post and the timeline applies a bounded derank penalty;
+nothing is hidden and clients need no changes.
+
+- `[posts.signals]` is opt-in and needs `[services].persona`. It sends a
+  structured `state`/`questions` envelope to Persona's decision model and reads
+  the `noul` and `score` answers. `accountId` is optional; empty skips billing.
+- The worker queues new and edited posts, backs off failures, and a periodic
+  backfill refreshes rows when the text or question version changes.
+- Only published top-level public/quiet-public posts with text are scored.
+  Drafts, replies and chains are skipped.
+- The timeline adds at most `signalPenaltyCap` to the existing derank penalty,
+  so spam and low-quality posts lose distribution while a strong post from a
+  followed publisher can still surface. `latest` stays chronological.
+- The raw typed answers, model id and minimum confidence are stored for audit.
+
+Verified: tests cover the typed request, score normalization, refusal handling,
+backfill invalidation and the timeline penalty query.
+
 Verified: `go test ./internal/sphere/...` covers the Persona purpose metadata,
 existing-category attachment, the uncategorized WARN, manual-category
 protection, edit/taxonomy invalidation, the backfill eligibility query, and the

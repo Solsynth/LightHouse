@@ -107,6 +107,38 @@ type PostClassificationEntity struct {
 
 func (PostClassificationEntity) TableName() string { return "post_classifications" }
 
+// PostSignalEntity is the `post_signals` table. One row holds the typed
+// Decisions API answers used by the timeline to derank low-quality posts.
+// A pending row is the cross-replica claim, so one post is not scored twice.
+type PostSignalEntity struct {
+	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	EntityBase
+	PostID          uuid.UUID      `gorm:"column:post_id;type:uuid;uniqueIndex"`
+	Status          int            `gorm:"column:status"`
+	SourceHash      string         `gorm:"column:source_hash"`
+	QuestionVersion string         `gorm:"column:question_version"`
+	Spam            float64        `gorm:"column:spam"`
+	Toxicity        float64        `gorm:"column:toxicity"`
+	Clickbait       float64        `gorm:"column:clickbait"`
+	Quality         float64        `gorm:"column:quality"`
+	Confidence      *float64       `gorm:"column:confidence"`
+	Answers         datatypes.JSON `gorm:"column:answers;type:jsonb"`
+	Model           *string        `gorm:"column:model"`
+	Error           *string        `gorm:"column:error"`
+	Attempts        int            `gorm:"column:attempts"`
+	NextAttemptAt   *time.Time     `gorm:"column:next_attempt_at"`
+	AnalyzedAt      *time.Time     `gorm:"column:analyzed_at"`
+}
+
+func (PostSignalEntity) TableName() string { return "post_signals" }
+
+// PostSignalStatus values are shared by the posts worker and timeline readers.
+const (
+	PostSignalPending = 0
+	PostSignalReady   = 1
+	PostSignalFailed  = 2
+)
+
 // PostReactionEntity is the `post_reactions` table.
 type PostReactionEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
@@ -246,10 +278,10 @@ func (PostFeaturedRecordEntity) TableName() string { return "post_featured_recor
 type PostSponsorBidEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
 	EntityBase
-	PostID    uuid.UUID `gorm:"column:post_id;type:uuid"`
-	AccountID uuid.UUID `gorm:"column:account_id;type:uuid"`
-	Amount    float64   `gorm:"column:amount"`
-	ExpiresAt time.Time `gorm:"column:expires_at"`
+	PostID    uuid.UUID  `gorm:"column:post_id;type:uuid"`
+	AccountID uuid.UUID  `gorm:"column:account_id;type:uuid"`
+	Amount    float64    `gorm:"column:amount"`
+	ExpiresAt time.Time  `gorm:"column:expires_at"`
 	OrderID   *uuid.UUID `gorm:"column:order_id;type:uuid"`
 }
 

@@ -85,3 +85,18 @@ func TestSelectRankedPostsHonoursTakeAndEmptyInput(t *testing.T) {
 		t.Fatalf("take=1 selected %v, want [b]", selectedIDs(got))
 	}
 }
+
+func TestSignalPenaltyBuriesSpamAndLowQuality(t *testing.T) {
+	if got := signalPenalty(0, 0, 0, 1); got != 0 {
+		t.Fatalf("clean post penalty = %v, want 0", got)
+	}
+	if got := signalPenalty(1, 0, 0, 1); math.Abs(got-signalSpamPenalty) > 1e-9 {
+		t.Fatalf("spam penalty = %v, want %v", got, signalSpamPenalty)
+	}
+	if got := signalPenalty(0, 0, 0, 0); math.Abs(got-signalQualityPenalty) > 1e-9 {
+		t.Fatalf("low-quality penalty = %v, want %v", got, signalQualityPenalty)
+	}
+	if got := signalPenalty(1, 1, 1, 0); got != signalPenaltyCap {
+		t.Fatalf("combined penalty = %v, want the cap %v", got, signalPenaltyCap)
+	}
+}

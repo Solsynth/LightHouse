@@ -35,6 +35,22 @@ type PostClassificationConfig struct {
 	ConfidenceThreshold float64 `toml:"confidenceThreshold"`
 }
 
+// PostSignalConfig configures the optional Persona-backed quality pass. It
+// scores spam, toxicity, clickbait and quality so the timeline can derank
+// low-quality posts without hiding them. It uses the Decisions API: Persona's
+// decision model must be declared with type = "decisions".
+type PostSignalConfig struct {
+	Enabled         bool   `toml:"enabled"`
+	AgentID         string `toml:"agentId"`
+	AccountID       string `toml:"accountId"`
+	Interval        string `toml:"interval"`
+	Timeout         string `toml:"timeout"`
+	LookbackDays    int    `toml:"lookbackDays"`
+	BatchSize       int    `toml:"batchSize"`
+	Concurrency     int    `toml:"concurrency"`
+	MaxContentChars int    `toml:"maxContentChars"`
+}
+
 // Config is the Sphere configuration: the shared base plus the sections that
 // only the content service has.
 type Config struct {
@@ -45,6 +61,7 @@ type Config struct {
 		SearchEngineDefault    string                   `toml:"searchEngineDefault"`
 		AutoChainWindowMinutes int                      `toml:"autoChainWindowMinutes"`
 		Classification         PostClassificationConfig `toml:"classification"`
+		Signals                PostSignalConfig         `toml:"signals"`
 	} `toml:"posts"`
 
 	// Analytics controls the append-only event pipeline (views, engagement)
@@ -187,6 +204,25 @@ func applyDefaults(cfg *Config) {
 	if classifier.ConfidenceThreshold == 0 {
 		classifier.ConfidenceThreshold = 0.4
 	}
+	signals := &cfg.Posts.Signals
+	if signals.Interval == "" {
+		signals.Interval = "15m"
+	}
+	if signals.Timeout == "" {
+		signals.Timeout = "30s"
+	}
+	if signals.LookbackDays <= 0 {
+		signals.LookbackDays = 30
+	}
+	if signals.BatchSize <= 0 {
+		signals.BatchSize = 50
+	}
+	if signals.Concurrency <= 0 {
+		signals.Concurrency = 2
+	}
+	if signals.MaxContentChars <= 0 {
+		signals.MaxContentChars = 4000
+	}
 	if cfg.ActivityPubDelivery.MaxRetries <= 0 {
 		cfg.ActivityPubDelivery.MaxRetries = 5
 	}
@@ -286,6 +322,15 @@ func applyEnv(cfg *Config) {
 	config.SetInt("SPHERE_POSTS_CLASSIFICATION_CONCURRENCY", &cfg.Posts.Classification.Concurrency)
 	config.SetInt("SPHERE_POSTS_CLASSIFICATION_MAXCATEGORIES", &cfg.Posts.Classification.MaxCategories)
 	config.SetInt("SPHERE_POSTS_CLASSIFICATION_MAXCONTENTCHARS", &cfg.Posts.Classification.MaxContentChars)
+	config.SetBool("SPHERE_POSTS_SIGNALS_ENABLED", &cfg.Posts.Signals.Enabled)
+	config.SetStr("SPHERE_POSTS_SIGNALS_AGENTID", &cfg.Posts.Signals.AgentID)
+	config.SetStr("SPHERE_POSTS_SIGNALS_ACCOUNTID", &cfg.Posts.Signals.AccountID)
+	config.SetStr("SPHERE_POSTS_SIGNALS_INTERVAL", &cfg.Posts.Signals.Interval)
+	config.SetStr("SPHERE_POSTS_SIGNALS_TIMEOUT", &cfg.Posts.Signals.Timeout)
+	config.SetInt("SPHERE_POSTS_SIGNALS_LOOKBACKDAYS", &cfg.Posts.Signals.LookbackDays)
+	config.SetInt("SPHERE_POSTS_SIGNALS_BATCHSIZE", &cfg.Posts.Signals.BatchSize)
+	config.SetInt("SPHERE_POSTS_SIGNALS_CONCURRENCY", &cfg.Posts.Signals.Concurrency)
+	config.SetInt("SPHERE_POSTS_SIGNALS_MAXCONTENTCHARS", &cfg.Posts.Signals.MaxContentChars)
 }
 
 func validate(cfg *Config) error {
@@ -302,6 +347,44 @@ func validate(cfg *Config) error {
 	}
 	if err := validatePostClassification(&cfg.Posts.Classification); err != nil {
 		return err
+	}
+	if err := validatePostSignals(&cfg.Posts.Signals); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validatePostSignals(cfg *PostSignalConfig) error {
+	if cfg.Enabled {
+		if strings.TrimSpace(cfg.AgentID) == "" {
+			return errMissing("posts.signals.agentId")
+		}
+		// accountId is optional: when empty, Persona skips billing for the call.
+		if strings.TrimSpace(cfg.AccountID) != "" {
+			if _, err := uuid.Parse(strings.TrimSpace(cfg.AccountID)); err != nil {
+				return fmt.Errorf("posts.signals.accountId must be a UUID")
+			}
+		}
+	}
+	interval, err := time.ParseDuration(cfg.Interval)
+	if err != nil || interval <= 0 {
+		return fmt.Errorf("posts.signals.interval must be a positive duration")
+	}
+	timeout, err := time.ParseDuration(cfg.Timeout)
+	if err != nil || timeout <= 0 {
+		return fmt.Errorf("posts.signals.timeout must be a positive duration")
+	}
+	if cfg.LookbackDays <= 0 {
+		return fmt.Errorf("posts.signals.lookbackDays must be positive")
+	}
+	if cfg.BatchSize < 1 || cfg.BatchSize > 200 {
+		return fmt.Errorf("posts.signals.batchSize must be between 1 and 200")
+	}
+	if cfg.Concurrency < 1 || cfg.Concurrency > 8 {
+		return fmt.Errorf("posts.signals.concurrency must be between 1 and 8")
+	}
+	if cfg.MaxContentChars < 256 {
+		return fmt.Errorf("posts.signals.maxContentChars must be at least 256")
 	}
 	return nil
 }
