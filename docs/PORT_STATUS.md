@@ -186,6 +186,10 @@ nothing is hidden and clients need no changes.
 - The timeline adds at most `signalPenaltyCap` to the existing derank penalty,
   so spam and low-quality posts lose distribution while a strong post from a
   followed publisher can still surface. `latest` stays chronological.
+- Featured selection reads the same rows: clearly spammy, toxic, or
+  clickbait-driven posts are excluded, and quality adjusts the engagement
+  score. The featured-id cache is one hour so late signals can still change the
+  day's selection.
 - The raw typed answers, model id and minimum confidence are stored for audit.
 
 Verified: tests cover the typed request, score normalization, refusal handling,

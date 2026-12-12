@@ -18,6 +18,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/postsignals"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/app"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
@@ -40,15 +41,6 @@ const (
 	subscriptionBoostBonus            = 1.5
 	personalizationBoostMultiplier    = 3.0
 	discoveryLookbackDays             = 45
-
-	// Post-signal penalties are deliberately bounded: a spammy or low-quality
-	// post loses distribution, but a strong post from a followed publisher can
-	// still surface. The scores come from the Decisions API quality pass.
-	signalSpamPenalty      = 4.0
-	signalToxicityPenalty  = 3.0
-	signalClickbaitPenalty = 1.5
-	signalQualityPenalty   = 1.5
-	signalPenaltyCap       = 6.0
 )
 
 const (
@@ -1382,23 +1374,9 @@ func (s *service) postSignalPenalties(ctx context.Context, posts []model.Post) m
 	}
 	out := make(map[string]float64, len(rows))
 	for _, row := range rows {
-		out[row.PostID.String()] = signalPenalty(row.Spam, row.Toxicity, row.Clickbait, row.Quality)
+		out[row.PostID.String()] = postsignals.Penalty(row.Spam, row.Toxicity, row.Clickbait, row.Quality)
 	}
 	return out
-}
-
-func signalPenalty(spam, toxicity, clickbait, quality float64) float64 {
-	penalty := spam*signalSpamPenalty +
-		toxicity*signalToxicityPenalty +
-		clickbait*signalClickbaitPenalty +
-		(1-quality)*signalQualityPenalty
-	if penalty < 0 {
-		return 0
-	}
-	if penalty > signalPenaltyCap {
-		return signalPenaltyCap
-	}
-	return penalty
 }
 
 // selectRankedPosts picks greedily so the repeat penalties affect the actual

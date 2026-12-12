@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/postsignals"
 )
 
 func rankedPost(id, publisher string, categories []string, rank float64) rankedCandidate {
@@ -87,16 +88,16 @@ func TestSelectRankedPostsHonoursTakeAndEmptyInput(t *testing.T) {
 }
 
 func TestSignalPenaltyBuriesSpamAndLowQuality(t *testing.T) {
-	if got := signalPenalty(0, 0, 0, 1); got != 0 {
+	if got := postsignals.Penalty(0, 0, 0, 1); got != 0 {
 		t.Fatalf("clean post penalty = %v, want 0", got)
 	}
-	if got := signalPenalty(1, 0, 0, 1); math.Abs(got-signalSpamPenalty) > 1e-9 {
-		t.Fatalf("spam penalty = %v, want %v", got, signalSpamPenalty)
+	if got := postsignals.Penalty(1, 0, 0, 1); math.Abs(got-postsignals.SpamWeight) > 1e-9 {
+		t.Fatalf("spam penalty = %v, want %v", got, postsignals.SpamWeight)
 	}
-	if got := signalPenalty(0, 0, 0, 0); math.Abs(got-signalQualityPenalty) > 1e-9 {
-		t.Fatalf("low-quality penalty = %v, want %v", got, signalQualityPenalty)
+	if got := postsignals.Penalty(0, 0, 0, 0); math.Abs(got-postsignals.QualityWeight) > 1e-9 {
+		t.Fatalf("low-quality penalty = %v, want %v", got, postsignals.QualityWeight)
 	}
-	if got := signalPenalty(1, 1, 1, 0); got != signalPenaltyCap {
-		t.Fatalf("combined penalty = %v, want the cap %v", got, signalPenaltyCap)
+	if got := postsignals.Penalty(1, 1, 1, 0); got != postsignals.PenaltyCap {
+		t.Fatalf("combined penalty = %v, want the cap %v", got, postsignals.PenaltyCap)
 	}
 }

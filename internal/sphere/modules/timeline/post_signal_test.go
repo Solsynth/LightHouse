@@ -11,6 +11,7 @@ import (
 	"gorm.io/gorm"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/postsignals"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
 
@@ -44,8 +45,8 @@ func TestPostSignalPenaltiesReadsReadyRowsOnly(t *testing.T) {
 		{ID: ready.String()},
 		{ID: pending.String()},
 	})
-	if math.Abs(penalties[ready.String()]-signalSpamPenalty) > 1e-9 {
-		t.Fatalf("ready penalty = %v, want %v", penalties[ready.String()], signalSpamPenalty)
+	if math.Abs(penalties[ready.String()]-postsignals.SpamWeight) > 1e-9 {
+		t.Fatalf("ready penalty = %v, want %v", penalties[ready.String()], postsignals.SpamWeight)
 	}
 	if _, ok := penalties[pending.String()]; ok {
 		t.Fatalf("pending row produced a penalty: %v", penalties[pending.String()])

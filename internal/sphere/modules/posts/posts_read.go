@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"sort"
 	"strconv"
@@ -15,13 +16,14 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/postsignals"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 func (h *handler) registerPostReadRoutes(host *module.Host[core.Services]) {
@@ -181,16 +183,34 @@ func (h *handler) featuredPostIDs(ctx context.Context) ([]uuid.UUID, error) {
 		awardScores[row.ID] = row.AwardedScore
 	}
 
+	var signalRows []store.PostSignalEntity
+	h.db.WithContext(ctx).
+		Select("post_id, spam, toxicity, clickbait, quality").
+		Where("status = ?", store.PostSignalReady).
+		Where("post_id IN ?", candidateIDs).
+		Find(&signalRows)
+	signalsByID := make(map[uuid.UUID]store.PostSignalEntity, len(signalRows))
+	for _, row := range signalRows {
+		signalsByID[row.PostID] = row
+	}
+
 	type scored struct {
 		id    uuid.UUID
-		score int
+		score float64
 	}
 	scores := make([]scored, 0, len(candidateIDs))
 	for _, id := range candidateIDs {
-		scores = append(scores, scored{
-			id:    id,
-			score: reactionScores[id] + replyCounts[id] + int(awardScores[id]/10),
-		})
+		engagement := float64(reactionScores[id] + replyCounts[id] + int(awardScores[id]/10))
+		score := engagement
+		if signal, ok := signalsByID[id]; ok {
+			// Featured is curated: clearly spammy, toxic, or clickbait-driven
+			// posts are not eligible even when they attracted attention.
+			if !postsignals.FeaturedEligible(signal.Spam, signal.Toxicity, signal.Clickbait) {
+				continue
+			}
+			score = postsignals.FeaturedScore(engagement, signal.Spam, signal.Toxicity, signal.Clickbait, signal.Quality)
+		}
+		scores = append(scores, scored{id: id, score: score})
 	}
 	sort.SliceStable(scores, func(i, j int) bool {
 		if scores[i].score == scores[j].score {
@@ -210,7 +230,9 @@ func (h *handler) featuredPostIDs(ctx context.Context) ([]uuid.UUID, error) {
 	}
 
 	if h.core.Redis != nil && len(cacheable) > 0 {
-		if err := h.core.Redis.Set(ctx, featuredCacheKey, cacheable, 4*time.Hour); err != nil {
+		// Keep the window short enough for late quality signals to influence
+		// the selection within the same day.
+		if err := h.core.Redis.Set(ctx, featuredCacheKey, cacheable, time.Hour); err != nil {
 			h.log.Debug("posts: cache featured ids failed", "error", err)
 		}
 	}
@@ -230,7 +252,7 @@ func (h *handler) featuredPostIDs(ctx context.Context) ([]uuid.UUID, error) {
 			ID:            uuid.New(),
 			PostID:        entry.id,
 			FeaturedAt:    &now,
-			SocialCredits: entry.score,
+			SocialCredits: int(math.Round(entry.score)),
 		}
 		if err := h.db.WithContext(ctx).Create(&record).Error; err != nil {
 			h.log.Debug("posts: create featured record failed", "error", err)
