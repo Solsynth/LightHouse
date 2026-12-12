@@ -160,6 +160,20 @@ func TestParseSignalResponseRejectsRefusalAndMissingAnswers(t *testing.T) {
 	}
 }
 
+func TestSignalableIncludesChainedMomentsButSkipsReplies(t *testing.T) {
+	_, analyzer, _, _ := newSignalHarness(t, signalDecisionReply)
+	now := time.Now().UTC()
+	parent := uuid.New()
+	chained := &store.PostEntity{PublishedAt: &now, Visibility: int(model.VisibilityPublic), ChainedPostID: &parent}
+	if !analyzer.signalable(chained) {
+		t.Fatal("an auto-chained moment should be scored")
+	}
+	reply := &store.PostEntity{PublishedAt: &now, Visibility: int(model.VisibilityPublic), RepliedPostID: &parent}
+	if analyzer.signalable(reply) {
+		t.Fatal("a reply should not be scored by the feed quality pass")
+	}
+}
+
 func TestSignalBackfillQueuesNewAndChangedPosts(t *testing.T) {
 	_, analyzer, _, db := newSignalHarness(t, signalDecisionReply)
 	post := seedClassifiablePost(t, db, "A post that needs a signal row", time.Now().UTC().Add(-time.Hour), int(model.VisibilityPublic))

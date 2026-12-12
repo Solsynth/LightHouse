@@ -251,7 +251,6 @@ func (c *postSignalAnalyzer) backfill(ctx context.Context) error {
 		Where("posts.drafted_at IS NULL").
 		Where("posts.visibility IN ?", []int{int(model.VisibilityPublic), int(model.VisibilityQuietPublic)}).
 		Where("posts.replied_post_id IS NULL").
-		Where("posts.chained_post_id IS NULL").
 		Where("posts.published_at IS NOT NULL AND posts.published_at <= ?", now).
 		Where("posts.published_at >= ?", recent).
 		Where("(COALESCE(posts.title, '') <> '' OR COALESCE(posts.description, '') <> '' OR COALESCE(posts.content, '') <> '')").
@@ -332,7 +331,7 @@ func (c *postSignalAnalyzer) signalable(ent *store.PostEntity) bool {
 	if ent.PublishedAt.After(time.Now().UTC()) {
 		return false
 	}
-	if ent.RepliedPostID != nil || ent.ChainedPostID != nil {
+	if ent.RepliedPostID != nil {
 		return false
 	}
 	if ent.Visibility != int(model.VisibilityPublic) && ent.Visibility != int(model.VisibilityQuietPublic) {

@@ -182,7 +182,7 @@ nothing is hidden and clients need no changes.
 - The worker queues new and edited posts, backs off failures, and a periodic
   backfill refreshes rows when the text or question version changes.
 - Only published top-level public/quiet-public posts with text are scored.
-  Drafts, replies and chains are skipped.
+  Drafts and replies are skipped; auto-chained moments are scored individually.
 - The timeline adds at most `signalPenaltyCap` to the existing derank penalty,
   so spam and low-quality posts lose distribution while a strong post from a
   followed publisher can still surface. `latest` stays chronological.
