@@ -46,6 +46,7 @@ func (h *handler) registerAdminRoutes(host *module.Host[core.Services]) {
 	api.GET("/admin/stats", authn.RequireAuth(), auth.RequirePermission("posts.moderate"), h.adminStats)
 
 	h.registerAdminTaxonomyRoutes(host)
+	h.registerClassificationAdminRoutes(host)
 }
 
 func (h *handler) adminListPosts(c *gin.Context) {

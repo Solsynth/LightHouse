@@ -2,12 +2,38 @@
 package config
 
 import (
+	"fmt"
 	"strings"
+	"time"
 
+	"github.com/google/uuid"
+
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/config"
 )
+
+// PostClassificationConfig configures the optional Persona-backed category
+// classifier. It only ever chooses from the categories an administrator has
+// already created; an unrecognised post is reported as uncategorized instead
+// of growing the taxonomy by itself.
+type PostClassificationConfig struct {
+	Enabled   bool   `toml:"enabled"`
+	AgentID   string `toml:"agentId"`
+	AccountID string `toml:"accountId"`
+	// DecisionAPI sends a structured state/questions envelope and expects typed
+	// answers from an OpenRouter-style Decisions API model. It assigns at most
+	// one category per post because a choice question returns a single answer.
+	DecisionAPI         bool    `toml:"decisionApi"`
+	Interval            string  `toml:"interval"`
+	Timeout             string  `toml:"timeout"`
+	LookbackDays        int     `toml:"lookbackDays"`
+	BatchSize           int     `toml:"batchSize"`
+	Concurrency         int     `toml:"concurrency"`
+	MaxCategories       int     `toml:"maxCategories"`
+	MaxContentChars     int     `toml:"maxContentChars"`
+	ConfidenceThreshold float64 `toml:"confidenceThreshold"`
+}
 
 // Config is the Sphere configuration: the shared base plus the sections that
 // only the content service has.
@@ -16,8 +42,9 @@ type Config struct {
 
 	// Posts controls post creation and search defaults.
 	Posts struct {
-		SearchEngineDefault    string `toml:"searchEngineDefault"`
-		AutoChainWindowMinutes int    `toml:"autoChainWindowMinutes"`
+		SearchEngineDefault    string                   `toml:"searchEngineDefault"`
+		AutoChainWindowMinutes int                      `toml:"autoChainWindowMinutes"`
+		Classification         PostClassificationConfig `toml:"classification"`
 	} `toml:"posts"`
 
 	// Analytics controls the append-only event pipeline (views, engagement)
@@ -134,6 +161,32 @@ func applyDefaults(cfg *Config) {
 	if cfg.Posts.AutoChainWindowMinutes <= 0 {
 		cfg.Posts.AutoChainWindowMinutes = 5
 	}
+	classifier := &cfg.Posts.Classification
+	if classifier.Interval == "" {
+		classifier.Interval = "10m"
+	}
+	if classifier.Timeout == "" {
+		classifier.Timeout = "30s"
+	}
+	if classifier.LookbackDays <= 0 {
+		classifier.LookbackDays = 45
+	}
+	if classifier.BatchSize <= 0 {
+		classifier.BatchSize = 25
+	}
+	if classifier.Concurrency <= 0 {
+		classifier.Concurrency = 2
+	}
+	if classifier.MaxCategories <= 0 {
+		classifier.MaxCategories = 3
+	}
+	if classifier.MaxContentChars <= 0 {
+		classifier.MaxContentChars = 4000
+	}
+	// Zero is replaced by the default gate; set -1 to accept every answer.
+	if classifier.ConfidenceThreshold == 0 {
+		classifier.ConfidenceThreshold = 0.4
+	}
 	if cfg.ActivityPubDelivery.MaxRetries <= 0 {
 		cfg.ActivityPubDelivery.MaxRetries = 5
 	}
@@ -183,6 +236,7 @@ func applyEnv(cfg *Config) {
 	config.SetStr("SPHERE_REDIS_PASSWORD", &cfg.Redis.Password)
 	config.SetStr("SPHERE_NATS_TARGET", &cfg.NATS.Target)
 	config.SetStr("SPHERE_SERVICES_STARGATE__GRPC", &cfg.Services.Stargate.GRPC)
+	config.SetStr("SPHERE_SERVICES_PERSONA__GRPC", &cfg.Services.Persona.GRPC)
 	config.SetStr("SPHERE_SERVICES_RING__GRPC", &cfg.Services.Ring.GRPC)
 	config.SetStr("SPHERE_SERVICES_DRIVE__GRPC", &cfg.Services.Drive.GRPC)
 	config.SetStr("SPHERE_SERVICES_WALLET__GRPC", &cfg.Services.Wallet.GRPC)
@@ -221,6 +275,17 @@ func applyEnv(cfg *Config) {
 	config.SetStr("SPHERE_EDGE_WORKER_TARGET", &cfg.EdgeWorker.Target)
 	config.SetStr("SPHERE_EDGE_WORKER_SECRET", &cfg.EdgeWorker.Secret)
 	config.SetStr("SPHERE_EDGE_WORKER_TIMEOUT", &cfg.EdgeWorker.Timeout)
+	config.SetBool("SPHERE_POSTS_CLASSIFICATION_ENABLED", &cfg.Posts.Classification.Enabled)
+	config.SetStr("SPHERE_POSTS_CLASSIFICATION_AGENTID", &cfg.Posts.Classification.AgentID)
+	config.SetStr("SPHERE_POSTS_CLASSIFICATION_ACCOUNTID", &cfg.Posts.Classification.AccountID)
+	config.SetBool("SPHERE_POSTS_CLASSIFICATION_DECISIONAPI", &cfg.Posts.Classification.DecisionAPI)
+	config.SetStr("SPHERE_POSTS_CLASSIFICATION_INTERVAL", &cfg.Posts.Classification.Interval)
+	config.SetStr("SPHERE_POSTS_CLASSIFICATION_TIMEOUT", &cfg.Posts.Classification.Timeout)
+	config.SetInt("SPHERE_POSTS_CLASSIFICATION_LOOKBACKDAYS", &cfg.Posts.Classification.LookbackDays)
+	config.SetInt("SPHERE_POSTS_CLASSIFICATION_BATCHSIZE", &cfg.Posts.Classification.BatchSize)
+	config.SetInt("SPHERE_POSTS_CLASSIFICATION_CONCURRENCY", &cfg.Posts.Classification.Concurrency)
+	config.SetInt("SPHERE_POSTS_CLASSIFICATION_MAXCATEGORIES", &cfg.Posts.Classification.MaxCategories)
+	config.SetInt("SPHERE_POSTS_CLASSIFICATION_MAXCONTENTCHARS", &cfg.Posts.Classification.MaxContentChars)
 }
 
 func validate(cfg *Config) error {
@@ -234,6 +299,50 @@ func validate(cfg *Config) error {
 		if err := cfg.EdgeWorker.Validate(); err != nil {
 			return err
 		}
+	}
+	if err := validatePostClassification(&cfg.Posts.Classification); err != nil {
+		return err
+	}
+	return nil
+}
+
+func validatePostClassification(cfg *PostClassificationConfig) error {
+	if cfg.Enabled {
+		if strings.TrimSpace(cfg.AgentID) == "" {
+			return errMissing("posts.classification.agentId")
+		}
+		// accountId is optional: when empty, Persona skips billing for the call.
+		if strings.TrimSpace(cfg.AccountID) != "" {
+			if _, err := uuid.Parse(strings.TrimSpace(cfg.AccountID)); err != nil {
+				return fmt.Errorf("posts.classification.accountId must be a UUID")
+			}
+		}
+	}
+	interval, err := time.ParseDuration(cfg.Interval)
+	if err != nil || interval <= 0 {
+		return fmt.Errorf("posts.classification.interval must be a positive duration")
+	}
+	timeout, err := time.ParseDuration(cfg.Timeout)
+	if err != nil || timeout <= 0 {
+		return fmt.Errorf("posts.classification.timeout must be a positive duration")
+	}
+	if cfg.LookbackDays <= 0 {
+		return fmt.Errorf("posts.classification.lookbackDays must be positive")
+	}
+	if cfg.BatchSize < 1 || cfg.BatchSize > 200 {
+		return fmt.Errorf("posts.classification.batchSize must be between 1 and 200")
+	}
+	if cfg.Concurrency < 1 || cfg.Concurrency > 8 {
+		return fmt.Errorf("posts.classification.concurrency must be between 1 and 8")
+	}
+	if cfg.MaxCategories < 1 || cfg.MaxCategories > 8 {
+		return fmt.Errorf("posts.classification.maxCategories must be between 1 and 8")
+	}
+	if cfg.MaxContentChars < 256 {
+		return fmt.Errorf("posts.classification.maxContentChars must be at least 256")
+	}
+	if cfg.ConfidenceThreshold < -1 || cfg.ConfidenceThreshold > 1 {
+		return fmt.Errorf("posts.classification.confidenceThreshold must be between -1 and 1")
 	}
 	return nil
 }

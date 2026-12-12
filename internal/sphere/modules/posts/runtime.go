@@ -28,6 +28,10 @@ func (h *handler) startJobs(host *module.Host[core.Services]) {
 	jobs.Cron("posts_sponsor_auction", "0 0 * * * ?", h.runSponsorAuction)
 	jobs.Every("posts_index_backfill", 10*time.Minute, h.backfillPostIndices)
 	jobs.Now("posts_index_backfill_initial", h.backfillPostIndices)
+	if h.classifier != nil {
+		jobs.Every("posts_classification", h.classifier.interval, h.classifier.backfill)
+		jobs.Now("posts_classification_initial", h.classifier.backfill)
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -256,6 +260,8 @@ func (h *handler) publishScheduledPosts(ctx context.Context) error {
 		var ent store.PostEntity
 		if err := h.db.WithContext(ctx).Where("id = ?", id).First(&ent).Error; err == nil {
 			h.queuePostLinkPreview(&ent)
+			h.resetClassification(ctx, ent.ID)
+			h.enqueueClassification(ent.ID)
 		}
 		published++
 	}

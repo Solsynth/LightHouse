@@ -429,6 +429,9 @@ func (h *handler) createPost(c *gin.Context) {
 		return
 	}
 	h.linkTopics(ctx, ent.ID, tagSlugs, categorySlugs)
+	if isPublishedNow && len(categorySlugs) == 0 {
+		h.enqueueClassification(ent.ID)
+	}
 
 	autoChain := true
 	if request.AutoChain != nil {
@@ -885,6 +888,14 @@ func (h *handler) updatePost(c *gin.Context) {
 		}
 	}
 
+	oldTitle := ent.Title
+	oldDescription := ent.Description
+	oldContent := ent.Content
+	oldLanguage := ent.Language
+	oldType := ent.Type
+	oldTagSlugs := h.postTagSlugs(ctx, ent.ID)
+	tagsChanged := false
+
 	if request.Title != nil {
 		ent.Title = request.Title
 	}
@@ -982,17 +993,20 @@ func (h *handler) updatePost(c *gin.Context) {
 			httpx.BadRequest(c, "POST_PUBLISH_FAILED", err.Error())
 			return
 		}
+		tagsChanged = !sameStringSet(oldTagSlugs, tagSlugs)
 		if err := h.replaceTagLinks(ctx, ent.ID, tagSlugs); err != nil {
 			httpx.Internal(c)
 			return
 		}
 	}
+	categoriesChanged := false
 	if request.Categories != nil {
 		_, categorySlugs, err := h.resolveCategories(ctx, request.Categories)
 		if err != nil {
 			httpx.BadRequest(c, "POST_PUBLISH_FAILED", err.Error())
 			return
 		}
+		categoriesChanged = !sameStringSet(h.postCategorySlugs(ctx, ent.ID), categorySlugs)
 		if err := h.replaceCategoryLinks(ctx, ent.ID, categorySlugs); err != nil {
 			httpx.Internal(c)
 			return
@@ -1035,6 +1049,25 @@ func (h *handler) updatePost(c *gin.Context) {
 	}
 	if err := h.writePostIndex(ctx, &ent); err != nil {
 		h.log.Warn("posts: index updated post failed", "post", ent.ID, "error", err)
+	}
+	if categoriesChanged {
+		// A human chose the taxonomy for this post; the classifier must not
+		// overwrite it on the next pass.
+		h.discardClassification(ctx, ent.ID)
+	} else {
+		contentChanged := !sameOptionalString(oldTitle, ent.Title) ||
+			!sameOptionalString(oldDescription, ent.Description) ||
+			!sameOptionalString(oldContent, ent.Content) ||
+			!sameOptionalString(oldLanguage, ent.Language) ||
+			oldType != ent.Type || tagsChanged
+		if contentChanged || (!wasPublished && isPublished) {
+			// Invalidate even while the post is a draft: publishing later must
+			// not reuse a label derived from the old text.
+			h.resetClassification(ctx, ent.ID)
+			if isPublished {
+				h.enqueueClassification(ent.ID)
+			}
+		}
 	}
 	post, err := h.hydrateOne(ctx, &ent, h.newViewer(c), false, false)
 	if err != nil {
@@ -1122,6 +1155,7 @@ func (h *handler) softDeletePost(ctx context.Context, ent *store.PostEntity) err
 	if err != nil {
 		return err
 	}
+	h.discardClassification(ctx, ent.ID)
 	h.afterPostDeleted(ctx, ent)
 	return nil
 }
@@ -1291,6 +1325,10 @@ func (h *handler) publishDraft(c *gin.Context) {
 		return
 	}
 	h.queuePostLinkPreview(&ent)
+	if len(h.postCategorySlugs(ctx, ent.ID)) == 0 {
+		h.resetClassification(ctx, ent.ID)
+		h.enqueueClassification(ent.ID)
+	}
 	post, err := h.hydrateOne(ctx, &ent, h.newViewer(c), false, false)
 	if err != nil {
 		httpx.Internal(c)

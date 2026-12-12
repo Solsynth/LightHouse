@@ -29,6 +29,7 @@ const (
 	articleTypeBoost                  = 1.5
 	realmBoostLevelRankBonus          = 0.6
 	publisherRepeatPenalty            = 1.35
+	categoryRepeatPenalty             = 0.2
 	explicitPositiveFeedbackScore     = 4.0
 	explicitNegativeFeedbackScore     = -30.0
 	personalizedLowRankThresholdFloor = 0.35
@@ -1231,6 +1232,13 @@ type postRankMeta struct {
 	realmBoostLevel int
 }
 
+// rankedCandidate is one post's pre-diversity score.
+type rankedCandidate struct {
+	post       model.Post
+	rank       float64
+	shouldHide bool
+}
+
 // rankPosts mirrors TimelineService.RankPosts.
 func (s *service) rankPosts(
 	ctx context.Context,
@@ -1268,12 +1276,7 @@ func (s *service) rankPosts(
 	}
 	automated := s.automatedPublisherAccounts(ctx, posts)
 
-	type candidate struct {
-		post       model.Post
-		rank       float64
-		shouldHide bool
-	}
-	candidates := make([]candidate, 0, len(posts))
+	candidates := make([]rankedCandidate, 0, len(posts))
 	for i := range posts {
 		info := meta[posts[i].ID]
 		baseRank := calculateBaseRank(&posts[i], info, now)
@@ -1294,14 +1297,14 @@ func (s *service) rankPosts(
 		}
 		isShadowbanned := posts[i].IsShadowbanned ||
 			(posts[i].Publisher != nil && posts[i].Publisher.IsShadowbanned)
-		candidates = append(candidates, candidate{
+		candidates = append(candidates, rankedCandidate{
 			post:       posts[i],
 			rank:       baseRank + bonus + ratingBonus - penalty + boost,
 			shouldHide: isShadowbanned,
 		})
 	}
 
-	visible := make([]candidate, 0, len(candidates))
+	visible := make([]rankedCandidate, 0, len(candidates))
 	for _, item := range candidates {
 		if !item.shouldHide {
 			visible = append(visible, item)
@@ -1311,7 +1314,7 @@ func (s *service) rankPosts(
 
 	if mode == modePersonalized && user != nil && aggressive && len(visible) > take {
 		cutoff := math.Max(personalizedLowRankThresholdFloor, visible[0].rank*personalizedLowRankThresholdRatio)
-		filtered := make([]candidate, 0, len(visible))
+		filtered := make([]rankedCandidate, 0, len(visible))
 		for _, item := range visible {
 			if item.rank >= cutoff {
 				filtered = append(filtered, item)
@@ -1331,23 +1334,61 @@ func (s *service) rankPosts(
 		}
 	}
 
+	return selectRankedPosts(visible, take)
+}
+
+// selectRankedPosts picks greedily so the repeat penalties affect the actual
+// order. The old append-in-order loop only wrote them to DebugRank. Category
+// exposure uses auto- and human-labelled categories alike, which spreads a
+// feed across topics instead of letting one dominate it.
+func selectRankedPosts(visible []rankedCandidate, take int) []model.Post {
 	selected := make([]model.Post, 0, take)
 	publisherCounts := map[string]int{}
-	for _, item := range visible {
-		if len(selected) >= take {
-			break
+	categoryCounts := map[string]int{}
+	remaining := visible
+	for len(selected) < take && len(remaining) > 0 {
+		bestIndex := 0
+		bestRank := math.Inf(-1)
+		for i := range remaining {
+			adjusted := remaining[i].rank
+			if remaining[i].post.PublisherID != "" {
+				adjusted -= float64(publisherCounts[remaining[i].post.PublisherID]) * publisherRepeatPenalty
+			}
+			adjusted -= float64(maxCategoryExposure(remaining[i].post.Categories, categoryCounts)) * categoryRepeatPenalty
+			if adjusted > bestRank {
+				bestRank = adjusted
+				bestIndex = i
+			}
 		}
-		penalty := 0.0
-		if item.post.PublisherID != "" {
-			penalty = float64(publisherCounts[item.post.PublisherID]) * publisherRepeatPenalty
-		}
-		item.post.DebugRank = item.rank - penalty
+		item := remaining[bestIndex]
+		item.post.DebugRank = bestRank
 		selected = append(selected, item.post)
 		if item.post.PublisherID != "" {
 			publisherCounts[item.post.PublisherID]++
 		}
+		for _, category := range item.post.Categories {
+			if category.ID != "" {
+				categoryCounts[category.ID]++
+			}
+		}
+		remaining = append(remaining[:bestIndex], remaining[bestIndex+1:]...)
 	}
 	return selected
+}
+
+// maxCategoryExposure returns how often the most repeated category on a post
+// has already appeared in the selected page.
+func maxCategoryExposure(categories []model.PostCategory, counts map[string]int) int {
+	exposure := 0
+	for _, category := range categories {
+		if category.ID == "" {
+			continue
+		}
+		if counts[category.ID] > exposure {
+			exposure = counts[category.ID]
+		}
+	}
+	return exposure
 }
 
 // calculateBaseRank mirrors TimelineService.CalculateBaseRank.

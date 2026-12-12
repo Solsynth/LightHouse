@@ -59,6 +59,8 @@ type handler struct {
 
 	interestMu sync.Mutex
 	interest   []interestSignal
+
+	classifier *postClassifier
 }
 
 type viewBucket struct {

@@ -85,6 +85,28 @@ type PostIndexEntity struct {
 
 func (PostIndexEntity) TableName() string { return "post_indices" }
 
+// PostClassificationEntity records the automatic category pass for one post.
+// It keeps the source and taxonomy hashes so an edit or a taxonomy change can
+// invalidate the result without re-billing Persona for an unchanged post.
+type PostClassificationEntity struct {
+	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	EntityBase
+	PostID             uuid.UUID      `gorm:"column:post_id;type:uuid;uniqueIndex"`
+	Status             int            `gorm:"column:status"`
+	SourceHash         string         `gorm:"column:source_hash"`
+	TaxonomyHash       string         `gorm:"column:taxonomy_hash"`
+	Model              *string        `gorm:"column:model"`
+	Confidence         *float64       `gorm:"column:confidence"`
+	CategorySlugs      datatypes.JSON `gorm:"column:category_slugs;type:jsonb"`
+	AppliedCategoryIDs datatypes.JSON `gorm:"column:applied_category_ids;type:jsonb"`
+	Error              *string        `gorm:"column:error"`
+	Attempts           int            `gorm:"column:attempts"`
+	NextAttemptAt      *time.Time     `gorm:"column:next_attempt_at"`
+	ClassifiedAt       *time.Time     `gorm:"column:classified_at"`
+}
+
+func (PostClassificationEntity) TableName() string { return "post_classifications" }
+
 // PostReactionEntity is the `post_reactions` table.
 type PostReactionEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`

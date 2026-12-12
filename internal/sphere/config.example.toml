@@ -30,9 +30,11 @@ websocketPushSubject = "websocket_push"
 # target may be left empty to use discovery alone.
 [services]
 # Stargate serves auth, permissions, accounts, action logs, MLS, profiles,
-# realms and domain blocks. Pulsar serves live presence activities.
+# realms and domain blocks. Pulsar serves live presence activities. Persona
+# answers the stateless AI completions used by automatic post classification.
 stargate = { grpc = "" }
 pulsar = { grpc = "" }
+persona = { grpc = "" }
 ring = { grpc = "" }
 drive = { grpc = "" }
 wallet = { grpc = "" }
@@ -56,6 +58,45 @@ disabled = []
 [posts]
 searchEngineDefault = "semantic"
 autoChainWindowMinutes = 5
+
+[posts.classification]
+# Ask Persona's decision model to place unlabelled posts in one of the existing
+# post categories. It never creates categories: when no existing category fits,
+# the post stays uncategorised and a WARN is logged so an administrator can add
+# the missing category. The literal answer "uncategorized" is reserved for that
+# case. Requires [services].persona and a Persona agent (for example a
+# "post-classifier" agent whose system prompt says to follow the JSON
+# instructions in the message). Persona's persona.decisionModel answers the
+# call through the "decision" purpose.
+enabled = false
+agentId = "post-classifier"
+# Dedicated account the Persona completion is billed to. Optional: when empty,
+# Persona skips billing for the call, so a free model costs nothing and needs no
+# account UUID.
+accountId = ""
+# Set decisionApi = true when Persona's decisionModel is an OpenRouter-style
+# Decisions API model (type = "decisions"). Sphere then sends a structured
+# state/questions envelope instead of a chat prompt. A choice question returns
+# a single category, so decision mode assigns at most one category per post.
+decisionApi = false
+# How often the backfill job looks for posts that still need a category.
+interval = "10m"
+timeout = "30s"
+# Only posts published inside this window are picked up by the backfill; a new
+# or edited post is queued immediately.
+lookbackDays = 45
+# Candidates claimed by one backfill run and the number of concurrent Persona
+# calls. The backfill never blocks request handling.
+batchSize = 25
+concurrency = 2
+# At most this many categories are attached to one post. Keeping the number
+# small avoids diluting the viewer's category-interest signal.
+maxCategories = 3
+# Text sent to Persona is truncated to this many characters.
+maxContentChars = 4000
+# Completions below this confidence leave the post uncategorised. Use -1 to
+# accept every answer.
+confidenceThreshold = 0.4
 
 [analytics]
 # Events are buffered in memory and written in batches. The buffer bounds the

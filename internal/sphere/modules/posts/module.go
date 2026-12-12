@@ -41,6 +41,7 @@ func Factory() module.Factory[core.Services] {
 		Provides: []module.PortID{ports.PortPostSignals},
 		Models: []any{
 			store.PostEntity{},
+			store.PostClassificationEntity{},
 			store.PostReactionEntity{},
 			store.PostBookmarkEntity{},
 			store.PostWatchPreferenceEntity{},
@@ -92,12 +93,18 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	if host.GRPC != nil {
 		gen.RegisterDyPostServiceServer(host.GRPC, &grpcService{h: h})
 	}
+	h.startClassification(ctx)
 	h.startConsumers(ctx)
 	h.startJobs(host)
 	return nil
 }
 
-func (i *instance) Stop(context.Context) error { return nil }
+func (i *instance) Stop(context.Context) error {
+	if i.h != nil {
+		i.h.stopClassification()
+	}
+	return nil
+}
 
 // schemaHook applies the indexes AutoMigrate cannot express and enables the
 // pg_trgm extension the post search relies on.

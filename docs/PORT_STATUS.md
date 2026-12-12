@@ -132,10 +132,52 @@ scheduled flush and reads it back through the port).
 No live PostgreSQL run yet: the batch insert, `DELETE … LIMIT` retention and
 summary SQL were exercised on sqlite only.
 
+## Automatic post categories (Sphere module)
+
+`internal/sphere/modules/posts` optionally asks Persona's decision model to
+place a post in one of the categories an administrator has already created.
+It never creates a category. A post whose text fits none of the existing
+categories stays uncategorized and is logged at WARN with the post id and
+title, so the admin knows which category is missing. Creating that category
+changes the taxonomy hash and the backfill retries the post automatically.
+
+- `[posts.classification]` is opt-in and needs `[services].persona` and a
+  Persona agent (`agentId`). The gRPC call is made by
+  `DyPersonalityService/Complete` with the `x-model-purpose: decision`
+  metadata, so Persona's `persona.decisionModel` is used without a proto
+  change. `accountId` is optional: when empty, Persona skips billing for the
+  call, so a free model needs no account UUID and no ledger row.
+- Set `decisionApi = true` when Persona's decision model is an
+  OpenRouter-style Decisions API model (`type = "decisions"`). Sphere then
+  sends a structured `{"state": ..., "questions": {"category": {...}}}`
+  envelope instead of a chat prompt and reads `answers.category.choice`. A
+  choice question returns one answer, so decision mode attaches at most one
+  category per post. Persona returns the provider's typed response as JSON.
+- `post_classifications` stores the source and taxonomy hashes, status,
+  confidence, the model's answer and the category ids this pass attached.
+  A pending row is also the cross-replica claim, so one post is not billed
+  twice. Failures back off up to five attempts; content edits and taxonomy
+  changes invalidate the row.
+- The pass only considers published top-level posts with public (or quiet
+  public) visibility, no existing category links and some text. Human-assigned
+  categories always win: the classifier attaches labels only when it still
+  owns the current link set.
+- New and edited posts are queued immediately; a periodic backfill handles the
+  rest. The results feed the existing category interest, discovery and
+  subscription ranking paths. The timeline also uses categories for a small
+  repeat penalty, so one topic cannot fill a page.
+- `GET /api/admin/post-classifications` lists the pass result by status and
+  `POST /api/admin/post-classifications/:postId/retry` resets one post.
+
+Verified: `go test ./internal/sphere/...` covers the Persona purpose metadata,
+existing-category attachment, the uncategorized WARN, manual-category
+protection, edit/taxonomy invalidation, the backfill eligibility query, and the
+publisher/category repeat penalties.
+
 ## Verification performed
 
 - `go build ./...`, `go vet ./...`, `go test ./...` pass.
-- Both binaries start on a **fresh** database: Sphere creates 46 tables (one
+- Both binaries start on a **fresh** database: Sphere creates 47 tables (one
   more with the analytics module), Messager 9, with
   `uuid`/`timestamptz`/`numeric`/`jsonb` column types matching the C# EF
   schema.
