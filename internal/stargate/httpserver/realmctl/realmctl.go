@@ -135,6 +135,28 @@ func Register(api *gin.RouterGroup, d Deps) {
 	realms.GET("/:slug/boosts", d.boostStatus)
 	realms.GET("/:slug/boosts/leaderboard", d.boostLeaderboard)
 
+	realms.GET("/:slug/permissions/effective", middleware.RequireAuth(), d.effectivePermissions)
+	realms.GET("/:slug/permissions/grants/roles", middleware.RequireAuth(), d.listRoleGrants)
+	realms.PUT("/:slug/permissions/grants/roles/:roleLevel", middleware.RequireAuth(), d.replaceRoleGrants)
+	realms.GET("/:slug/permissions/grants/users/:accountId", middleware.RequireAuth(), d.getUserGrants)
+	realms.PUT("/:slug/permissions/grants/users/:accountId", middleware.RequireAuth(), d.replaceUserGrants)
+	realms.GET("/:slug/permissions/grants/groups/:groupId", middleware.RequireAuth(), d.getGroupGrants)
+	realms.PUT("/:slug/permissions/grants/groups/:groupId", middleware.RequireAuth(), d.replaceGroupGrants)
+
+	realms.GET("/:slug/groups", middleware.RequireAuth(), d.listGroups)
+	realms.POST("/:slug/groups", middleware.RequireAuth(),
+		middleware.AskPermission(d.Perm, permission.RealmsMembersManage), d.createGroup)
+	realms.GET("/:slug/groups/:groupId", middleware.RequireAuth(), d.getGroup)
+	realms.PATCH("/:slug/groups/:groupId", middleware.RequireAuth(),
+		middleware.AskPermission(d.Perm, permission.RealmsMembersManage), d.updateGroup)
+	realms.DELETE("/:slug/groups/:groupId", middleware.RequireAuth(),
+		middleware.AskPermission(d.Perm, permission.RealmsMembersManage), d.deleteGroup)
+	realms.GET("/:slug/groups/:groupId/members", middleware.RequireAuth(), d.listGroupMembers)
+	realms.POST("/:slug/groups/:groupId/members", middleware.RequireAuth(),
+		middleware.AskPermission(d.Perm, permission.RealmsMembersManage), d.addGroupMember)
+	realms.DELETE("/:slug/groups/:groupId/members/:accountId", middleware.RequireAuth(),
+		middleware.AskPermission(d.Perm, permission.RealmsMembersManage), d.removeGroupMember)
+
 	realms.GET("/:slug/permissions/roles", middleware.RequireAuth(), d.listRolePermissions)
 	realms.POST("/:slug/permissions/roles", middleware.RequireAuth(),
 		middleware.AskPermission(d.Perm, permission.RealmsPermissionsManage), d.updateRolePermissions)

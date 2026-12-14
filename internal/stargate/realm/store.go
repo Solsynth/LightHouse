@@ -17,6 +17,10 @@ import (
 // The HTTP layer maps it to the PASSPORT_REALM_* 404 codes.
 var ErrNotFound = errors.New("realm: not found")
 
+// ErrGroupChainLoop reports a group extension chain that loops, which the
+// resolver refuses to walk.
+var ErrGroupChainLoop = errors.New("realm: group extension chain loops")
+
 // Store is the realm persistence layer. It owns the eight module tables and
 // never touches a core table except the account/profile reads the member
 // payload hydrates from.
@@ -664,98 +668,6 @@ func (s *Store) TenureMembers(ctx context.Context) ([]RealmMemberEntity, error) 
 		return nil, err
 	}
 	return entities, nil
-}
-
-// ─────────────────────────── permissions ───────────────────────────
-
-// GetUserPermission returns the account's override row, if any.
-func (s *Store) GetUserPermission(ctx context.Context, realmID, accountID uuid.UUID) (*RealmUserPermissionEntity, error) {
-	var entity RealmUserPermissionEntity
-	if err := s.DB.WithContext(ctx).
-		Where("realm_id = ? AND account_id = ?", realmID, accountID).
-		First(&entity).Error; err != nil {
-		return nil, mapNotFound(err)
-	}
-	return &entity, nil
-}
-
-// SaveUserPermission upserts the override row for (realm, account).
-func (s *Store) SaveUserPermission(ctx context.Context, entity *RealmUserPermissionEntity) error {
-	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing RealmUserPermissionEntity
-		err := tx.Where("realm_id = ? AND account_id = ?", entity.RealmID, entity.AccountID).First(&existing).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return tx.Create(entity).Error
-		}
-		if err != nil {
-			return err
-		}
-		entity.ID = existing.ID
-		entity.CreatedAt = existing.CreatedAt
-		entity.DeletedAt = existing.DeletedAt
-		return tx.Model(&existing).Select(
-			"can_chat", "can_post", "can_comment", "can_upload_media",
-			"can_moderate_posts", "can_moderate_chat", "can_manage_members", "can_manage_realm",
-		).Updates(entity).Error
-	})
-}
-
-// ListRolePermissions lists a realm's role permission rows ordered by level.
-func (s *Store) ListRolePermissions(ctx context.Context, realmID uuid.UUID) ([]RealmRolePermissionEntity, error) {
-	var entities []RealmRolePermissionEntity
-	if err := s.DB.WithContext(ctx).Where("realm_id = ?", realmID).
-		Order("role_level").Find(&entities).Error; err != nil {
-		return nil, err
-	}
-	return entities, nil
-}
-
-// GetRolePermission resolves one role level's permission row.
-func (s *Store) GetRolePermission(ctx context.Context, realmID uuid.UUID, roleLevel int) (*RealmRolePermissionEntity, error) {
-	var entity RealmRolePermissionEntity
-	if err := s.DB.WithContext(ctx).
-		Where("realm_id = ? AND role_level = ?", realmID, roleLevel).
-		First(&entity).Error; err != nil {
-		return nil, mapNotFound(err)
-	}
-	return &entity, nil
-}
-
-// SaveRolePermission upserts one role level's permission row.
-func (s *Store) SaveRolePermission(ctx context.Context, entity *RealmRolePermissionEntity) (*RealmRolePermissionEntity, error) {
-	var saved RealmRolePermissionEntity
-	err := s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var existing RealmRolePermissionEntity
-		err := tx.Where("realm_id = ? AND role_level = ?", entity.RealmID, entity.RoleLevel).
-			First(&existing).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			if err := tx.Create(entity).Error; err != nil {
-				return err
-			}
-			saved = *entity
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		existing.CanChat = entity.CanChat
-		existing.CanPost = entity.CanPost
-		existing.CanComment = entity.CanComment
-		existing.CanUploadMedia = entity.CanUploadMedia
-		existing.CanModeratePosts = entity.CanModeratePosts
-		existing.CanModerateChat = entity.CanModerateChat
-		existing.CanManageMembers = entity.CanManageMembers
-		existing.CanManageRealm = entity.CanManageRealm
-		if err := tx.Save(&existing).Error; err != nil {
-			return err
-		}
-		saved = existing
-		return nil
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &saved, nil
 }
 
 // ─────────────────────────── moderation ───────────────────────────

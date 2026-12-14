@@ -438,19 +438,10 @@ func normalizeSlug(value *string) *string {
 	return &normalized
 }
 
+// isRealmModerator answers the chat.moderate key, so a member promoted
+// through a realm group grant can moderate without changing their role tier.
 func (i *instance) isRealmModerator(ctx context.Context, realmID *uuid.UUID, accountID string) bool {
-	if realmID == nil {
-		return false
-	}
-	if i.realm == nil {
-		return false
-	}
-	value, err := i.realm.IsMemberWithRole(ctx, &gen.DyIsMemberWithRoleRequest{
-		RealmId:       realmID.String(),
-		AccountId:     accountID,
-		RequiredRoles: []int32{50},
-	})
-	return err == nil && value.GetValue()
+	return i.hasRealmPermission(ctx, realmID, accountID, "chat.moderate")
 }
 
 func (i *instance) isRealmMember(ctx context.Context, realmID string, accountID string) bool {

@@ -111,8 +111,10 @@ type RealmExperienceRecordEntity struct {
 
 func (RealmExperienceRecordEntity) TableName() string { return "realm_experience_records" }
 
-// RealmRolePermissionEntity is `realm_role_permissions`: the permission set
-// applied to every member of one role level.
+// RealmRolePermissionEntity is `realm_role_permissions`, the legacy
+// flag-based template table. It is staging only: the boot hook converts
+// non-empty rows into realm_permission_grants and deletes them, and the
+// legacy HTTP shape is projected back from grants.
 type RealmRolePermissionEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
 	EntityBase
@@ -130,8 +132,8 @@ type RealmRolePermissionEntity struct {
 
 func (RealmRolePermissionEntity) TableName() string { return "realm_role_permissions" }
 
-// RealmUserPermissionEntity is `realm_user_permissions`: per-account
-// overrides. A nil flag falls through to the role permission.
+// RealmUserPermissionEntity is `realm_user_permissions`, the legacy
+// per-account flag overrides. Staging only, like the role table.
 type RealmUserPermissionEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
 	EntityBase
@@ -148,6 +150,52 @@ type RealmUserPermissionEntity struct {
 }
 
 func (RealmUserPermissionEntity) TableName() string { return "realm_user_permissions" }
+
+// RealmGroupEntity is `realm_groups`: a named set of realm members. A group
+// may extend one parent group and inherits its permission grants, with the
+// child's own grants winning along the chain. Resolution order is user >
+// group > role > tier defaults, so a group grant refines the role tier and a
+// user grant refines the group.
+type RealmGroupEntity struct {
+	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	EntityBase
+	RealmID     uuid.UUID  `gorm:"column:realm_id;type:uuid"`
+	Name        string     `gorm:"column:name;size:1024;not null"`
+	Description *string    `gorm:"column:description;size:4096"`
+	ParentID    *uuid.UUID `gorm:"column:parent_id;type:uuid"`
+}
+
+func (RealmGroupEntity) TableName() string { return "realm_groups" }
+
+// RealmGroupMemberEntity is `realm_group_members`.
+type RealmGroupMemberEntity struct {
+	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	EntityBase
+	GroupID   uuid.UUID  `gorm:"column:group_id;type:uuid"`
+	AccountID uuid.UUID  `gorm:"column:account_id;type:uuid"`
+	JoinedAt  *time.Time `gorm:"column:joined_at"`
+}
+
+func (RealmGroupMemberEntity) TableName() string { return "realm_group_members" }
+
+// RealmPermissionGrantEntity is `realm_permission_grants`: one (subject,
+// permission key, effect) row. Subjects are a member's base role tier, a
+// group, or a single account; the effective permission is resolved
+// user > group (nearest first along the extension chain) > role > defaults,
+// with deny winning allow inside one subject level.
+type RealmPermissionGrantEntity struct {
+	ID uuid.UUID `gorm:"column:id;primaryKey;type:uuid"`
+	EntityBase
+	RealmID       uuid.UUID  `gorm:"column:realm_id;type:uuid"`
+	SubjectType   string     `gorm:"column:subject_type;size:32;not null"`
+	RoleLevel     *int       `gorm:"column:role_level"`
+	GroupID       *uuid.UUID `gorm:"column:group_id;type:uuid"`
+	AccountID     *uuid.UUID `gorm:"column:account_id;type:uuid"`
+	PermissionKey string     `gorm:"column:permission_key;size:128;not null"`
+	Effect        string     `gorm:"column:effect;size:16;not null"`
+}
+
+func (RealmPermissionGrantEntity) TableName() string { return "realm_permission_grants" }
 
 // RealmPostModerationLogEntity is `realm_post_moderation_logs`.
 type RealmPostModerationLogEntity struct {

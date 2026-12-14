@@ -12,10 +12,13 @@ func Models() []any {
 		&RealmEntity{},
 		&RealmMemberEntity{},
 		&RealmLabelEntity{},
+		&RealmGroupEntity{},
+		&RealmGroupMemberEntity{},
 		&RealmBoostContributionEntity{},
 		&RealmExperienceRecordEntity{},
 		&RealmRolePermissionEntity{},
 		&RealmUserPermissionEntity{},
+		&RealmPermissionGrantEntity{},
 		&RealmPostModerationLogEntity{},
 	}
 }
@@ -57,7 +60,17 @@ func Hooks() []func(ctx context.Context, db *gorm.DB) error {
 			return nil
 		},
 	}
-	return append(hooks, indexHooks()...)
+	hooks = append(hooks, indexHooks()...)
+	// The grant conversion runs last: it needs the grant table AutoMigrate
+	// just created and is idempotent by deleting the rows it converts.
+	return append(hooks, convertLegacyPermissionsHook)
+}
+
+// convertLegacyPermissionsHook rewrites the flag-based legacy permission rows
+// into grant rows once per boot; converted rows are deleted, so a second pass
+// finds nothing.
+func convertLegacyPermissionsHook(ctx context.Context, db *gorm.DB) error {
+	return (&Store{DB: db}).convertLegacyPermissions(ctx)
 }
 
 func indexHooks() []func(ctx context.Context, db *gorm.DB) error {
@@ -89,8 +102,54 @@ func indexHooks() []func(ctx context.Context, db *gorm.DB) error {
 		},
 		func(ctx context.Context, db *gorm.DB) error {
 			return db.WithContext(ctx).Exec(`
-				CREATE INDEX IF NOT EXISTS ix_realm_post_moderation_logs_realm_id
-				ON realm_post_moderation_logs (realm_id)`).Error
+			CREATE INDEX IF NOT EXISTS ix_realm_post_moderation_logs_realm_id
+			ON realm_post_moderation_logs (realm_id)`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE INDEX IF NOT EXISTS ix_realm_groups_realm_id
+			ON realm_groups (realm_id)`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			// Group names are unique per realm among live rows; the partial
+			// predicate lets a soft-deleted group free its name.
+			return db.WithContext(ctx).Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS ix_realm_groups_realm_name
+			ON realm_groups (realm_id, LOWER(name))
+			WHERE deleted_at IS NULL`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS ix_realm_group_members_group_account
+			ON realm_group_members (group_id, account_id)`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE INDEX IF NOT EXISTS ix_realm_group_members_account
+			ON realm_group_members (account_id)`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE INDEX IF NOT EXISTS ix_realm_permission_grants_subject
+			ON realm_permission_grants (realm_id, subject_type)`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS ux_realm_permission_grants_role
+			ON realm_permission_grants (realm_id, role_level, permission_key)
+			WHERE subject_type = 'role'`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS ux_realm_permission_grants_group
+			ON realm_permission_grants (realm_id, group_id, permission_key)
+			WHERE subject_type = 'group'`).Error
+		},
+		func(ctx context.Context, db *gorm.DB) error {
+			return db.WithContext(ctx).Exec(`
+			CREATE UNIQUE INDEX IF NOT EXISTS ux_realm_permission_grants_user
+			ON realm_permission_grants (realm_id, account_id, permission_key)
+			WHERE subject_type = 'user'`).Error
 		},
 		func(ctx context.Context, db *gorm.DB) error {
 			// Boost state is read per realm inside a 30-day window and XP

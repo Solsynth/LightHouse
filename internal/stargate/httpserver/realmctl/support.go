@@ -14,6 +14,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/model"
+	"src.solsynth.dev/sosys/stargate/realm"
 )
 
 // datatypesJSON is the jsonb column type the realm entities store artwork in.
@@ -70,6 +71,20 @@ type rolePermissionRequest struct {
 	CanManageRealm   bool `json:"can_manage_realm"`
 }
 
+type grantsRequest struct {
+	Grants []realm.PermissionGrant `json:"grants"`
+}
+
+type groupRequest struct {
+	Name        *string         `json:"name"`
+	Description *string         `json:"description"`
+	ParentId    json.RawMessage `json:"parent_id"`
+}
+
+type groupMemberRequest struct {
+	AccountId uuid.UUID `json:"account_id"`
+}
+
 type userPermissionRequest struct {
 	AccountId        uuid.UUID `json:"account_id"`
 	CanChat          *bool     `json:"can_chat"`
@@ -114,6 +129,19 @@ func parseInt(raw string, fallback int) int {
 }
 
 func itoa(value int) string { return strconv.Itoa(value) }
+
+// parseUUIDRaw parses a JSON string holding a uuid, e.g. an optional parent_id.
+func parseUUIDRaw(raw json.RawMessage) (uuid.UUID, bool) {
+	var value string
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return uuid.Nil, false
+	}
+	parsed, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil, false
+	}
+	return parsed, true
+}
 
 func isBlank(value *string) bool {
 	return value == nil || strings.TrimSpace(*value) == ""

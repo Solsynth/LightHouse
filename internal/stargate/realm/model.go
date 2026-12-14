@@ -156,6 +156,61 @@ type LeaderboardRow struct {
 	LastBoostedAt *model.Time    `json:"last_boosted_at,omitempty"`
 }
 
+// Group is one realm member group. member_count is computed on read.
+type Group struct {
+	Id          uuid.UUID   `json:"id"`
+	RealmId     uuid.UUID   `json:"realm_id"`
+	Name        string      `json:"name"`
+	Description *string     `json:"description,omitempty"`
+	ParentId    *uuid.UUID  `json:"parent_id,omitempty"`
+	MemberCount int64       `json:"member_count"`
+	CreatedAt   *model.Time `json:"created_at"`
+	UpdatedAt   *model.Time `json:"updated_at"`
+	DeletedAt   *model.Time `json:"deleted_at"`
+}
+
+// GroupMember is one group membership row.
+type GroupMember struct {
+	GroupId   uuid.UUID      `json:"group_id"`
+	AccountId uuid.UUID      `json:"account_id"`
+	JoinedAt  *model.Time    `json:"joined_at,omitempty"`
+	Account   *model.Account `json:"account,omitempty"`
+	CreatedAt *model.Time    `json:"created_at"`
+	UpdatedAt *model.Time    `json:"updated_at"`
+}
+
+// PermissionGrant is one (key, effect) statement. Effect is allow or deny.
+type PermissionGrant struct {
+	Key    string `json:"key"`
+	Effect string `json:"effect"`
+}
+
+// RoleGrants is the grant set attached to a base role tier.
+type RoleGrants struct {
+	RoleLevel int               `json:"role_level"`
+	Grants    []PermissionGrant `json:"grants"`
+}
+
+// UserGrants is the grant set attached to one account.
+type UserGrants struct {
+	AccountId uuid.UUID         `json:"account_id"`
+	Grants    []PermissionGrant `json:"grants"`
+}
+
+// GroupGrants is the grant set attached to one group.
+type GroupGrants struct {
+	GroupId uuid.UUID         `json:"group_id"`
+	Grants  []PermissionGrant `json:"grants"`
+}
+
+// EffectivePermissions is the resolved map for one member. Keys absent from
+// the map are unknown to the resolver.
+type EffectivePermissions struct {
+	RealmId     uuid.UUID       `json:"realm_id"`
+	AccountId   uuid.UUID       `json:"account_id"`
+	Permissions map[string]bool `json:"permissions"`
+}
+
 // AdminRealmDetail is RealmAdminController.AdminRealmDetail.
 type AdminRealmDetail struct {
 	Realm                        *Realm `json:"realm"`
@@ -227,38 +282,42 @@ func MemberFromEntity(entity *RealmMemberEntity) *Member {
 	}
 }
 
-// RolePermissionFromEntity projects a role permission row.
-func RolePermissionFromEntity(entity *RealmRolePermissionEntity) *RolePermission {
+// GroupFromEntity projects a group row; memberCount is filled by the caller.
+func GroupFromEntity(entity *RealmGroupEntity, memberCount int64) *Group {
 	if entity == nil {
 		return nil
 	}
-	return &RolePermission{
-		Id: entity.ID, RealmId: entity.RealmID, RoleLevel: entity.RoleLevel,
-		CanChat: entity.CanChat, CanPost: entity.CanPost, CanComment: entity.CanComment,
-		CanUploadMedia: entity.CanUploadMedia, CanModeratePosts: entity.CanModeratePosts,
-		CanModerateChat: entity.CanModerateChat, CanManageMembers: entity.CanManageMembers,
-		CanManageRealm: entity.CanManageRealm,
-		CreatedAt:      model.NewTime(entity.CreatedAt),
-		UpdatedAt:      model.NewTime(entity.UpdatedAt),
-		DeletedAt:      deletedAt(entity.DeletedAt.Time, entity.DeletedAt.Valid),
+	return &Group{
+		Id: entity.ID, RealmId: entity.RealmID, Name: entity.Name,
+		Description: entity.Description, ParentId: entity.ParentID,
+		MemberCount: memberCount,
+		CreatedAt:   model.NewTime(entity.CreatedAt),
+		UpdatedAt:   model.NewTime(entity.UpdatedAt),
+		DeletedAt:   deletedAt(entity.DeletedAt.Time, entity.DeletedAt.Valid),
 	}
 }
 
-// UserPermissionFromEntity projects a user override row.
-func UserPermissionFromEntity(entity *RealmUserPermissionEntity) *UserPermission {
+// GroupMemberFromEntity projects a group membership row.
+func GroupMemberFromEntity(entity *RealmGroupMemberEntity, account *model.Account) *GroupMember {
 	if entity == nil {
 		return nil
 	}
-	return &UserPermission{
-		Id: entity.ID, RealmId: entity.RealmID, AccountId: entity.AccountID,
-		CanChat: entity.CanChat, CanPost: entity.CanPost, CanComment: entity.CanComment,
-		CanUploadMedia: entity.CanUploadMedia, CanModeratePosts: entity.CanModeratePosts,
-		CanModerateChat: entity.CanModerateChat, CanManageMembers: entity.CanManageMembers,
-		CanManageRealm: entity.CanManageRealm,
-		CreatedAt:      model.NewTime(entity.CreatedAt),
-		UpdatedAt:      model.NewTime(entity.UpdatedAt),
-		DeletedAt:      deletedAt(entity.DeletedAt.Time, entity.DeletedAt.Valid),
+	return &GroupMember{
+		GroupId: entity.GroupID, AccountId: entity.AccountID,
+		JoinedAt:  model.NewTime(timeOrZero(entity.JoinedAt)),
+		Account:   account,
+		CreatedAt: model.NewTime(entity.CreatedAt),
+		UpdatedAt: model.NewTime(entity.UpdatedAt),
 	}
+}
+
+// GrantsFromEntities projects grant rows into the wire list.
+func GrantsFromEntities(rows []RealmPermissionGrantEntity) []PermissionGrant {
+	out := make([]PermissionGrant, 0, len(rows))
+	for _, row := range rows {
+		out = append(out, PermissionGrant{Key: row.PermissionKey, Effect: row.Effect})
+	}
+	return out
 }
 
 // ExperienceFromEntity projects an XP record.

@@ -120,101 +120,9 @@ func RoleDescription(role int) string {
 	}
 }
 
-// ─────────────────────────── permissions ───────────────────────────
-
-// HasPermission mirrors RealmService.HasPermission: an active membership is
-// required first, then a per-user override wins, then the realm's role
-// permission row, then the built-in role defaults.
-//
-// The membership check must precede the override: an override row outlives
-// the member (kick/leave), and evaluating it first let a removed member keep
-// whatever the override granted.
-func (s *Service) HasPermission(ctx context.Context, realmID, accountID uuid.UUID, permission string) (bool, error) {
-	member, err := s.Store.GetActiveMember(ctx, realmID, accountID)
-	if errors.Is(err, ErrNotFound) {
-		return false, nil
-	}
-	if err != nil {
-		return false, err
-	}
-
-	override, err := s.Store.GetUserPermission(ctx, realmID, accountID)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return false, err
-	}
-	if override != nil {
-		if value, ok := userPermissionValue(override, permission); ok {
-			return value, nil
-		}
-	}
-	roleRow, err := s.Store.GetRolePermission(ctx, realmID, member.Role)
-	if err != nil && !errors.Is(err, ErrNotFound) {
-		return false, err
-	}
-
-	if roleRow != nil {
-		value, ok := rolePermissionValue(roleRow, permission)
-		if !ok {
-			return false, nil
-		}
-		return value, nil
-	}
-	return defaultPermission(member.Role, permission), nil
-}
-
-func userPermissionValue(row *RealmUserPermissionEntity, permission string) (bool, bool) {
-	value := func(flag *bool) (bool, bool) {
-		if flag == nil {
-			return false, false
-		}
-		return *flag, true
-	}
-	switch permission {
-	case PermChatSend:
-		return value(row.CanChat)
-	case PermPostCreate:
-		return value(row.CanPost)
-	case PermPostComment:
-		return value(row.CanComment)
-	case PermMediaUpload:
-		return value(row.CanUploadMedia)
-	case PermPostModerate:
-		return value(row.CanModeratePosts)
-	case PermChatModerate:
-		return value(row.CanModerateChat)
-	case PermMembersManage:
-		return value(row.CanManageMembers)
-	case PermRealmManage:
-		return value(row.CanManageRealm)
-	default:
-		return false, false
-	}
-}
-
-func rolePermissionValue(row *RealmRolePermissionEntity, permission string) (bool, bool) {
-	switch permission {
-	case PermChatSend:
-		return row.CanChat, true
-	case PermPostCreate:
-		return row.CanPost, true
-	case PermPostComment:
-		return row.CanComment, true
-	case PermMediaUpload:
-		return row.CanUploadMedia, true
-	case PermPostModerate:
-		return row.CanModeratePosts, true
-	case PermChatModerate:
-		return row.CanModerateChat, true
-	case PermMembersManage:
-		return row.CanManageMembers, true
-	case PermRealmManage:
-		return row.CanManageRealm, true
-	default:
-		return false, false
-	}
-}
-
-// defaultPermission mirrors RealmService.GetDefaultPermission.
+// defaultPermission is the built-in tier template used when no grant row
+// speaks for a key: owners may do everything, moderators manage members but
+// not the realm, and normal members only contribute content.
 func defaultPermission(role int, permission string) bool {
 	switch role {
 	case RoleOwner:
@@ -222,7 +130,9 @@ func defaultPermission(role int, permission string) bool {
 	case RoleModerator:
 		switch permission {
 		case PermChatSend, PermPostCreate, PermPostComment, PermMediaUpload,
-			PermPostModerate, PermChatModerate, PermMembersManage:
+			PermPostModerate, PermChatModerate,
+			PermMembersInvite, PermMembersRemove, PermMembersRole, PermMembersLabel,
+			PermMembersManage:
 			return true
 		default:
 			return false

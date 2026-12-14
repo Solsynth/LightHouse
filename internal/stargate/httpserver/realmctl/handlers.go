@@ -217,12 +217,12 @@ func (d Deps) updateRealm(c *gin.Context) {
 		return
 	}
 	accountID, _ := accountIDOf(account)
-	role, member, err := d.Store.MemberRole(c.Request.Context(), entity.ID, accountID)
+	allowed, err := d.Service.HasPermission(c.Request.Context(), entity.ID, accountID, realm.PermRealmManage)
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
 	}
-	if !member || role < realm.RoleModerator {
+	if !allowed {
 		forbidden(c, "You do not have permission to update this realm.")
 		return
 	}
@@ -566,13 +566,21 @@ func (d Deps) inviteMember(c *gin.Context) {
 		forbidden(c, "Realm boost level 2 is required to invite promoted members.")
 		return
 	}
-	ok, err := d.Service.IsMemberWithRole(c.Request.Context(), entity.ID, inviterID, request.Role)
+	if request.Role >= realm.RoleOwner {
+		badRequest(c, "REALM_ROLE_INVALID", "Unable to invite a member as owner.")
+		return
+	}
+	requiredKey := realm.PermMembersInvite
+	if request.Role > realm.RoleNormal {
+		requiredKey = realm.PermMembersRole
+	}
+	ok, err := d.Service.HasPermission(c.Request.Context(), entity.ID, inviterID, requiredKey)
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
 	}
 	if !ok {
-		forbidden(c, "You cannot invite member has higher permission than yours.")
+		forbidden(c, "You do not have permission to invite members with this role.")
 		return
 	}
 
@@ -810,7 +818,11 @@ func (d Deps) removeMember(c *gin.Context) {
 		return
 	}
 	actorID, _ := accountIDOf(account)
-	ok, err := d.Service.IsMemberWithRole(c.Request.Context(), entity.ID, actorID, realm.RoleModerator, member.Role)
+	if member.Role == realm.RoleOwner {
+		forbidden(c, "The owner cannot be removed from the realm.")
+		return
+	}
+	ok, err := d.Service.HasPermission(c.Request.Context(), entity.ID, actorID, realm.PermMembersRemove)
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
@@ -868,8 +880,7 @@ func (d Deps) updateMemberRole(c *gin.Context) {
 		return
 	}
 	actorID, _ := accountIDOf(account)
-	ok, err := d.Service.IsMemberWithRole(c.Request.Context(), entity.ID, actorID,
-		realm.RoleModerator, member.Role, newRole)
+	ok, err := d.Service.HasPermission(c.Request.Context(), entity.ID, actorID, realm.PermMembersRole)
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
@@ -901,7 +912,7 @@ func (d Deps) updateMemberLabel(c *gin.Context) {
 		return
 	}
 	actorID, _ := accountIDOf(account)
-	ok, err := d.Service.IsMemberWithRole(c.Request.Context(), entity.ID, actorID, realm.RoleModerator)
+	ok, err := d.Service.HasPermission(c.Request.Context(), entity.ID, actorID, realm.PermMembersLabel)
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
@@ -1286,122 +1297,9 @@ func (d Deps) boostLeaderboard(c *gin.Context) {
 
 // ─────────────────────────── permissions ───────────────────────────
 
-// listRolePermissions mirrors GET /:slug/permissions/roles.
-func (d Deps) listRolePermissions(c *gin.Context) {
-	entity, actor := d.permissionGuard(c)
-	if entity == nil {
-		return
-	}
-	rows, err := d.Store.ListRolePermissions(c.Request.Context(), entity.ID)
-	if err != nil {
-		internalError(c, d.Log, err)
-		return
-	}
-	_ = actor
-	out := make([]*realm.RolePermission, 0, len(rows))
-	for i := range rows {
-		out = append(out, realm.RolePermissionFromEntity(&rows[i]))
-	}
-	c.JSON(http.StatusOK, out)
-}
-
-// updateRolePermissions mirrors POST /:slug/permissions/roles.
-func (d Deps) updateRolePermissions(c *gin.Context) {
-	entity, actor := d.permissionGuard(c)
-	if entity == nil {
-		return
-	}
-	var request rolePermissionRequest
-	if !bindJSON(c, &request) {
-		return
-	}
-	if request.RoleLevel < 0 || request.RoleLevel > realm.RoleOwner {
-		validation(c, "role_level")
-		return
-	}
-	saved, err := d.Store.SaveRolePermission(c.Request.Context(), &realm.RolePermissionEntity{
-		ID: uuid.New(), RealmID: entity.ID, RoleLevel: request.RoleLevel,
-		CanChat: request.CanChat, CanPost: request.CanPost, CanComment: request.CanComment,
-		CanUploadMedia: request.CanUploadMedia, CanModeratePosts: request.CanModeratePosts,
-		CanModerateChat: request.CanModerateChat, CanManageMembers: request.CanManageMembers,
-		CanManageRealm: request.CanManageRealm,
-	})
-	if err != nil {
-		internalError(c, d.Log, err)
-		return
-	}
-	d.logAction(c, actor.Id, "realms.permissions.role.update", map[string]any{
-		"realm_id": entity.ID.String(), "role_level": request.RoleLevel,
-	})
-	c.JSON(http.StatusOK, realm.RolePermissionFromEntity(saved))
-}
-
-// getUserPermissions mirrors GET /:slug/permissions/users/:accountId. A missing
-// override returns null, as the C# FirstOrDefault did.
-func (d Deps) getUserPermissions(c *gin.Context) {
-	entity, _ := d.permissionGuard(c)
-	if entity == nil {
-		return
-	}
-	accountID, err := uuid.Parse(c.Param("accountId"))
-	if err != nil {
-		validation(c, "accountId")
-		return
-	}
-	override, err := d.Store.GetUserPermission(c.Request.Context(), entity.ID, accountID)
-	if errors.Is(err, realm.ErrNotFound) {
-		c.JSON(http.StatusOK, nil)
-		return
-	}
-	if err != nil {
-		internalError(c, d.Log, err)
-		return
-	}
-	c.JSON(http.StatusOK, realm.UserPermissionFromEntity(override))
-}
-
-// updateUserPermissions mirrors POST /:slug/permissions/users.
-func (d Deps) updateUserPermissions(c *gin.Context) {
-	entity, actor := d.permissionGuard(c)
-	if entity == nil {
-		return
-	}
-	var request userPermissionRequest
-	if !bindJSON(c, &request) {
-		return
-	}
-	if request.AccountId == uuid.Nil {
-		validation(c, "account_id")
-		return
-	}
-	saved, err := d.Store.GetUserPermission(c.Request.Context(), entity.ID, request.AccountId)
-	if errors.Is(err, realm.ErrNotFound) {
-		saved = &realm.UserPermissionEntity{ID: uuid.New(), RealmID: entity.ID, AccountID: request.AccountId}
-	} else if err != nil {
-		internalError(c, d.Log, err)
-		return
-	}
-	saved.CanChat = request.CanChat
-	saved.CanPost = request.CanPost
-	saved.CanComment = request.CanComment
-	saved.CanUploadMedia = request.CanUploadMedia
-	saved.CanModeratePosts = request.CanModeratePosts
-	saved.CanModerateChat = request.CanModerateChat
-	saved.CanManageMembers = request.CanManageMembers
-	saved.CanManageRealm = request.CanManageRealm
-	if err := d.Store.SaveUserPermission(c.Request.Context(), saved); err != nil {
-		internalError(c, d.Log, err)
-		return
-	}
-	d.logAction(c, actor.Id, "realms.permissions.user.update", map[string]any{
-		"realm_id": entity.ID.String(), "account_id": request.AccountId.String(),
-	})
-	c.JSON(http.StatusOK, realm.UserPermissionFromEntity(saved))
-}
-
 // permissionGuard resolves the realm and requires the realm.manage
-// permission, which the per-user override, the role row or the defaults
-// answer.
+// permission, which the grant resolver answers (user > group > role >
+// tier defaults).
 func (d Deps) permissionGuard(c *gin.Context) (*realm.RealmEntity, *model.Account) {
 	account := currentAccount(c)
 	if account == nil {

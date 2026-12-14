@@ -30,12 +30,6 @@ func AmountForShares(currency string, shares int) (Decimal, error) {
 // BoostCutoff is the start of the active contribution window at now.
 func BoostCutoff(now time.Time) time.Time { return boostCutoff(now) }
 
-// Aliases for the permission rows, so the controller package can build them
-// without exporting the entity field names twice.
-type RolePermissionEntity = RealmRolePermissionEntity
-
-type UserPermissionEntity = RealmUserPermissionEntity
-
 // perSharePrice is the price of one share in the given currency.
 func perSharePrice(currency string) decimal.Decimal {
 	if currency == PointsCurrency {

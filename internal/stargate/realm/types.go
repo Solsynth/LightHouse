@@ -240,20 +240,7 @@ func tieredQuota(level, perkLevel int) int {
 	return base + perkLevel
 }
 
-// ─────────────────────────── permissions ───────────────────────────
-
-// The eight realm permission flags, keyed by the wire strings
-// RealmService.HasPermission accepts.
-const (
-	PermChatSend      = "chat.send"
-	PermPostCreate    = "post.create"
-	PermPostComment   = "post.comment"
-	PermMediaUpload   = "media.upload"
-	PermPostModerate  = "post.moderate"
-	PermChatModerate  = "chat.moderate"
-	PermMembersManage = "members.manage"
-	PermRealmManage   = "realm.manage"
-)
+// The permission keys live in access.go next to the grant resolver.
 
 // ModuleID is the realm feature module identifier
 // (app.solian.id.realm). It is referenced by the factory, the importer and the

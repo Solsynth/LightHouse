@@ -33,7 +33,7 @@ func Factory() module.Factory[core.Services] {
 		Requires:       []string{"app.solian.id.auth", "app.solian.id.accounts"},
 		Capabilities: []string{
 			"realms", "realms.members", "realms.labels", "realms.boosts",
-			"realms.experience", "realms.permissions", "realms.moderation",
+			"realms.experience", "realms.permissions", "realms.groups", "realms.moderation",
 			"realms.public",
 		},
 		Ports: []module.PortRequirement{

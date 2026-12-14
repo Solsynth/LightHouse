@@ -102,31 +102,6 @@ func TestRoleDefaults(t *testing.T) {
 	}
 }
 
-// TestUserPermissionOverrideWins pins the precedence RealmService.HasPermission
-// documented: a non-nil user flag beats the role row, and a nil flag falls
-// through.
-func TestUserPermissionOverrideWins(t *testing.T) {
-	deny := false
-	allow := true
-	override := &RealmUserPermissionEntity{CanPost: &deny, CanChat: nil}
-	if value, ok := userPermissionValue(override, PermPostCreate); !ok || value {
-		t.Fatalf("user deny of %s = %v, %v; want false, true", PermPostCreate, value, ok)
-	}
-	if _, ok := userPermissionValue(override, PermChatSend); ok {
-		t.Fatalf("nil flag for %s must fall through", PermChatSend)
-	}
-	if _, ok := userPermissionValue(override, "unknown.permission"); ok {
-		t.Fatal("an unknown permission must fall through")
-	}
-	roleRow := &RealmRolePermissionEntity{CanPost: true, CanManageRealm: allow}
-	if value, ok := rolePermissionValue(roleRow, PermPostCreate); !ok || !value {
-		t.Fatalf("role row %s = %v, %v; want true, true", PermPostCreate, value, ok)
-	}
-	if value, ok := rolePermissionValue(roleRow, PermRealmManage); !ok || !value {
-		t.Fatalf("role row %s = %v, %v; want true, true", PermRealmManage, value, ok)
-	}
-}
-
 // TestTenureIsIdempotentPerDay pins the tenure rule the job relies on: the
 // day string is the (reason_type, reason) key, so a restart inside the same
 // day cannot grant twice.
