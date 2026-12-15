@@ -86,6 +86,13 @@ import type {
   RealmQuota,
   RealmInvite,
   RealmLabel,
+  RealmPermissionGrant,
+  RealmRoleGrants,
+  RealmUserGrants,
+  RealmGroupGrants,
+  RealmEffectivePermissions,
+  RealmGroup,
+  RealmGroupMember,
   NfcTag,
   AffiliationSpell,
   NameChangeCardStatus,
@@ -1284,10 +1291,82 @@ export const realmApi = {
     request<RealmMember>(`/realms/${encodeURIComponent(slug)}/members/me`, { method: 'POST' }),
   leave: (slug: string) =>
     request<void>(`/realms/${encodeURIComponent(slug)}/members/me`, { method: 'DELETE' }),
-  members: (slug: string, query: { take?: number; offset?: number } = {}) =>
-    requestPage<RealmMember>(`/realms/${encodeURIComponent(slug)}/members`, query),
+  members: (slug: string, query: { take?: number; offset?: number; query?: string } = {}) =>
+    requestPage<RealmMember>(`/realms/${encodeURIComponent(slug)}/members`, {
+      ...query,
+      // The server filters by an account-name search under `accountName`.
+      accountName: query.query || undefined,
+      query: undefined,
+    }),
+  /** The signed-in account's active membership. */
+  membership: (slug: string) =>
+    request<RealmMember>(`/realms/${encodeURIComponent(slug)}/members/me`),
+  /** Kicks a member; memberId is the member's account id. */
+  removeMember: (slug: string, accountId: string) =>
+    request<void>(
+      `/realms/${encodeURIComponent(slug)}/members/${encodeURIComponent(accountId)}`,
+      { method: 'DELETE' },
+    ),
+  /** Sets a member's role; the server expects a bare JSON number body. */
+  setMemberRole: (slug: string, accountId: string, role: number) =>
+    request<RealmMember>(
+      `/realms/${encodeURIComponent(slug)}/members/${encodeURIComponent(accountId)}/role`,
+      { method: 'PATCH', body: role },
+    ),
   labels: (slug: string) => request<RealmLabel[]>(`/realms/${encodeURIComponent(slug)}/labels`),
   boosts: (slug: string) => request<Record<string, unknown>>(`/realms/${encodeURIComponent(slug)}/boosts`),
+  /** The signed-in member's resolved permission map. */
+  effectivePermissions: (slug: string) =>
+    request<RealmEffectivePermissions>(
+      `/realms/${encodeURIComponent(slug)}/permissions/effective`,
+    ),
+  roleGrants: (slug: string) =>
+    request<RealmRoleGrants[]>(`/realms/${encodeURIComponent(slug)}/permissions/grants/roles`),
+  setRoleGrants: (slug: string, roleLevel: number, grants: RealmPermissionGrant[]) =>
+    request<RealmRoleGrants>(
+      `/realms/${encodeURIComponent(slug)}/permissions/grants/roles/${roleLevel}`,
+      { method: 'PUT', body: { grants } },
+    ),
+  userGrants: (slug: string, accountId: string) =>
+    request<RealmUserGrants | null>(
+      `/realms/${encodeURIComponent(slug)}/permissions/grants/users/${encodeURIComponent(accountId)}`,
+    ),
+  setUserGrants: (slug: string, accountId: string, grants: RealmPermissionGrant[]) =>
+    request<RealmUserGrants>(
+      `/realms/${encodeURIComponent(slug)}/permissions/grants/users/${encodeURIComponent(accountId)}`,
+      { method: 'PUT', body: { grants } },
+    ),
+  groups: (slug: string) => request<RealmGroup[]>(`/realms/${encodeURIComponent(slug)}/groups`),
+  createGroup: (slug: string, body: { name: string; description?: string }) =>
+    request<RealmGroup>(`/realms/${encodeURIComponent(slug)}/groups`, { method: 'POST', body }),
+  deleteGroup: (slug: string, groupId: string) =>
+    request<void>(
+      `/realms/${encodeURIComponent(slug)}/groups/${encodeURIComponent(groupId)}`,
+      { method: 'DELETE' },
+    ),
+  groupMembers: (slug: string, groupId: string) =>
+    request<RealmGroupMember[]>(
+      `/realms/${encodeURIComponent(slug)}/groups/${encodeURIComponent(groupId)}/members`,
+    ),
+  addGroupMember: (slug: string, groupId: string, accountId: string) =>
+    request<void>(
+      `/realms/${encodeURIComponent(slug)}/groups/${encodeURIComponent(groupId)}/members`,
+      { method: 'POST', body: { account_id: accountId } },
+    ),
+  removeGroupMember: (slug: string, groupId: string, accountId: string) =>
+    request<void>(
+      `/realms/${encodeURIComponent(slug)}/groups/${encodeURIComponent(groupId)}/members/${encodeURIComponent(accountId)}`,
+      { method: 'DELETE' },
+    ),
+  groupGrants: (slug: string, groupId: string) =>
+    request<RealmGroupGrants>(
+      `/realms/${encodeURIComponent(slug)}/permissions/grants/groups/${encodeURIComponent(groupId)}`,
+    ),
+  setGroupGrants: (slug: string, groupId: string, grants: RealmPermissionGrant[]) =>
+    request<RealmGroupGrants>(
+      `/realms/${encodeURIComponent(slug)}/permissions/grants/groups/${encodeURIComponent(groupId)}`,
+      { method: 'PUT', body: { grants } },
+    ),
 }
 
 // ── NFC (app.solian.id.nfc) ──

@@ -71,6 +71,7 @@ declare module '@carbon/icons-vue' {
   export const Password16: DefineComponent
   export const Receipt16: DefineComponent
   export const Security16: DefineComponent
+  export const Search16: DefineComponent
   export const Settings16: DefineComponent
   export const Star16: DefineComponent
   export const Tag16: DefineComponent

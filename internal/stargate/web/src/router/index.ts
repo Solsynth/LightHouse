@@ -180,6 +180,15 @@ const router = createRouter({
       meta: { titleKey: 'app.titles.realms', wide: true, modules: [MODULES.realm] },
     },
     {
+      // One realm's console: the owner's settings and the member-facing
+      // permission surfaces (members, groups, grants) share this page. The
+      // slug in the path keeps the address shareable inside the fleet.
+      path: '/realms/:slug',
+      name: 'realm-detail',
+      component: () => import('@/views/RealmDetailView.vue'),
+      meta: { titleKey: 'app.titles.realm', wide: true, modules: [MODULES.realm] },
+    },
+    {
       // The social graph. The path matches the action URI Stargate attaches to
       // friend-request pushes and the deep link the fleet's app links declare,
       // so a notification opens this page rather than the not-found route.

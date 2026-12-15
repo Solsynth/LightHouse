@@ -1294,6 +1294,57 @@ export interface RealmLabel {
   created_at?: string
 }
 
+/** One (key, effect) permission statement. Effect is allow or deny. */
+export interface RealmPermissionGrant {
+  key: string
+  effect: 'allow' | 'deny'
+}
+
+/** The grant set attached to one base role tier. */
+export interface RealmRoleGrants {
+  role_level: number
+  grants: RealmPermissionGrant[]
+}
+
+/** The grant set attached to one account, overriding its role tier. */
+export interface RealmUserGrants {
+  account_id: string
+  grants: RealmPermissionGrant[]
+}
+
+/** The grant set attached to one member group. */
+export interface RealmGroupGrants {
+  group_id: string
+  grants: RealmPermissionGrant[]
+}
+
+/** The resolved permission map for the signed-in member. */
+export interface RealmEffectivePermissions {
+  realm_id: string
+  account_id: string
+  permissions: Record<string, boolean>
+}
+
+/** One realm member group; member_count is computed on read. */
+export interface RealmGroup {
+  id: string
+  realm_id: string
+  name: string
+  description?: string | null
+  parent_id?: string | null
+  member_count: number
+  created_at?: string
+  updated_at?: string
+}
+
+/** One group membership row, hydrated with the account. */
+export interface RealmGroupMember {
+  group_id: string
+  account_id: string
+  joined_at?: string
+  account?: Account
+}
+
 // ── NFC (app.solian.id.nfc) ──
 
 export interface NfcTag {
