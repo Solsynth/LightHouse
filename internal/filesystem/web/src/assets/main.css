@@ -817,14 +817,6 @@
     mask: url('/icon-outline.svg') center / contain no-repeat;
   }
 
-  .brand-mark-live {
-    transition: transform 900ms var(--ease-sheet);
-  }
-
-  .group:hover .brand-mark-live {
-    transform: rotate(180deg);
-  }
-
   /* ── Navigation ─────────────────────────────────────────────────────── */
 
   .nav-row {

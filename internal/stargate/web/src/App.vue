@@ -348,10 +348,7 @@ function changeLocale(event: Event) {
             :class="fullBleed ? 'px-shell sm:px-shell-wide' : 'px-shell'"
           >
             <RouterLink to="/" class="group flex items-center gap-2.5" :aria-label="t('app.home')">
-              <span
-                class="brand-mark brand-mark-live h-[22px] w-[22px] shrink-0"
-                aria-hidden="true"
-              />
+              <span class="brand-mark h-[22px] w-[22px] shrink-0" aria-hidden="true" />
               <span class="text-[13px] font-semibold tracking-[0.14em] text-base-content">
                 SOLARPASS
               </span>

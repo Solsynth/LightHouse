@@ -109,7 +109,7 @@ onBeforeUnmount(() => {
       :title="`${t('app.product')} — ${t('app.fullName')}`"
     >
       <span class="grid size-8 place-items-center rounded-[11px] bg-base-200/70">
-        <BrandMark :size="21" class="brand-mark-live text-primary" />
+        <BrandMark :size="21" class="text-primary" />
       </span>
       <span class="text-[14px] font-semibold tracking-[0.01em] text-base-content">{{
         t('app.product')

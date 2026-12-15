@@ -992,14 +992,6 @@
     max-width: 46rem;
   }
 
-  .brand-mark-live {
-    transition: transform 700ms var(--ease-out);
-  }
-
-  .group:hover .brand-mark-live {
-    transform: rotate(180deg);
-  }
-
   @keyframes rise-in {
     from {
       opacity: 0;
