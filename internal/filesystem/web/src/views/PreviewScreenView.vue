@@ -99,7 +99,7 @@ onBeforeUnmount(() => {
     <main class="preview-stage preview-screen-main flex min-h-0 flex-1 flex-col overflow-hidden">
       <div v-if="loading" class="grid flex-1 place-items-center">
         <div class="w-full max-w-[300px] px-5 text-center">
-          <BrandMark :size="34" class="mx-auto animate-[spin_7s_linear_infinite] text-primary/80" />
+          <BrandMark :size="34" class="mx-auto text-primary/80" />
           <div class="loading-scan mt-6 h-px w-full bg-base-300/60" />
           <p class="voice mt-3">{{ t('preview.reading') }}</p>
         </div>
