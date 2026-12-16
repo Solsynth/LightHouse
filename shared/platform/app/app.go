@@ -166,6 +166,7 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 		Persona:  base.Services.Persona.GRPC,
 		Sphere:   base.Services.Sphere.GRPC,
 		Messager: base.Services.Messager.GRPC,
+		Metoer:   base.Services.Metoer.GRPC,
 		Ring:     base.Services.Ring.GRPC,
 		Drive:    base.Services.Drive.GRPC,
 		Wallet:   base.Services.Wallet.GRPC,

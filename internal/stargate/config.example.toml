@@ -109,12 +109,6 @@ disabled = []
 # lastFmApiKey = "..."
 # lastFmApiSecret = "..."
 
-# Optional rewind aggregation targets. Without them the `passport` stats are
-# still produced; the sphere/messager service keys are omitted.
-# [modules.settings."app.solian.id.rewind"]
-# sphereGrpc = "localhost:7005"
-# messagerGrpc = "localhost:7009"
-
 # Select a provider when more than one enabled module provides the same port.
 # [ports]
 # files = "app.solian.drive"

@@ -168,7 +168,7 @@ export default {
   },
   tools: {
     title: 'Perks & Tools',
-    description: 'NFC tags, invites, name change cards, yearly rewind, and network diagnostics.',
+    description: 'NFC tags, invites, name change cards, and network diagnostics.',
     nfcTitle: 'NFC Tags',
     nfcUid: 'Tag UID',
     nfcLabel: 'Label',
@@ -182,10 +182,6 @@ export default {
     nameChangeCard: 'Name Change Card',
     newUsername: 'New username',
     applyNameChange: 'Change username',
-    rewindTitle: 'Yearly Rewind',
-    makePublic: 'Make public',
-    makePrivate: 'Make private',
-    noRewind: 'No rewind entries yet.',
     ipCheckTitle: 'Connection & IP Check',
     location: 'Location',
     timeZone: 'Time zone',
@@ -195,7 +191,6 @@ export default {
     noticeInviteCreated: 'Invite created.',
     noticeInviteDeleted: 'Invite deleted.',
     noticeNameChanged: 'Username updated.',
-    noticeRewindUpdated: 'Rewind visibility updated.',
   },
   e2ee: {
     title: 'End-to-End Encryption (MLS)',

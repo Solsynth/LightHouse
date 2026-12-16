@@ -527,9 +527,8 @@ one seeded account, permissions inserted directly):
 - a ticket creates with its first message and hydrates creator/messages;
   affiliation create/consume and name-change-card order work; the name-change
   card correctly refuses to use an unpaid card;
-- NFC tag listing/admin, PassKit root and registration routes, IP diagnostics,
-  rewind creation/public toggles and the S3-not-configured 503 path answer
-  as documented;
+- NFC tag listing/admin, PassKit root and registration routes, IP diagnostics
+  and the S3-not-configured 503 path answer as documented;
 - `GET /api/admin/stats` and `/api/admin/accounts/metrics/activity` report the
   seeded account; the night-owl test endpoint returns 503 when no push port is
   configured; presence-provider admin scans return an empty `items` list when

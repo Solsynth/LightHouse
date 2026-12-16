@@ -90,7 +90,6 @@ import type {
   NfcTag,
   AffiliationSpell,
   NameChangeCardStatus,
-  RewindEntry,
   DomainBlock,
   DomainValidationMetric,
   IpCheckResponse,
@@ -1325,17 +1324,6 @@ export const purchasesApi = {
       method: 'POST',
       body: { name: newName },
     }),
-}
-
-// ── Rewind (app.solian.id.rewind) ──
-
-export const rewindApi = {
-  mine: () => request<RewindEntry[]>('/rewind/me'),
-  byCode: (code: string) => request<RewindEntry>(`/rewind/${encodeURIComponent(code)}`),
-  setPublic: (year: number) =>
-    request<RewindEntry>(`/rewind/me/${year}/public`, { method: 'POST' }),
-  setPrivate: (year: number) =>
-    request<RewindEntry>(`/rewind/me/${year}/private`, { method: 'POST' }),
 }
 
 // ── Domain Trust (app.solian.id.domaintrust) ──

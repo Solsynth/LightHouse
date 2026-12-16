@@ -1331,18 +1331,6 @@ export interface NameChangeCardStatus {
   [key: string]: unknown
 }
 
-// ── Rewind (app.solian.id.rewind) ──
-
-export interface RewindEntry {
-  id?: string
-  year: number
-  code?: string
-  is_public?: boolean
-  summary?: Record<string, unknown>
-  created_at?: string
-  [key: string]: unknown
-}
-
 // ── Domain Trust (app.solian.id.domaintrust) ──
 
 export interface DomainBlock {

@@ -240,7 +240,7 @@ Properties of the importer:
 `stargate-migrate` copies every table the Stargate modules serve that exists in
 both the legacy Padlock/Passport/Wallet schema and the target — auth/account
 tables from Padlock, from Passport the profile, social, account-record, realm,
-progression, account-event, ticket, purchase, NFC/PassKit, artwork, rewind,
+progression, account-event, ticket, purchase, NFC/PassKit, artwork,
 account-status and presence-activity tables (plus `magic_spells`), and from
 Wallet the `wallets`, `payment_*`, `wallet_*`, `merchants` and
 `merchant_settlements` tables. The wallet source is passed as `--wallet-dsn`;

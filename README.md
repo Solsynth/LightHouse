@@ -10,7 +10,7 @@ over one shared platform layer.
 |---|---|---|---|---|
 | **Sphere** | Posts, publishers, timelines, categories/tags/collections, surveys, stickers, automod, the web reader, livestreams, ActivityPub federation | `:5071` | `:7099` | `internal/sphere/config.toml` |
 | **Messager** | Chat rooms, members, groups, messages, reactions, pins, voice clips, realtime calls | `:5072` | `:7100` | `internal/messager/config.toml` |
-| **Pulsar** | Multi-domain playback tracking, now-playing sessions, scrobbling, multi-media catalog, playlists & collections, rewind stats, and the per-account library mirror GroovyBox syncs | `:5073` | `:7101` | `internal/pulsar/config.toml` |
+| **Pulsar** | Multi-domain playback tracking, now-playing sessions, scrobbling, multi-media catalog, playlists & collections, the yearly Rewind aggregation & entries, and the per-account library mirror GroovyBox syncs | `:5073` | `:7101` | `internal/pulsar/config.toml` |
 | **Stargate** | Auth, accounts, OIDC, admin, E2EE/MLS, profiles, relationships, wallet | `:8080` | `:9090` | `internal/stargate/config.toml` |
 | **Metoer** | Notifications, push delivery (FCM/APNs/UnifiedPush/SOP), email sending plans and delivery observability | `:8080` | `:9090` | `internal/metoer/config.toml` |
 | **Blade** | Reverse proxy, health checks, gRPC service discovery, websocket gateway | `:6000` | `:7001` | `internal/blade/configs/config.toml` |

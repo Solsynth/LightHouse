@@ -265,7 +265,6 @@ var permissionEntries = []permissionItem{
 	{Key: permission.NearbyResolve, Name: "NearbyResolve"},
 	{Key: permission.AffiliationsManage, Name: "AffiliationsManage"},
 	{Key: permission.AffiliationsResultsManage, Name: "AffiliationsResultsManage"},
-	{Key: permission.RewindCreate, Name: "RewindCreate"},
 	{Key: permission.E2eeKeysManage, Name: "E2eeKeysManage"},
 	{Key: permission.E2eeMlsManage, Name: "E2eeMlsManage"},
 	{Key: permission.E2eeDevicesManage, Name: "E2eeDevicesManage"},

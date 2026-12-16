@@ -130,10 +130,10 @@ api.solian.app {
     @pm_friends path /passport/friends*
     rewrite @pm_friends /stargate{path}
     # Remaining moved domain roots: notable days, check-in/calendar support,
-    # purchases, tickets, NFC, PassKit, IP diagnostics, rewind, nearby
+    # purchases, tickets, NFC, PassKit, IP diagnostics, nearby
     # BLE presence, fortune, artworks, realm/domain-trust and their admin
     # surfaces. Meet pins and examination tests are intentionally absent.
-    @pm_domains path_regexp pm_domains ^/passport/(notable-days|affiliations|tickets|nfc|passkit|ip-check|rewind|nearby|fortune|presence/artworks|realms|domain-blocks|admin/(accounts|nfc|tickets|stats|progression|realms|domain-blocks))(/.+)?$
+    @pm_domains path_regexp pm_domains ^/passport/(notable-days|affiliations|tickets|nfc|passkit|ip-check|nearby|fortune|presence/artworks|realms|domain-blocks|admin/(accounts|nfc|tickets|stats|progression|realms|domain-blocks))(/.+)?$
     rewrite @pm_domains /stargate{path}
 
     reverse_proxy localhost:5001

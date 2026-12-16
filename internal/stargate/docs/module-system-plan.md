@@ -293,7 +293,7 @@ startup.
 | `app.solian.id.passkit` | feature | `/api/passkit/v1/**`, `/api/accounts/me/passbook/member` | accounts | `apple_passes`, `apple_pass_registrations` |
 | `app.solian.id.presenceartworks` | feature | `/api/presence/artworks/**` | accounts | `presence_artworks` |
 | `app.solian.id.ipcheck` | feature | `/api/ip-check`, `/api/ip-check/geo` | — | none |
-| `app.solian.id.rewind` | feature | `/api/rewind/**` | accounts, accountevents | `rewind_points` |
+| `app.solian.id.rewind` | feature | gRPC `DyRewindService` provider | accounts | none |
 | `app.solian.id.wellbeing` | feature | `/api/admin/stats`, `/api/admin/accounts/metrics/activity`, night-owl test/job | accounts, profiles | none |
 | `app.solian.id.presenceproviders` | feature | `/api/admin/accounts/presences/steam/**`, Steam/Last.fm scan jobs | accounts, files/presence optional | none |
 | `app.solian.e2ee` | feature | `/api/e2ee/**`, MLS gRPC | accounts | `e2ee_*`, `mls_*` (later phase) |
@@ -530,7 +530,7 @@ whose schema diverged.
 - [x] The wallet seeds its subscription catalog on boot (Passport called
       `EnsureSeededAsync`), with the Stellar and Creator plans as defaults, so
       `perk_level` reaches `DyProfileService` without hand-created rows.
-- [x] NFC, check-in/calendar, tickets, purchases, PassKit, rewind and the rest
+- [x] NFC, check-in/calendar, tickets, purchases, PassKit and the rest
       of the account domains are ported (Phase 4f/5 below); Passport is only
       needed for Examination, Meet and location pins.
 
@@ -557,8 +557,8 @@ whose schema diverged.
       signed `.pkpass` generation (PKCS#7) when configured.
 - [x] `app.solian.id.presenceartworks`, `app.solian.id.ipcheck`,
       `app.solian.id.rewind` and `app.solian.id.wellbeing`: S3 artwork store,
-      geo diagnostics, rewind aggregation and account activity/night-owl
-      jobs.
+      geo diagnostics, the yearly-rewind provider payload and account
+      activity/night-owl jobs.
 - [x] `app.solian.id.presenceproviders`: Steam/Last.fm scans and the three
       presence stages.
 - [ ] Fortune reports use Passport's deterministic fallback; there is no

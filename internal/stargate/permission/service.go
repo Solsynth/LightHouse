@@ -617,7 +617,6 @@ var verifiedPermissionKeys = []string{
 	LocationPinsDelete,
 	NearbyPresenceManage,
 	NearbyResolve,
-	RewindCreate,
 	// ── WattEngine: user self-service nodes ──
 	WorkspacesCreate,
 	WorkspacesView,

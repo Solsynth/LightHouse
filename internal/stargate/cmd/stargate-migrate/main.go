@@ -110,9 +110,8 @@ var passportTables = []string{
 	"presence_activity_tags",
 	// Magic spells (core table, legacy rows lived in Passport).
 	"magic_spells",
-	// Artworks and rewind.
+	// Artworks.
 	"presence_artworks",
-	"rewind_points",
 	// Domain trust (app.solian.id.domaintrust).
 	"domain_blocks",
 	"domain_validation_metrics",

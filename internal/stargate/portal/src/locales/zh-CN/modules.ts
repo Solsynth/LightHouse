@@ -182,10 +182,6 @@ export default {
     nameChangeCard: '改名卡',
     newUsername: '新用户名',
     applyNameChange: '使用改名卡',
-    rewindTitle: '年度回顾',
-    makePublic: '设为公开',
-    makePrivate: '设为私密',
-    noRewind: '暂无年度回顾。',
     ipCheckTitle: '连接与 IP 诊断',
     location: '位置',
     timeZone: '时区',
@@ -195,7 +191,6 @@ export default {
     noticeInviteCreated: '邀请码已创建。',
     noticeInviteDeleted: '邀请码已删除。',
     noticeNameChanged: '用户名已更新。',
-    noticeRewindUpdated: '年度回顾可见性已更新。',
   },
   e2ee: {
     title: '端到端加密 (MLS)',

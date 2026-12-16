@@ -98,7 +98,10 @@ type Base struct {
 		Persona  ServiceTarget `toml:"persona"`
 		Sphere   ServiceTarget `toml:"sphere"`
 		Messager ServiceTarget `toml:"messager"`
-		Ring     ServiceTarget `toml:"ring"`
+		// Metoer owns notifications and push delivery; the yearly Rewind
+		// aggregation reads its DyRewindService.
+		Metoer ServiceTarget `toml:"metoer"`
+		Ring   ServiceTarget `toml:"ring"`
 		Drive    ServiceTarget `toml:"drive"`
 		Wallet   ServiceTarget `toml:"wallet"`
 		Develop  ServiceTarget `toml:"develop"`

@@ -278,7 +278,6 @@ var errorCodeCategories = []errorCodeCategory{
 		{Code: "PRESENCE_ID_OR_MANUAL_REQUIRED", Name: "PresenceIdOrManualRequired"},
 		{Code: "TICKET_NOT_FOUND", Name: "TicketNotFound"},
 		{Code: "TICKET_MESSAGE_NOT_FOUND", Name: "TicketMessageNotFound"},
-		{Code: "REWIND_NOT_FOUND", Name: "RewindNotFound"},
 		{Code: "IP_GEO_NOT_FOUND", Name: "IpGeoNotFound"},
 		{Code: "IP_GEO_NO_COORDINATES", Name: "IpGeoNoCoordinates"},
 		{Code: "NFC_TAG_EXISTS", Name: "NfcTagExists"},

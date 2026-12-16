@@ -23,6 +23,14 @@ websocketPushSubject = "websocket_push"
 [services]
 stargate = { grpc = "localhost:9090" }
 blade    = { grpc = "localhost:7001" }
+# The yearly Rewind aggregation also asks Sphere, Messager, Metoer and
+# DysonFS for their DyRewindEvent. With Blade discovery enabled those four
+# resolve through the registry; otherwise point them here, e.g.
+# sphere   = { grpc = "localhost:7099" }
+# messager = { grpc = "localhost:7100" }
+# metoer   = { grpc = "localhost:9090" }
+# drive    = { grpc = "localhost:9090" }
+# A missing service simply omits its key from the rewind document.
 # Persona serves the fleet's stateless AI completions over gRPC. Leave empty
 # to disable lyric translation through Pulsar.
 # persona  = { grpc = "http://localhost:9095" }

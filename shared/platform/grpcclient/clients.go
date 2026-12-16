@@ -57,6 +57,17 @@ func normalize(raw string, defaultTLS bool) (string, bool) {
 	}
 }
 
+// rewindServices names the fleet services that answer DyRewindService for
+// the yearly Rewind aggregation. Keep it in step with the providers that
+// register gen.DyRewindServiceServer.
+var rewindServices = map[string]struct{}{
+	"stargate": {},
+	"sphere":   {},
+	"messager": {},
+	"metoer":   {},
+	"drive":    {},
+}
+
 // Clients holds the outbound clients. A nil client means the integration is
 // disabled or unconfigured; callers must gate the dependent feature.
 type Clients struct {
@@ -90,6 +101,12 @@ type Clients struct {
 	WebReader    gen.DyWebReaderServiceClient
 	Embeddings   gen.DyEmbeddingServiceClient
 
+	// Rewind holds one DyRewindServiceClient per fleet service that answers
+	// the yearly Rewind aggregation, keyed by the fleet service name. A
+	// service missing from the map was not configured (and was not
+	// discoverable), and its key is simply absent from a rewind document.
+	Rewind map[string]gen.DyRewindServiceClient
+
 	conns []*grpc.ClientConn
 }
 
@@ -100,6 +117,7 @@ type Targets struct {
 	Persona  string
 	Sphere   string
 	Messager string
+	Metoer   string
 	Ring     string
 	Drive    string
 	Wallet   string
@@ -153,6 +171,12 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 			return nil, fmt.Errorf("dial %s: %w", target, err)
 		}
 		clients.conns = append(clients.conns, conn)
+		if _, answers := rewindServices[service]; answers {
+			if clients.Rewind == nil {
+				clients.Rewind = map[string]gen.DyRewindServiceClient{}
+			}
+			clients.Rewind[service] = gen.NewDyRewindServiceClient(conn)
+		}
 		return conn, nil
 	}
 
@@ -187,6 +211,11 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 		return nil, err
 	} else if conn != nil {
 		clients.Ring = gen.NewDyRingServiceClient(conn)
+	}
+	// Metoer currently only answers the yearly Rewind aggregation over
+	// DyRewindService; the rewind client is wired inside dial.
+	if _, err := dial("metoer", targets.Metoer, true); err != nil {
+		return nil, err
 	}
 	if conn, err := dial("drive", targets.Drive, true); err != nil {
 		return nil, err

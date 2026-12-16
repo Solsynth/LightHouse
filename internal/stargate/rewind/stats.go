@@ -21,7 +21,7 @@ func window(year int) (start, end time.Time) {
 		time.Date(year, time.December, 26, 0, 0, 0, 0, time.UTC)
 }
 
-// passportStats is PassRewindService.CreateRewindEvent without the gRPC
+// stats is PassRewindService.CreateRewindEvent without the gRPC
 // envelope: check-in streak/completeness and the activity rhythm over the
 // rewind window, in the account's timezone where Passport used it.
 //
@@ -29,7 +29,7 @@ func window(year int) (start, end time.Time) {
 // clock and converted midnight to the account timezone, so latest_active_time
 // was the UTC offset rather than a real activity time. This port keeps the
 // timestamps so the value means what the key says.
-func (s *Service) passportStats(ctx context.Context, account *model.Account, accountID uuid.UUID, year int) (map[string]any, error) {
+func (s *Server) stats(ctx context.Context, account *model.Account, accountID uuid.UUID, year int) (map[string]any, error) {
 	start, end := window(year)
 
 	checkInDates, err := s.checkInDates(ctx, accountID, start, end)
@@ -59,7 +59,7 @@ func (s *Service) passportStats(ctx context.Context, account *model.Account, acc
 // table belongs to the account-events module; when that module is disabled the
 // table is absent and the passport counters degrade to zero instead of
 // failing the whole rewind.
-func (s *Service) checkInDates(ctx context.Context, accountID uuid.UUID, start, end time.Time) ([]time.Time, error) {
+func (s *Server) checkInDates(ctx context.Context, accountID uuid.UUID, start, end time.Time) ([]time.Time, error) {
 	var rows []struct {
 		Day time.Time
 	}
@@ -72,7 +72,7 @@ func (s *Service) checkInDates(ctx context.Context, accountID uuid.UUID, start, 
 		if isUndefinedTable(err) {
 			s.missingCheckInTableOnce.Do(func() {
 				s.log().Warn("account_check_in_results is missing; rewind check-in stats are zero",
-					"module", ModuleID)
+					"service", ServiceID)
 			})
 			return nil, nil
 		}
@@ -88,7 +88,7 @@ func (s *Service) checkInDates(ctx context.Context, accountID uuid.UUID, start, 
 // actionTimes loads every action-log instant in the window. Action logs live
 // in Stargate's core table; Passport fetched the same rows through the remote
 // action-log service (500-row pages).
-func (s *Service) actionTimes(ctx context.Context, accountID uuid.UUID, start, end time.Time) ([]time.Time, error) {
+func (s *Server) actionTimes(ctx context.Context, accountID uuid.UUID, start, end time.Time) ([]time.Time, error) {
 	var rows []struct {
 		CreatedAt time.Time
 	}

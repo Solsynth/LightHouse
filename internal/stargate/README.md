@@ -3,7 +3,7 @@
 The Go replacement for **DysonNetwork.Padlock** (auth, accounts, OIDC, admin,
 E2EE/MLS) and the **Passport identity domains** (profiles, relationships,
 realms, progression, domain trust, account records/events, tickets, NFC,
-passes, purchases, rewind and presence providers). Serves the same
+passes, purchases and presence providers). Serves the same
 `/api/**` routes the C# services served (the Blade gateway adds the `/padlock`
 and `/passport` prefixes) with identical JSON shapes. Only Passport's
 Examination, Meet, location-pin and BLE-nearby surfaces are deliberately left out.
@@ -157,9 +157,9 @@ Modules own their schema:
   Wallet registrations and signed `.pkpass` generation.
 - `app.solian.id.presenceartworks`, `app.solian.id.ipcheck`,
   `app.solian.id.rewind`, `app.solian.id.presenceproviders` and
-  `app.solian.id.wellbeing` cover S3-backed artwork, geo diagnostics, rewind
-  points, Steam/Last.fm presence scans and account activity/night-owl
-  reminders.
+  `app.solian.id.wellbeing` cover S3-backed artwork, geo diagnostics, the
+  yearly-rewind provider payload, Steam/Last.fm presence scans and account
+  activity/night-owl reminders.
 - `app.solian.wallet` owns the ported DysonNetwork.Wallet service: wallets,
   pockets, the transaction ledger, orders, inbound provider orders,
   subscriptions, gifts, coupons, merchants and settlements, under the legacy
@@ -409,7 +409,7 @@ copied again.
    ignored. Remove it from deployment configs.
 4. Run the migration tool (it copies the wallet tables and the realm,
    progression, domain-trust, account-record/event, ticket, purchase, NFC,
-   PassKit, artwork and rewind tables too), restart, and verify with the
+   PassKit and artwork tables too), restart, and verify with the
    compat sweep in the plan (`local://stargate-user-domain-plan.md`).
 5. Keep Passport serving Examination, Meet and the location-pin routes; every
    other Passport domain is served by Stargate.

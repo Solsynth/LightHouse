@@ -410,9 +410,6 @@ const (
 	AffiliationsManage        = "affiliations.manage"
 	AffiliationsResultsManage = "affiliations.results.manage"
 
-	// ── Rewind ──
-	RewindCreate = "rewind.create"
-
 	// ── E2EE ──
 	E2eeKeysManage    = "e2ee.keys.manage"
 	E2eeMlsManage     = "e2ee.mls.manage"
@@ -830,8 +827,6 @@ var AllKeys = []string{
 
 	AffiliationsManage,
 	AffiliationsResultsManage,
-
-	RewindCreate,
 
 	E2eeKeysManage,
 	E2eeMlsManage,
