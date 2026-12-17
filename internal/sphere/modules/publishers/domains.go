@@ -62,7 +62,7 @@ func (i *instance) verifyDomain(ctx context.Context, publisherID uuid.UUID, doma
 }
 
 // checkDomainOwnership validates the publisher name in
-// https://<domain>/.well-known/dyson-domains.txt, falling back to a DNS TXT
+// https://<domain>/.well-known/solink-challenge, falling back to a DNS TXT
 // record. Every outbound connection is restricted to public addresses so a
 // publisher cannot point the check at internal infrastructure.
 func (i *instance) checkDomainOwnership(ctx context.Context, publisherName, domain string) (bool, string) {
@@ -89,7 +89,7 @@ func (i *instance) checkDomainOwnership(ctx context.Context, publisherName, doma
 		},
 	}
 
-	url := fmt.Sprintf("https://%s/.well-known/dyson-domains.txt", normalized)
+	url := fmt.Sprintf("https://%s/.well-known/solink-challenge", normalized)
 	response, err := client.Get(url)
 	if err == nil {
 		defer func() { _ = response.Body.Close() }()
@@ -102,14 +102,14 @@ func (i *instance) checkDomainOwnership(ctx context.Context, publisherName, doma
 				if txtVerified(ctx, normalized, publisherName) {
 					return true, ""
 				}
-				return false, "Publisher name not found in dyson-domains.txt"
+				return false, "Publisher name not found in solink-challenge"
 			}
 			return false, readErr.Error()
 		}
 			if txtVerified(ctx, normalized, publisherName) {
 				return true, ""
 			}
-			return false, fmt.Sprintf("The verification file /.well-known/dyson-domains.txt was not found (HTTP %d)", response.StatusCode)
+			return false, fmt.Sprintf("The verification file /.well-known/solink-challenge was not found (HTTP %d)", response.StatusCode)
 	}
 
 	if txtVerified(ctx, normalized, publisherName) {
@@ -134,10 +134,10 @@ func containsPublisherLine(content, publisherName string) bool {
 	return false
 }
 
-// txtVerified accepts either a bare publisher name or `dyson-domains=<name>`
-// in the `_dyson-domains.<domain>` TXT record.
+// txtVerified accepts either a bare publisher name or `solink-challenge=<name>`
+// in the `_solink-challenge.<domain>` TXT record.
 func txtVerified(ctx context.Context, domain, publisherName string) bool {
-	records, err := net.DefaultResolver.LookupTXT(ctx, "_dyson-domains."+domain)
+	records, err := net.DefaultResolver.LookupTXT(ctx, "_solink-challenge."+domain)
 	if err != nil {
 		return false
 	}
@@ -147,7 +147,7 @@ func txtVerified(ctx context.Context, domain, publisherName string) bool {
 			if strings.EqualFold(line, publisherName) {
 				return true
 			}
-			if value, ok := strings.CutPrefix(line, "dyson-domains="); ok && strings.EqualFold(strings.TrimSpace(value), publisherName) {
+			if value, ok := strings.CutPrefix(line, "solink-challenge="); ok && strings.EqualFold(strings.TrimSpace(value), publisherName) {
 				return true
 			}
 		}
