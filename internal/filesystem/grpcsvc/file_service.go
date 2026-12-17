@@ -62,6 +62,7 @@ func (s *fileServiceServer) analyzeSource(ctx context.Context, path, mimeType st
 // Deps is the gRPC service dependency set.
 type Deps struct {
 	Config    *config.Config
+	DB        *database.DB
 	Files     *service.FileService
 	Tasks     *service.TaskService
 	Quota     *service.QuotaService
@@ -69,13 +70,14 @@ type Deps struct {
 	Analysis  *core.AnalysisRegistry
 }
 
-// Register mounts the file and quota gRPC services.
+// Register mounts the file, quota and rewind gRPC services.
 func Register(s *grpc.Server, deps Deps) {
 	gen.RegisterDyFileServiceServer(s, &fileServiceServer{
 		cfg: deps.Config, files: deps.Files, tasks: deps.Tasks, quota: deps.Quota,
 		publisher: deps.Publisher, analysis: deps.Analysis,
 	})
 	registerQuotaService(s, deps.Quota)
+	gen.RegisterDyRewindServiceServer(s, &rewindService{db: deps.DB})
 }
 
 func (s *fileServiceServer) GetFile(_ context.Context, req *gen.DyGetFileRequest) (*gen.DyCloudFile, error) {

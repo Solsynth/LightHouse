@@ -236,6 +236,7 @@ func run(log *slog.Logger) error {
 		Queue: queueSvc,
 		Push:  pushSvc,
 		Email: emailSvc,
+		Store: st,
 		Log:   log,
 	})
 

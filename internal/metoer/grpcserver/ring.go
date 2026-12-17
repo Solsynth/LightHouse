@@ -30,13 +30,16 @@ import (
 	"src.solsynth.dev/sosys/metoer/email"
 	"src.solsynth.dev/sosys/metoer/push"
 	"src.solsynth.dev/sosys/metoer/queue"
+	"src.solsynth.dev/sosys/metoer/store"
 )
 
-// Deps carries the services the DyRingService implementation needs.
+// Deps carries the services the gRPC implementations need. Store backs the
+// DyRewindService provider; nil degrades the rewind payload to empty.
 type Deps struct {
 	Queue *queue.Service
 	Push  *push.Service
 	Email *email.Service
+	Store *store.Store
 	Log   *slog.Logger
 }
 
@@ -53,6 +56,7 @@ func Register(s *grpc.Server, deps Deps) {
 		deps.Log = slog.Default()
 	}
 	gen.RegisterDyRingServiceServer(s, &ringService{d: deps})
+	gen.RegisterDyRewindServiceServer(s, &rewindService{d: deps})
 	gen.RegisterDyCapabilitiesServiceServer(s, &dyCapabilitiesService{})
 	reflection.Register(s)
 

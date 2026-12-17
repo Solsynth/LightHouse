@@ -478,7 +478,7 @@ func (r *Runtime) serve(ctx context.Context, host *module.Host) error {
 		// only exist where the file modules are enabled.
 		if r.Core.Enabled[core.ModuleFilesGRPC] {
 			grpcsvc.Register(host.GRPC, grpcsvc.Deps{
-				Config: r.Config, Files: r.Core.Files, Tasks: r.Core.Tasks,
+				Config: r.Config, DB: r.Core.DB, Files: r.Core.Files, Tasks: r.Core.Tasks,
 				Quota: r.Core.Quota, Publisher: r.Core.Publisher, Analysis: r.Core.Analysis,
 			})
 		}
