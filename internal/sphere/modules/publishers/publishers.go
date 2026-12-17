@@ -143,6 +143,7 @@ type instance struct {
 	notify   ports.Notify
 	payments ports.Payments
 	domains  ports.Domains
+	composer ports.PostComposer
 }
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
@@ -157,6 +158,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	i.notify, _ = module.Get[ports.Notify](host.Ports, ports.PortNotify)
 	i.payments, _ = module.Get[ports.Payments](host.Ports, ports.PortPayments)
 	i.domains, _ = module.Get[ports.Domains](host.Ports, ports.PortDomains)
+	i.composer, _ = module.Get[ports.PostComposer](host.Ports, ports.PortPostComposer)
 
 	i.registerPublisherRoutes(host.API)
 	i.registerPublicRoutes(host.API)
@@ -178,6 +180,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		host.Core.Jobs.Cron("publisher-follow-request-cleanup", "0 0 6 * * ?", func(ctx context.Context) error {
 			return i.cleanupExpiredFollowRequests(ctx)
 		})
+		host.Core.Jobs.Every("publisher-rss-sync", feedSyncInterval, i.syncPublisherFeeds)
 	}
 	return nil
 }

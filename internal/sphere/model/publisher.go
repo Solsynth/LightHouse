@@ -114,6 +114,9 @@ type PublisherVerifiedDomain struct {
 	LastCheckedAt  *Time   `json:"last_checked_at"`
 	FailedAttempts int     `json:"failed_attempts"`
 	LastError      *string `json:"last_error"`
+	FeedURL        *string `json:"feed_url"`
+	FeedSyncedAt   *Time   `json:"feed_synced_at"`
+	FeedLastError  *string `json:"feed_last_error"`
 	CreatedAt      *Time   `json:"created_at"`
 	UpdatedAt      *Time   `json:"updated_at"`
 	DeletedAt      *Time   `json:"deleted_at"`

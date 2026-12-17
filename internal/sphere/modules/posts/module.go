@@ -82,6 +82,8 @@ func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Servic
 	i.h = newHandler(host)
 	module.Provide[ports.PostSignals](host.Ports, ports.PortPostSignals, ModuleID,
 		module.KindFeature, &signalsPort{h: i.h})
+	module.Provide[ports.PostComposer](host.Ports, ports.PortPostComposer, ModuleID,
+		module.KindFeature, &composerPort{h: i.h})
 	return nil
 }
 

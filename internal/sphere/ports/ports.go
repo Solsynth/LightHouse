@@ -8,6 +8,8 @@ import (
 	"context"
 	"errors"
 
+	"github.com/google/uuid"
+
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
@@ -85,6 +87,9 @@ const (
 	// PortPostSignals lets other modules record view/interest signals and read
 	// the sponsored post without importing the posts module.
 	PortPostSignals = "postsignals"
+	// PortPostComposer lets other modules create posts without importing
+	// posts. Used by automated sources such as the publisher RSS sync.
+	PortPostComposer = "postcomposer"
 	// PortAds exposes the sponsor read model to the timeline.
 	PortAds = "ads"
 )
@@ -138,4 +143,15 @@ type PostSignals interface {
 // Reader resolves link previews from the reader module.
 type Reader interface {
 	GetLinkPreview(ctx context.Context, url string) (model.LinkEmbed, error)
+}
+
+// PostComposer creates posts on behalf of automated sources. Implementations
+// own the full publish pipeline (side effects, index, federation) and dedupe
+// repeated items themselves.
+type PostComposer interface {
+	// CreateLinkPost publishes a public blog link post for the publisher.
+	// link is the article URL stored as the post content; the post publishes
+	// at the import time, not the article date. Returns false when the
+	// publisher already has a post for the same link.
+	CreateLinkPost(ctx context.Context, publisherID uuid.UUID, link, title, description, source string) (bool, error)
 }

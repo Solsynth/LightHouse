@@ -220,6 +220,10 @@ type addDomainRequest struct {
 	Domain string `json:"domain"`
 }
 
+type setFeedRequest struct {
+	FeedURL string `json:"feed_url"`
+}
+
 type aggressiveResettleRequest struct {
 	DateFrom    *model.Time `json:"date_from"`
 	DateTo      *model.Time `json:"date_to"`

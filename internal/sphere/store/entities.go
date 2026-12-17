@@ -486,6 +486,12 @@ type PublisherVerifiedDomainEntity struct {
 	LastCheckedAt  *time.Time `gorm:"column:last_checked_at"`
 	FailedAttempts int        `gorm:"column:failed_attempts"`
 	LastError      *string    `gorm:"column:last_error"`
+	// FeedURL points at the RSS/Atom feed the publisher attached to this
+	// verified domain. The periodic sync job only pulls feeds whose domain
+	// is still verified.
+	FeedURL       *string    `gorm:"column:feed_url"`
+	FeedSyncedAt  *time.Time `gorm:"column:feed_synced_at"`
+	FeedLastError *string    `gorm:"column:feed_last_error"`
 }
 
 func (PublisherVerifiedDomainEntity) TableName() string { return "publisher_verified_domains" }

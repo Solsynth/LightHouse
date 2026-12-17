@@ -38,5 +38,7 @@ func (i *instance) registerPublisherRoutes(api *gin.RouterGroup) {
 	api.POST("/publishers/:name/domains", authn.RequireAuth(), i.requirePermission(permDomainsManage), i.handleAddDomain)
 	api.DELETE("/publishers/:name/domains/:domainId", authn.RequireAuth(), i.requirePermission(permDomainsManage), i.handleRemoveDomain)
 	api.POST("/publishers/:name/domains/:domainId/recheck", authn.RequireAuth(), i.requirePermission(permDomainsManage), i.handleRecheckDomain)
+	api.PUT("/publishers/:name/domains/:domainId/feed", authn.RequireAuth(), i.requirePermission(permDomainsManage), i.handleSetDomainFeed)
+	api.DELETE("/publishers/:name/domains/:domainId/feed", authn.RequireAuth(), i.requirePermission(permDomainsManage), i.handleRemoveDomainFeed)
 	api.GET("/publishers/:name/ads", authn.RequireAuth(), i.handleAdvertisingPosts)
 }
