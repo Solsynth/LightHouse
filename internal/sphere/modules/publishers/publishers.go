@@ -119,7 +119,11 @@ func Factory() module.Factory[core.Services] {
 func indexHook(ctx context.Context, db *gorm.DB) error {
 	statements := []string{
 		`CREATE UNIQUE INDEX IF NOT EXISTS ix_publishers_name_deleted_at ON publishers (name, deleted_at)`,
-		`CREATE UNIQUE INDEX IF NOT EXISTS ix_publisher_verified_domains_publisher_id_domain ON publisher_verified_domains (publisher_id, domain)`,
+		// The WHERE clause keeps soft-deleted rows out of the constraint so
+		// removing a domain never blocks re-adding the same one, while active
+		// rows still cannot duplicate a (publisher, domain) pair.
+		`DROP INDEX IF EXISTS ix_publisher_verified_domains_publisher_id_domain`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ix_publisher_verified_domains_publisher_id_domain ON publisher_verified_domains (publisher_id, domain) WHERE deleted_at IS NULL`,
 		`CREATE UNIQUE INDEX IF NOT EXISTS ix_publishing_settings_account_id_deleted_at ON publishing_settings (account_id, deleted_at)`,
 	}
 	for _, statement := range statements {

@@ -106,10 +106,10 @@ func (i *instance) checkDomainOwnership(ctx context.Context, publisherName, doma
 			}
 			return false, readErr.Error()
 		}
-		if txtVerified(ctx, normalized, publisherName) {
-			return true, ""
-		}
-		return false, fmt.Sprintf("HTTP %d", response.StatusCode)
+			if txtVerified(ctx, normalized, publisherName) {
+				return true, ""
+			}
+			return false, fmt.Sprintf("The verification file /.well-known/dyson-domains.txt was not found (HTTP %d)", response.StatusCode)
 	}
 
 	if txtVerified(ctx, normalized, publisherName) {
