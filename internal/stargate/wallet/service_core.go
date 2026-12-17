@@ -593,10 +593,3 @@ func deref(s *string) string {
 func intervalFromDuration(d time.Duration) pgtype.Interval {
 	return pgtype.Interval{Microseconds: d.Microseconds(), Valid: true}
 }
-
-func durationFromInterval(i pgtype.Interval) time.Duration {
-	if !i.Valid {
-		return 0
-	}
-	return time.Duration(i.Microseconds)*time.Microsecond + time.Duration(i.Days)*24*time.Hour + time.Duration(i.Months)*30*24*time.Hour
-}

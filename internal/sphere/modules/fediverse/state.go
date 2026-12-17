@@ -2,7 +2,6 @@ package fediverse
 
 import (
 	"context"
-	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"log/slog"
@@ -14,11 +13,11 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 // server is the module's shared state. Every helper file hangs off it.
@@ -38,7 +37,7 @@ type server struct {
 	delivery   *deliveryService
 	moderation *moderationService
 
-	http            *http.Client
+	http *http.Client
 	// edge relays deliveries to the shared task worker; nil means the worker is
 	// disabled and every delivery goes out from this server directly.
 	edge            *edgerequester.Client
@@ -198,32 +197,6 @@ func localHost(host, domain string) bool {
 
 // ---- wire mappers ---------------------------------------------------------
 
-func instanceToModel(entity *store.FediverseInstanceEntity) model.FediverseInstance {
-	return model.FediverseInstance{
-		ID:                     entity.ID.String(),
-		Domain:                 entity.Domain,
-		Name:                   entity.Name,
-		Description:            entity.Description,
-		Software:               entity.Software,
-		Version:                entity.Version,
-		IconURL:                entity.IconURL,
-		ThumbnailURL:           entity.ThumbnailURL,
-		ContactEmail:           entity.ContactEmail,
-		ContactAccountUsername: entity.ContactAccountUsername,
-		ActiveUsers:            entity.ActiveUsers,
-		Metadata:               store.JSONValue(entity.Metadata),
-		IsBlocked:              entity.IsBlocked,
-		IsSilenced:             entity.IsSilenced,
-		BlockReason:            entity.BlockReason,
-		LastFetchedAt:          store.TimePtr(entity.LastFetchedAt),
-		LastActivityAt:         store.TimePtr(entity.LastActivityAt),
-		MetadataFetchedAt:      store.TimePtr(entity.MetadataFetchedAt),
-		CreatedAt:              store.TimePtr(&entity.CreatedAt),
-		UpdatedAt:              store.TimePtr(&entity.UpdatedAt),
-		DeletedAt:              store.DeletedPtr(entity.DeletedAt),
-	}
-}
-
 func ruleToModel(entity *store.FediverseModerationRuleEntity) model.FediverseModerationRule {
 	return model.FediverseModerationRule{
 		ID:              entity.ID.String(),
@@ -357,15 +330,6 @@ type accountUser interface {
 	GetName() string
 	GetNick() string
 	GetIsSuperuser() bool
-}
-
-// randomToken returns a random hex string used in generated activity ids.
-func randomToken() string {
-	buf := make([]byte, 8)
-	if _, err := rand.Read(buf); err != nil {
-		return uuid.NewString()
-	}
-	return fmt.Sprintf("%x", buf)
 }
 
 // errNotFound is the package's sentinel for missing rows.

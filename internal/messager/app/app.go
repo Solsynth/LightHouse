@@ -38,6 +38,3 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 		},
 	})
 }
-
-// LogLevel is exported for cmd/messager.
-func LogLevel() slog.Level { return platformapp.LogLevel() }

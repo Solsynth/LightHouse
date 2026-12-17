@@ -11,11 +11,11 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 const (
@@ -139,18 +139,6 @@ func (s *service) resolveFile(ctx context.Context, id string) (*model.CloudFileR
 		return nil, nil
 	}
 	return files.GetFile(ctx, id)
-}
-
-// stickerWire builds the SnSticker wire shape. The pack is attached when
-// loaded, matching the C# Includes on each route.
-func stickerWire(entity *store.StickerEntity, pack *store.StickerPackEntity, publisher *model.Publisher) model.Sticker {
-	sticker := store.StickerToModel(entity)
-	if pack != nil {
-		packWire := store.StickerPackToModel(pack)
-		packWire.Publisher = publisher
-		sticker.Pack = &packWire
-	}
-	return sticker
 }
 
 func packWire(entity *store.StickerPackEntity, stickers []store.StickerEntity, publisher *model.Publisher) model.StickerPack {

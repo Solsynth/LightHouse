@@ -6,9 +6,9 @@ import (
 
 	"github.com/google/uuid"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 )
 
 // publicCollection is the ActivityStreams public addressee.
@@ -295,16 +295,6 @@ func activityCollectionPage(id, partOf string, total int, items []any, next, pre
 func (s *server) loadPublisher(ctx context.Context, username string) (*store.PublisherEntity, error) {
 	var publisher store.PublisherEntity
 	err := s.db.WithContext(ctx).Where("lower(name) = ?", strings.ToLower(username)).First(&publisher).Error
-	if err != nil {
-		return nil, err
-	}
-	return &publisher, nil
-}
-
-// localActor returns the publisher row when it is a federated actor.
-func (s *server) localActor(ctx context.Context, publisherID uuid.UUID) (*store.PublisherEntity, error) {
-	var publisher store.PublisherEntity
-	err := s.db.WithContext(ctx).Where("id = ? AND uri IS NOT NULL", publisherID).First(&publisher).Error
 	if err != nil {
 		return nil, err
 	}

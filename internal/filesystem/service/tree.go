@@ -66,22 +66,6 @@ func derivedChildScope(tx *gorm.DB, sourceID string) *gorm.DB {
 	)
 }
 
-// IsDerivedFile reports whether file is a system derivative (thumbnail or
-// compression) stored outside the folder tree.
-func IsDerivedFile(file *database.CloudFile) bool {
-	if file == nil {
-		return false
-	}
-	if file.DerivedFromID != nil && strings.TrimSpace(*file.DerivedFromID) != "" {
-		return true
-	}
-	if file.ApplicationType == nil {
-		return false
-	}
-	kind := strings.TrimSpace(*file.ApplicationType)
-	return kind == "system.thumbnail" || strings.HasPrefix(kind, "system.compression")
-}
-
 // resolveParentLocation validates parentID (if present) and computes the
 // materialized path and depth for a child placed under it.
 func (s *FileService) resolveParentLocation(tx *gorm.DB, parentID *string, workspaceID *string) (string, int, error) {

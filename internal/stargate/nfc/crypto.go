@@ -38,60 +38,9 @@ type SunValidationResult struct {
 	ReadCtr int
 }
 
-// ParseFullUIDData parses the uid parameter from the NFC scan URL. It requires
-// at least 32 hex characters and ignores a trailing odd nibble.
-func ParseFullUIDData(uidHex string) ([]byte, bool) {
-	if len(uidHex) < 32 {
-		return nil, false
-	}
-	hexLength := len(uidHex) - len(uidHex)%2
-	data, err := hex.DecodeString(uidHex[:hexLength])
-	if err != nil {
-		return nil, false
-	}
-	return data, true
-}
-
-// ExtractPICCDataBlock extracts the encrypted PICCData (the first 16 bytes)
-// from the full SDM data.
-func ExtractPICCDataBlock(fullData []byte) ([]byte, bool) {
-	if len(fullData) < 16 {
-		return nil, false
-	}
-	block := make([]byte, 16)
-	copy(block, fullData[:16])
-	return block, true
-}
-
 // FormatUID renders a UID as the uppercase hex string stored on the tag row.
 func FormatUID(uid []byte) string {
 	return strings.ToUpper(hex.EncodeToString(uid))
-}
-
-// DecryptPICCData decrypts SDM encrypted PICCData using the SDMFileReadKey
-// directly (the legacy path). It returns nil unless the PICCData tag is 0xC7
-// and the UID starts with 0x04, mirroring NfcCrypto.DecryptPiccData.
-func DecryptPICCData(fileReadKey, encryptedPICCData []byte) (*SunValidationResult, bool) {
-	if len(encryptedPICCData) < 16 {
-		return nil, false
-	}
-	if len(fileReadKey) != 16 && len(fileReadKey) != 32 {
-		return nil, false
-	}
-	decrypted, ok := aesCBCDecrypt(fileReadKey, zeroIV, encryptedPICCData[:16])
-	if !ok || len(decrypted) < 16 {
-		return nil, false
-	}
-	if decrypted[0] != 0xC7 {
-		return nil, false
-	}
-	uid := make([]byte, 7)
-	copy(uid, decrypted[1:8])
-	if uid[0] != 0x04 {
-		return nil, false
-	}
-	counter := int(decrypted[8]) | int(decrypted[9])<<8 | int(decrypted[10])<<16
-	return &SunValidationResult{UID: uid, ReadCtr: counter}, true
 }
 
 // DecryptPICCDataWithMetaKey decrypts PICCData using the SDMMetaReadKey with

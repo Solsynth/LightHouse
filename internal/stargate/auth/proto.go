@@ -346,5 +346,3 @@ func derefOrEmpty(s *string) string {
 	}
 	return *s
 }
-
-func timeNow() time.Time { return time.Now().UTC() }

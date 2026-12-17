@@ -64,9 +64,6 @@ func NewService(d Deps) *Service {
 	return &Service{d: d}
 }
 
-// Store exposes the persistence layer for the seed service and handlers.
-func (s *Service) Store() *Store { return s.d.Store }
-
 // ─────────────────────────── action-log consumer ───────────────────────────
 
 // ActionLogEvent is one action log the consumer applies, mirroring the C#

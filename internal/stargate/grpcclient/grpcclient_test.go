@@ -112,3 +112,7 @@ func TestNewClientsLeavesOptionalServicesDisabled(t *testing.T) {
 		}
 	}
 }
+
+func NewClients(cfg *config.Config) (*Clients, error) {
+	return NewClientsWithResolver(cfg, nil)
+}

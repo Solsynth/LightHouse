@@ -11,14 +11,14 @@ import (
 	"slices"
 	"strings"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/confighub"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/migrate"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/modules/standard"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/confighub"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
@@ -56,9 +56,6 @@ func RunWith(parent context.Context, log *slog.Logger, cfg *config.Config, facto
 		},
 	})
 }
-
-// LogLevel is exported for cmd/sphere.
-func LogLevel() slog.Level { return platformapp.LogLevel() }
 
 // hubCandidates lists every Blade config-hub entry sphere may need, mapped to
 // the config field it fills. Only empty fields get filled; a deployment that

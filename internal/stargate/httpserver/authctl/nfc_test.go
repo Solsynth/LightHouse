@@ -150,3 +150,7 @@ func TestVerifyNfcToken(t *testing.T) {
 		}
 	})
 }
+
+func (h *handler) verifyNfcToken(ctx context.Context, accountID, code string) bool {
+	return h.verifyNfcFactor(ctx, &model.AuthFactor{AccountId: accountID}, code)
+}

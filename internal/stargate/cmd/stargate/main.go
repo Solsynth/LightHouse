@@ -15,12 +15,6 @@ import (
 	"src.solsynth.dev/sosys/stargate/modules/standard"
 )
 
-// version and gitCommit are injected at build time (see Dockerfile).
-var (
-	version   = "dev"
-	gitCommit = "unknown"
-)
-
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: app.LogLevel()}))
 	slog.SetDefault(log)

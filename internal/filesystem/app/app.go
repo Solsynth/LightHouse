@@ -64,9 +64,6 @@ type Runtime struct {
 // Files exposes the file service for CLI subcommands.
 func (r *Runtime) Files() *service.FileService { return r.Core.Files }
 
-// DB exposes the database handle for CLI subcommands.
-func (r *Runtime) DB() *database.DB { return r.db }
-
 // New constructs the runtime for a mode. The module set is resolved first, so
 // the schema that is migrated is exactly the schema the enabled modules own;
 // seeding then writes into tables that are guaranteed to exist.

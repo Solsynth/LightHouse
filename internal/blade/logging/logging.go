@@ -35,7 +35,3 @@ func Init(pretty bool) {
 		Log = zerolog.New(os.Stdout).With().Timestamp().Caller().Logger()
 	}
 }
-
-func With() zerolog.Context {
-	return Log.With()
-}

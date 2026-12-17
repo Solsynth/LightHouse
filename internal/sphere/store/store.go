@@ -38,12 +38,6 @@ func mapNotFound(err error) error {
 	return err
 }
 
-// ParseUUID parses a UUID string.
-func ParseUUID(value string) (uuid.UUID, error) { return uuid.Parse(value) }
-
-// UUIDString renders a UUID.
-func UUIDString(id uuid.UUID) string { return id.String() }
-
 // UUIDPtrString renders an optional UUID.
 func UUIDPtrString(id *uuid.UUID) *string {
 	if id == nil {

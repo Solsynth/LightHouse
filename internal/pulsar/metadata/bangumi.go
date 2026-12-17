@@ -46,17 +46,6 @@ type BangumiSet struct {
 	Video *BangumiProvider
 }
 
-// NewBangumiProvider builds the anime provider alone. Most callers want
-// NewBangumiSet, which covers every domain Bangumi can answer for.
-func NewBangumiProvider(baseURL, userAgent, accessToken string) *BangumiProvider {
-	return &BangumiProvider{
-		client:      newBangumiClient(baseURL, userAgent, accessToken),
-		name:        "bangumi",
-		subjectType: bangumiTypeAnime,
-		domain:      model.DomainAnime,
-	}
-}
-
 // NewBangumiSet builds the providers for anime, books, games and live-action
 // video over one transport. Empty values select the public API and the fleet
 // User-Agent; the access token may stay empty.

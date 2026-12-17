@@ -110,3 +110,18 @@ func TestApplyRemoteAndPayload(t *testing.T) {
 
 // NotePointer keeps the test readable without another helper package.
 func NotePointer(value string) *string { return &value }
+
+func SubjectTypeForDomain(domain string) (int, bool) {
+	switch domain {
+	case model.DomainBook:
+		return SubjectTypeBook, true
+	case model.DomainAnime:
+		return SubjectTypeAnime, true
+	case model.DomainGaming:
+		return SubjectTypeGame, true
+	case model.DomainVideo:
+		return SubjectTypeReal, true
+	default:
+		return 0, false
+	}
+}

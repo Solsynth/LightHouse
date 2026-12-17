@@ -276,10 +276,6 @@ func (f *CloudFile) ResponseMimeType() string {
 	return ""
 }
 
-func (f *CloudFile) legacyMimeType() string {
-	return f.ResponseMimeType()
-}
-
 func (f *CloudFile) legacyHash() string {
 	if f == nil {
 		return ""

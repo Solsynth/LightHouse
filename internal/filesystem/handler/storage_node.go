@@ -48,24 +48,3 @@ func StorageNodeAuthValidate(c *gin.Context, cfg config.StorageNodeConfig) {
 		"machine_id": cfg.MachineID,
 	})
 }
-
-func StorageNodeAuthMiddleware(authToken string) gin.HandlerFunc {
-	return func(c *gin.Context) {
-		if authToken == "" {
-			c.Next()
-			return
-		}
-		token := c.GetHeader("Authorization")
-		if len(token) > 7 && token[:7] == "Bearer " {
-			token = token[7:]
-		}
-		if token == "" {
-			token = c.Query("token")
-		}
-		if token != authToken {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, gin.H{"error": "invalid auth token"})
-			return
-		}
-		c.Next()
-	}
-}

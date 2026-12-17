@@ -15,14 +15,11 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/models"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/accountjson"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/accountjson"
 )
-
-// errPublisherNotFound is returned by helpers when the row is gone.
-var errPublisherNotFound = errors.New("publisher not found")
 
 // ---------------------------------------------------------------------------
 // Lookups and hydration
@@ -724,28 +721,6 @@ func (i *instance) cleanupExpiredFollowRequests(ctx context.Context) error {
 	return i.store.DB.WithContext(ctx).Delete(&store.PublisherSubscriptionEntity{}, "id IN ?", ids).Error
 }
 
-// followerPublishers loads the actor snapshot for subscription rows.
-func (i *instance) followerPublishers(ctx context.Context, rows []store.PublisherSubscriptionEntity) map[string]*store.PublisherEntity {
-	ids := make([]uuid.UUID, 0, len(rows))
-	for _, row := range rows {
-		if row.FollowerPublisherID != nil {
-			ids = append(ids, *row.FollowerPublisherID)
-		}
-	}
-	out := map[string]*store.PublisherEntity{}
-	if len(ids) == 0 {
-		return out
-	}
-	var entities []store.PublisherEntity
-	if err := i.store.DB.WithContext(ctx).Where("id IN ?", ids).Find(&entities).Error; err != nil {
-		return out
-	}
-	for index := range entities {
-		out[entities[index].ID.String()] = &entities[index]
-	}
-	return out
-}
-
 // ---------------------------------------------------------------------------
 // Rating
 // ---------------------------------------------------------------------------
@@ -786,36 +761,6 @@ func (i *instance) rating(ctx context.Context, publisherID uuid.UUID) (float64, 
 // ---------------------------------------------------------------------------
 // Features
 // ---------------------------------------------------------------------------
-
-func (i *instance) hasFeature(ctx context.Context, publisherID uuid.UUID, flag string) bool {
-	var count int64
-	err := i.store.DB.WithContext(ctx).Model(&store.PublisherFeatureEntity{}).
-		Where("publisher_id = ? AND flag = ?", publisherID, flag).
-		Where("expired_at IS NULL OR expired_at > ?", time.Now().UTC()).
-		Count(&count).Error
-	return err == nil && count > 0
-}
-
-func (i *instance) setFeatureFlag(ctx context.Context, publisherID uuid.UUID, flag string) error {
-	var entity store.PublisherFeatureEntity
-	err := i.store.DB.WithContext(ctx).
-		Where("publisher_id = ? AND flag = ?", publisherID, flag).
-		First(&entity).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		entity = store.PublisherFeatureEntity{
-			ID:          uuid.New(),
-			PublisherID: publisherID,
-			Flag:        flag,
-		}
-		return i.store.DB.WithContext(ctx).Create(&entity).Error
-	}
-	if err != nil {
-		return err
-	}
-	now := time.Now().UTC()
-	entity.ExpiredAt = &now
-	return i.store.DB.WithContext(ctx).Save(&entity).Error
-}
 
 func (i *instance) hasFollowRequiresApproval(ctx context.Context, publisher *store.PublisherEntity) bool {
 	return publisher.ModerateSubscription != nil && *publisher.ModerateSubscription

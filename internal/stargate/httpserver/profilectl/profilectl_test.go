@@ -22,12 +22,6 @@ import (
 	"src.solsynth.dev/sosys/stargate/store"
 )
 
-// testDeps builds a Deps that never touches a database: every handler is
-// expected to 401 before reaching the store.
-func testDeps() Deps {
-	return Deps{Log: nil}
-}
-
 // Route table smoke test: Register must not panic (gin panics on duplicate
 // or conflicting routes) and must expose every expected path/method.
 func TestRegisterRouteTable(t *testing.T) {

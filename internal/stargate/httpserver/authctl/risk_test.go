@@ -266,3 +266,8 @@ func TestDetectChallengeRiskRecentLoginGrace(t *testing.T) {
 		})
 	}
 }
+
+func (h *handler) detectChallengeRisk(ctx context.Context, accountID, ipAddress, userAgent string, mode model.SecurityMode) (int, error) {
+	a, err := h.assessChallengeRisk(ctx, accountID, ipAddress, userAgent, mode)
+	return a.Steps, err
+}

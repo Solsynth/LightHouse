@@ -527,47 +527,6 @@ func orderItemModel(e *WalletOrderItemEntity) OrderItem {
 	}
 }
 
-func inboundOrderModel(e *InboundOrderEntity) InboundOrder {
-	return InboundOrder{
-		ID:                  uuidString(e.ID),
-		Provider:            e.Provider,
-		ExternalID:          e.ExternalID,
-		CorrelationID:       e.CorrelationID,
-		ProviderReferenceID: e.ProviderReferenceID,
-		ProductIdentifier:   e.ProductIdentifier,
-		AccountIdentifier:   e.AccountIdentifier,
-		BegunAt:             timeValue(e.BegunAt),
-		Duration:            formatInterval(e.Duration),
-		IsTesting:           e.IsTesting,
-		NotificationSentAt:  timePointer(e.NotificationSentAt),
-		CreatedAt:           timeValue(e.CreatedAt),
-		UpdatedAt:           timeValue(e.UpdatedAt),
-		DeletedAt:           timePointer(deletedTime(e.DeletedAt)),
-	}
-}
-
-func transferRequestModel(e *WalletTransferRequestEntity) TransferRequest {
-	expired := e.Status == TransferExpired || e.ExpiresAt.Before(time.Now())
-	return TransferRequest{
-		ID:                  uuidString(e.ID),
-		Status:              e.Status,
-		Currency:            e.Currency,
-		Amount:              e.Amount,
-		Remark:              e.Remark,
-		Freeze:              e.Freeze,
-		RequireConfirmation: e.RequireConfirmation,
-		ExpiresAt:           timeValue(e.ExpiresAt),
-		FulfilledAt:         timePointer(e.FulfilledAt),
-		CreatorAccountID:    uuidString(e.CreatorAccountID),
-		PayeeWalletID:       uuidString(e.PayeeWalletID),
-		TransactionID:       uuidPointer(e.TransactionID),
-		IsExpired:           expired,
-		CreatedAt:           timeValue(e.CreatedAt),
-		UpdatedAt:           timeValue(e.UpdatedAt),
-		DeletedAt:           timePointer(deletedTime(e.DeletedAt)),
-	}
-}
-
 func fundModel(e *WalletFundEntity, recipients []WalletFundRecipientEntity) Fund {
 	out := Fund{
 		ID:                 uuidString(e.ID),
@@ -690,23 +649,6 @@ func giftModel(e *WalletGiftEntity) Gift {
 		UpdatedAt:              timeValue(e.UpdatedAt),
 		DeletedAt:              timePointer(deletedTime(e.DeletedAt)),
 	}
-}
-
-func merchantModel(e *MerchantEntity, settlements []MerchantSettlementEntity) Merchant {
-	out := Merchant{
-		ID:              uuidString(e.ID),
-		PublisherID:     uuidString(e.PublisherID),
-		PaymentWalletID: uuidPointer(e.PaymentWalletID),
-		Name:            e.Name,
-		Settlements:     make([]Settlement, 0, len(settlements)),
-		CreatedAt:       timeValue(e.CreatedAt),
-		UpdatedAt:       timeValue(e.UpdatedAt),
-		DeletedAt:       timePointer(deletedTime(e.DeletedAt)),
-	}
-	for _, settlement := range settlements {
-		out.Settlements = append(out.Settlements, settlementModel(&settlement))
-	}
-	return out
 }
 
 func settlementModel(e *MerchantSettlementEntity) Settlement {

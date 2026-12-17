@@ -6,34 +6,6 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// RegisterRoutes mounts every HTTP surface. It is the compatibility entry point
-// for tests and single-binary deployments; a module system mounts the
-// individual Register* functions instead, so a disabled module registers
-// nothing.
-func RegisterRoutes(r *gin.Engine, d Deps) {
-	RegisterFileRoutes(r, d)
-	RegisterContentEditRoutes(r, d)
-	RegisterUploadRoutes(r, d)
-	RegisterPoolRoutes(r, d)
-	RegisterBillingRoutes(r, d)
-	RegisterAccountRoutes(r, d)
-	RegisterS3TokenRoutes(r, d)
-	RegisterNodeRoutes(r, d)
-	RegisterStorageAdminRoutes(r, d)
-	RegisterReanalysisRoutes(r, d)
-	RegisterStorageNodeRoutes(r, d)
-	if d.Config.WebDAV.Enabled {
-		RegisterWebDAVRoutes(r, d)
-	}
-	// WOPI mounts when a service is present; each handler answers 404 on its
-	// own when wopi.enabled is false, which keeps the old single-binary
-	// behaviour and its tests intact.
-	if d.Wopi != nil {
-		RegisterWOPIRoutes(r, d)
-	}
-	r.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "not found"}) })
-}
-
 // RegisterFileRoutes mounts the file read/write surface.
 func RegisterFileRoutes(r *gin.Engine, d Deps) {
 	registerBusStash(r, d.Bus)

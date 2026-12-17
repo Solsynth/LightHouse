@@ -46,9 +46,6 @@ func failNotFound(c *gin.Context) {
 	httpx.Fail(c, errs.NotFound("The requested resource was not found."))
 }
 
-// noContent mirrors ASP.NET's NoContent(): a bare 204 without a body.
-func noContent(c *gin.Context) { c.Status(http.StatusNoContent) }
-
 func failValidation(c *gin.Context, field, message, code string) {
 	apiErr := errs.Validation(map[string][]string{field: {message}})
 	if code != "" {
@@ -112,8 +109,6 @@ func jsonStringList(raw datatypes.JSON) []string {
 // --- time -----------------------------------------------------------------
 
 func utcNow() time.Time { return time.Now().UTC() }
-
-func timePtr(value *time.Time) *model.Time { return store.TimePtr(value) }
 
 // --- accounts and members -------------------------------------------------
 
@@ -858,18 +853,6 @@ func removeEmbed(meta map[string]any, embedType string) {
 	meta["embeds"] = filtered
 }
 
-func hasEmbed(meta map[string]any, embedType string) bool {
-	embeds, _ := meta["embeds"].([]any)
-	for _, item := range embeds {
-		if entry, ok := item.(map[string]any); ok {
-			if value, exists := entry["type"]; exists && value == embedType {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 var wktRegex = regexp.MustCompile(`(?i)^(POINT|LINESTRING|POLYGON|MULTIPOINT|MULTILINESTRING|MULTIPOLYGON|GEOMETRYCOLLECTION)\s*(Z|M|ZM)?\s*\(.*\)\s*$`)
 
 func validWKT(value *string) bool {
@@ -964,8 +947,6 @@ func sortedKeys(values map[string]any) []string {
 	sort.Strings(keys)
 	return keys
 }
-
-func uuidPtr(value *uuid.UUID) *string { return store.UUIDPtrString(value) }
 
 type unavailableError struct{}
 

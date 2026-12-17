@@ -122,23 +122,3 @@ func (s *Server) handleListObjectsV2(w http.ResponseWriter, r *http.Request, buc
 	}
 	xmlResponse(w, http.StatusOK, result)
 }
-
-func parsePositiveInt(s string) (int, error) {
-	n := 0
-	for _, c := range s {
-		if c < '0' || c > '9' {
-			return 0, ErrInvalidArgument
-		}
-		n = n*10 + int(c-'0')
-	}
-	return n, nil
-}
-
-var ErrInvalidArgument = &s3Error{Code: "InvalidArgument", Message: "invalid argument"}
-
-type s3Error struct {
-	Code    string
-	Message string
-}
-
-func (e *s3Error) Error() string { return e.Message }

@@ -108,18 +108,6 @@ func (s *Service) IsMemberWithRole(ctx context.Context, realmID, accountID uuid.
 	return ok && role >= required, nil
 }
 
-// RoleDescription renders a role for the action-log payloads.
-func RoleDescription(role int) string {
-	switch role {
-	case RoleOwner:
-		return "owner"
-	case RoleModerator:
-		return "moderator"
-	default:
-		return "normal"
-	}
-}
-
 // defaultPermission is the built-in tier template used when no grant row
 // speaks for a key: owners may do everything, moderators manage members but
 // not the realm, and normal members only contribute content.

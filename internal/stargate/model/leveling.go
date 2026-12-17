@@ -1,7 +1,5 @@
 package model
 
-import "math"
-
 // Leveling mirrors DysonNetwork.Shared.Models.Leveling. In the C# fleet
 // Level, LevelingProgress and SocialCreditsLevel are [NotMapped] computed
 // properties (never stored), so Stargate derives them on every profile load
@@ -12,14 +10,6 @@ const (
 	levelingBaseExp  = 100.0
 	levelingK        = 3.52 // balance tweak, matches the C# constant
 )
-
-// ExpForLevel is the single-level XP requirement (from L to L+1).
-func ExpForLevel(level int) float64 {
-	if level < 1 {
-		return 0
-	}
-	return levelingBaseExp + levelingK*math.Pow(float64(level-1), 2)
-}
 
 // TotalExpForLevel is the cumulative XP required to reach a level.
 func TotalExpForLevel(level int) float64 {

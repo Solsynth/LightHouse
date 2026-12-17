@@ -49,12 +49,6 @@ const (
 // quotes its output by default, so the wrapper keeps the legacy wire shape.
 type Decimal struct{ decimal.Decimal }
 
-// NewDecimal wraps an exact decimal.
-func NewDecimal(d decimal.Decimal) Decimal { return Decimal{Decimal: d} }
-
-// DecimalFromInt builds a Decimal from an integer.
-func DecimalFromInt(n int64) Decimal { return NewDecimal(decimal.NewFromInt(n)) }
-
 // MarshalJSON emits the number unquoted, like the C# decimal serializer.
 func (d Decimal) MarshalJSON() ([]byte, error) {
 	return []byte(d.String()), nil

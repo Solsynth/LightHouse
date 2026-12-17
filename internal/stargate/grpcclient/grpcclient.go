@@ -144,13 +144,6 @@ func (c *Clients) FilterServices(enabled map[string]bool) {
 	}
 }
 
-// NewClients creates lazy clients only for configured targets. Empty targets
-// leave the corresponding client nil, which disables that integration. Use
-// NewClientsWithResolver when Blade discovery is enabled.
-func NewClients(cfg *config.Config) (*Clients, error) {
-	return NewClientsWithResolver(cfg, nil)
-}
-
 // NewClientsWithResolver resolves each fleet service through Blade while
 // discovery is available and falls back to the configured [services] target
 // when the service has no registration. With a resolver, an empty target still

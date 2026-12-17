@@ -25,17 +25,6 @@ import (
 
 const mlsEncryptionScheme = "chat.mls.v2"
 
-func parseOptionalUUID(value *string) (*uuid.UUID, bool) {
-	if value == nil || strings.TrimSpace(*value) == "" {
-		return nil, true
-	}
-	id, err := uuid.Parse(strings.TrimSpace(*value))
-	if err != nil {
-		return nil, false
-	}
-	return &id, true
-}
-
 func (r sendMessageRequest) hasEncryptedPayload() bool {
 	return r.EncryptionMeta != nil && len(r.EncryptionMeta.Ciphertext) > 0 && strings.TrimSpace(r.EncryptionMeta.Scheme) != ""
 }

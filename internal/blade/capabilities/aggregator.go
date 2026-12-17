@@ -3,7 +3,6 @@ package capabilities
 import (
 	"context"
 	"net/url"
-	"sort"
 	"strings"
 	"sync"
 	"time"
@@ -61,10 +60,6 @@ type Aggregator struct {
 
 	mu       sync.RWMutex
 	document Document
-}
-
-func New(source ServiceSource) *Aggregator {
-	return NewWithTLSConfig(source, grpctls.Files{})
 }
 
 // NewWithTLSConfig scrapes capabilities over TLS with the given certificate
@@ -272,13 +267,4 @@ func cloneDocument(document Document) Document {
 		clone.Services[name] = service
 	}
 	return clone
-}
-
-func SortedFeatureNames(document Document) []string {
-	names := make([]string, 0, len(document.Features))
-	for name := range document.Features {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	return names
 }

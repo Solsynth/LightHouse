@@ -43,13 +43,6 @@ type Handler struct {
 	options Options
 }
 
-// New opens the built SPA at dist. An empty dist returns a disabled handler; a
-// missing directory or a directory without index.html returns an error and a
-// disabled handler.
-func New(dist string) (*Handler, error) {
-	return NewWithOptions(dist, Options{})
-}
-
 // NewWithOptions is New with runtime options injected into the served HTML.
 func NewWithOptions(dist string, options Options) (*Handler, error) {
 	dist = strings.TrimSpace(dist)

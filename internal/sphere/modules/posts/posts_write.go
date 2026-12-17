@@ -75,12 +75,6 @@ type batchVisibilityRequest struct {
 	PublishedAt *model.Time `json:"published_at"`
 }
 
-type batchVisibilityResponse struct {
-	Visibility  *int        `json:"visibility"`
-	DraftedAt   *model.Time `json:"drafted_at"`
-	PublishedAt *model.Time `json:"published_at"`
-}
-
 func (h *handler) registerPostWriteRoutes(host *module.Host[core.Services]) {
 	api := host.API
 	auth := host.Core.Auth

@@ -3,7 +3,6 @@ package realm
 import (
 	"database/sql/driver"
 	"fmt"
-	"math"
 	"strings"
 
 	"github.com/shopspring/decimal"
@@ -20,9 +19,6 @@ type Decimal struct{ decimal.Decimal }
 
 // NewDecimal wraps an exact decimal.
 func NewDecimal(d decimal.Decimal) Decimal { return Decimal{Decimal: d} }
-
-// DecimalFromInt builds a Decimal from an integer.
-func DecimalFromInt(n int64) Decimal { return NewDecimal(decimal.NewFromInt(n)) }
 
 // MarshalJSON emits the number unquoted, like the C# decimal serializer.
 func (d Decimal) MarshalJSON() ([]byte, error) {
@@ -182,14 +178,6 @@ const (
 	realmBaseExp  = 1000.0
 	realmK        = 3.52
 )
-
-// realmExpForLevel is the single-level XP requirement (from L to L+1).
-func realmExpForLevel(level int) float64 {
-	if level < 1 {
-		return 0
-	}
-	return realmBaseExp + realmK*math.Pow(float64(level-1), 2)
-}
 
 // realmTotalExpForLevel is the cumulative XP requirement to reach a level.
 func realmTotalExpForLevel(level int) float64 {

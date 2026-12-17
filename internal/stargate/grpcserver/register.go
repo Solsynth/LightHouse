@@ -102,14 +102,3 @@ func RegisterMls(s *grpc.Server, deps Deps) {
 	}
 	gen.RegisterDyMlsServiceServer(s, &dyMlsService{d: deps})
 }
-
-// Register mounts every inbound gRPC service (the historical Padlock
-// surface). Kept for tests and compatibility; the module bootstrap calls the
-// narrower registration functions.
-func Register(s *grpc.Server, deps Deps) {
-	RegisterCore(s, deps)
-	RegisterAuth(s, deps)
-	RegisterAccounts(s, deps)
-	RegisterProfiles(s, deps)
-	RegisterMls(s, deps)
-}

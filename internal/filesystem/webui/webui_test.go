@@ -221,3 +221,7 @@ func TestNewRequiresIndexHTML(t *testing.T) {
 		t.Fatal("New(empty dir) error = nil, want error")
 	}
 }
+
+func New(dir string) (*Handler, error) {
+	return NewWithOptions(dir, Options{})
+}

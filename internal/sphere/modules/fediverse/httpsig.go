@@ -776,14 +776,6 @@ func verifySignatureWithAlgorithm(publicKeyPEM, algorithm, base string, signatur
 	}
 }
 
-func verifyRSA(publicKeyPEM, base string, signature []byte) error {
-	publicKey, err := parsePublicKeyPEM(publicKeyPEM)
-	if err != nil {
-		return err
-	}
-	return verifyRSABytes(publicKey, base, signature)
-}
-
 func verifyRSABytes(publicKey *rsa.PublicKey, base string, signature []byte) error {
 	hash := sha256.Sum256([]byte(base))
 	if err := rsa.VerifyPKCS1v15(publicKey, crypto.SHA256, hash[:], signature); err != nil {
@@ -828,18 +820,6 @@ func parseAnyPublicKeyPEM(value string) (any, error) {
 		}
 	}
 	return parsed, nil
-}
-
-func parsePublicKeyPEM(value string) (*rsa.PublicKey, error) {
-	parsed, err := parseAnyPublicKeyPEM(value)
-	if err != nil {
-		return nil, err
-	}
-	key, ok := parsed.(*rsa.PublicKey)
-	if !ok {
-		return nil, errors.New("public key is not RSA")
-	}
-	return key, nil
 }
 
 func generateKeyPair() (privatePEM, publicPEM string, err error) {

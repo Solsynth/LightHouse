@@ -6,16 +6,15 @@ package publishers
 import (
 	"context"
 	"log/slog"
-	"strings"
 
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 
-	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
+	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
 // ModuleID is the publisher module's registry ID.
@@ -202,6 +201,3 @@ func (i *instance) requirePermission(key string) gin.HandlerFunc {
 		c.AbortWithStatusJSON(503, gin.H{"code": "SERVICE_UNAVAILABLE", "message": "The permission service is unavailable.", "status": 503})
 	}
 }
-
-// trimLower normalizes a route name the way the C# controllers do.
-func trimLower(value string) string { return strings.ToLower(strings.TrimSpace(value)) }

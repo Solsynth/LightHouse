@@ -8,6 +8,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 )
 
 // plaintextServer starts a gRPC server without TLS credentials, mirroring
@@ -53,4 +54,8 @@ func TestDialTLSFailsAgainstPlaintextServer(t *testing.T) {
 	if _, err := healthpb.NewHealthClient(conn).Check(context.Background(), &healthpb.HealthCheckRequest{}); err == nil {
 		t.Fatal("expected TLS dial against a plaintext server to fail; blade serves plaintext")
 	}
+}
+
+func Dial(target string) (*grpc.ClientConn, error) {
+	return dialTLS(target, grpctls.Files{})
 }

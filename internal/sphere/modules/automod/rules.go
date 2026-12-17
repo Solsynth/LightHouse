@@ -67,72 +67,11 @@ func SetRules(rules []Rule) {
 	snapshot.Store(&compiled)
 }
 
-// Rules returns the currently published rule set.
-func Rules() []Rule {
-	current := snapshot.Load()
-	if current == nil {
-		return nil
-	}
-	return *current
-}
-
-// Evaluate matches content against the rule set the automod module published.
-// It returns one Result per matching rule in priority order, which is the order
-// the rules were loaded in.
-func Evaluate(content string) []Result {
-	return EvaluateRules(Rules(), content)
-}
-
-// EvaluateRules matches content against an explicit rule set. Rules carrying an
-// uncompilable regex never match, mirroring the C# service.
-func EvaluateRules(rules []Rule, content string) []Result {
-	if len(rules) == 0 || content == "" {
-		return nil
-	}
-	results := make([]Result, 0, len(rules))
-	for _, rule := range rules {
-		if rule.IsRegex && rule.expression == nil && !rule.invalid {
-			// A rule built by hand instead of through SetRules still evaluates.
-			rule.compile()
-		}
-		matched, ok := matchRule(rule, content)
-		if !ok {
-			continue
-		}
-		results = append(results, Result{
-			RuleID:       rule.ID,
-			RuleName:     rule.Name,
-			Type:         rule.Type,
-			Action:       rule.Action,
-			DerankWeight: rule.DerankWeight,
-			MatchedText:  matched,
-		})
-	}
-	return results
-}
-
 // Penalty is the aggregate moderation effect of a rule hit: the derank weight
 // to subtract and whether the content must be hidden.
 type Penalty struct {
 	Weight float64
 	Hide   bool
-}
-
-// Summarize folds rule hits into one penalty, mirroring the C# automod service:
-// Hide adds 100 to the penalty and sets the hide flag, Derank adds its weight
-// and Flag leaves the content untouched.
-func Summarize(results []Result) Penalty {
-	var penalty Penalty
-	for _, result := range results {
-		switch result.Action {
-		case ActionHide:
-			penalty.Hide = true
-			penalty.Weight += 100
-		case ActionDerank:
-			penalty.Weight += float64(result.DerankWeight)
-		}
-	}
-	return penalty
 }
 
 // compileRule builds the compiled form of a stored rule.

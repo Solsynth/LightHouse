@@ -101,9 +101,6 @@ func (s *Server) MountModules(response ModulesResponse) {
 	s.Engine.GET("/api/modules", func(c *gin.Context) { c.JSON(http.StatusOK, response) })
 }
 
-// Host returns the gin engine modules mount their routes on.
-func (s *Server) Host() *gin.Engine { return s.Engine }
-
 // API returns the shared /api router group.
 func (s *Server) API() *gin.RouterGroup { return s.api }
 

@@ -425,3 +425,20 @@ func TestServiceConnectedDeviceIDsPrefersPresenceStore(t *testing.T) {
 		t.Fatalf("expected local fallback devices, got %#v", got)
 	}
 }
+
+func (s *Service) getAccountConnections(namespace, accountID string, excludedDeviceIDs []string) []*wsConnection {
+	excluded := makeDeviceIDSet(excludedDeviceIDs)
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	entries := make([]*wsConnection, 0)
+	for key, entry := range s.connections {
+		if key.namespace == namespace && key.accountID == accountID {
+			if _, skip := excluded[entry.deviceID]; skip {
+				continue
+			}
+			entries = append(entries, entry)
+		}
+	}
+	return entries
+}

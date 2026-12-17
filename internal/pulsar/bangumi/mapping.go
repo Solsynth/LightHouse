@@ -28,23 +28,6 @@ func DomainForSubjectType(subjectType int) string {
 	}
 }
 
-// SubjectTypeForDomain is the inverse mapping used when only a Pulsar domain
-// is known. Music has no Bangumi subject type in this integration.
-func SubjectTypeForDomain(domain string) (int, bool) {
-	switch domain {
-	case model.DomainBook:
-		return SubjectTypeBook, true
-	case model.DomainAnime:
-		return SubjectTypeAnime, true
-	case model.DomainGaming:
-		return SubjectTypeGame, true
-	case model.DomainVideo:
-		return SubjectTypeReal, true
-	default:
-		return 0, false
-	}
-}
-
 // DomainLabel is the human name older Pulsar versions used in a mirror
 // collection's title. It stays exported so the Bangumi sync can recognise and
 // fold those collections into the account's own watchlists.

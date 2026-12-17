@@ -403,19 +403,6 @@ func (s *PlanService) getTrackedPlan(ctx context.Context, planID uuid.UUID) (*mo
 	return plan, nil
 }
 
-// GetPlanOrThrow mirrors GetPlanOrThrowAsync (KeyNotFoundException for
-// missing plans).
-func (s *PlanService) GetPlanOrThrow(ctx context.Context, planID uuid.UUID) (*model.EmailSendingPlanView, error) {
-	view, err := s.GetPlanAsync(ctx, planID)
-	if err != nil {
-		return nil, err
-	}
-	if view == nil {
-		return nil, fmt.Errorf("email sending plan %s was not found", planID)
-	}
-	return view, nil
-}
-
 func (s *PlanService) resolveTargetAccounts(ctx context.Context, command CreateEmailSendingPlanCommand) ([]targetAccount, error) {
 	if command.BroadcastToAll {
 		if s.accounts == nil {

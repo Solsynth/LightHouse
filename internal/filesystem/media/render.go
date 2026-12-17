@@ -172,11 +172,6 @@ func (s *Service) Render(ctx context.Context, resolver SourceResolver, file *dat
 	}, nil
 }
 
-// signedURLTTL bounds presigned cache URLs issued for the s3 tier. The client
-// follows the redirect immediately, so the window only needs to cover the
-// follow fetch (and any CDN replay within it).
-const signedURLTTL = 15 * time.Minute
-
 // SignedCacheURL presigns a URL for a cached derivative (s3 tier only). It
 // returns "" when the cache is not s3-backed. filename/download are forwarded
 // to the backend so the object is served inline or as an attachment.

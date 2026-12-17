@@ -30,13 +30,6 @@ type Handler struct {
 	options Options
 }
 
-// New returns a handler rooted at dir. It fails when dir does not contain an
-// index.html, which lets callers keep their API-only 404 behaviour instead of
-// mounting a broken console.
-func New(dir string) (*Handler, error) {
-	return NewWithOptions(dir, Options{})
-}
-
 // NewWithOptions is New with runtime options injected into the served HTML.
 func NewWithOptions(dir string, options Options) (*Handler, error) {
 	dir = strings.TrimSpace(dir)

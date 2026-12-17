@@ -24,13 +24,6 @@ import (
 	"src.solsynth.dev/sosys/metoer/config"
 )
 
-// Dial creates a TLS gRPC connection using the fleet defaults: server
-// validation is skipped and no client certificate is presented. Use dialTLS
-// with configured Files for servers enforcing mTLS.
-func Dial(target string) (*grpc.ClientConn, error) {
-	return dialTLS(target, grpctls.Files{})
-}
-
 // dialTLS creates a TLS gRPC connection with files supplying the CA bundle,
 // the client certificate and the verification server name.
 func dialTLS(target string, files grpctls.Files) (*grpc.ClientConn, error) {
@@ -65,12 +58,6 @@ type Clients struct {
 	Stargate *grpc.ClientConn
 	Blade    *grpc.ClientConn
 	conns    []*grpc.ClientConn
-}
-
-// NewClients dials every configured target. Use NewClientsWithResolver when
-// Blade discovery is enabled.
-func NewClients(cfg *config.Config) (*Clients, error) {
-	return NewClientsWithResolver(cfg, nil)
 }
 
 // NewClientsWithResolver follows Blade's registry while it is available and

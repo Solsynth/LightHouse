@@ -28,14 +28,3 @@ func Open(cfg *config.Config) (*DB, error) {
 
 	return &DB{DB: db}, nil
 }
-
-// Models lists every model the package defines. Schema ownership belongs to
-// the modules that declare which of these they use; this list exists so tests
-// and tooling can enumerate the domain in one place.
-func Models() []any {
-	return []any{
-		&FilePool{}, &FileObject{}, &CloudFile{}, &FilePermission{}, &FileACLEntry{}, &PoolPermission{},
-		&PersistentTask{}, &UploadChunk{}, &FileLock{}, &WebDAVToken{}, &StorageNode{}, &S3Token{},
-		&CloudFileFavorite{},
-	}
-}

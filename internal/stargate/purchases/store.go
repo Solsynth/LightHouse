@@ -90,16 +90,6 @@ func (s *Store) CreateAffiliationSpell(ctx context.Context, accountID uuid.UUID,
 	return entity, nil
 }
 
-// CountAffiliationResults counts recorded uses of a spell.
-func (s *Store) CountAffiliationResults(ctx context.Context, spellID uuid.UUID) (int, error) {
-	var count int64
-	if err := s.DB.WithContext(ctx).Unscoped().Model(&AffiliationResultEntity{}).
-		Where("spell_id = ?", spellID).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	return int(count), nil
-}
-
 // CreateAffiliationResult records one use of a spell.
 func (s *Store) CreateAffiliationResult(ctx context.Context, spellID uuid.UUID, resource string) (*AffiliationResultEntity, error) {
 	now := time.Now().UTC()

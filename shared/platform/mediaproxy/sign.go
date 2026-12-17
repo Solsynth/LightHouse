@@ -23,9 +23,6 @@ const (
 	proxySignatureDomain = "blade-relay-proxy:v1\n"
 	// maxProxyTargetBytes bounds one canonical target URL.
 	maxProxyTargetBytes = 4096
-	// maxProxyRequestPathBytes bounds the whole signed request path, which
-	// carries the signature plus the base64 target.
-	maxProxyRequestPathBytes = 8192
 )
 
 // CanonicalProxyTarget normalizes a third-party image URL into the single form

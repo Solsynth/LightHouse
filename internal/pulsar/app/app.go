@@ -13,7 +13,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/migrate"
@@ -21,6 +20,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/modules/standard"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
 	platformapp "src.solsynth.dev/sosys/lighthouse/shared/platform/app"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/mediaproxy"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
@@ -109,6 +109,3 @@ func registerWebRedirects(engine *gin.Engine, siteURL string) {
 		engine.GET(p, redirectHome)
 	}
 }
-
-// LogLevel is exported for cmd/pulsar.
-func LogLevel() slog.Level { return platformapp.LogLevel() }

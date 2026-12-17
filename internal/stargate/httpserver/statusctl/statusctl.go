@@ -12,12 +12,9 @@ package statusctl
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -243,11 +240,6 @@ func currentViewer(c *gin.Context) *uuid.UUID {
 	return &id
 }
 
-// validationError mirrors ASP.NET's automatic model-state 400 shape.
-func validationError(c *gin.Context, field, message string) {
-	c.JSON(http.StatusBadRequest, errs.Validation(map[string][]string{field: {message}}))
-}
-
 // queryAny reads the first present of several query aliases. The C# endpoints
 // bind camelCase names; Stargate's own JSON surface is snake_case, so both are
 // accepted.
@@ -261,159 +253,4 @@ func queryAny(c *gin.Context, names ...string) (string, bool) {
 		}
 	}
 	return "", false
-}
-
-func queryValues(c *gin.Context, names ...string) []string {
-	for _, name := range names {
-		if values, ok := c.GetQueryArray(name); ok {
-			return values
-		}
-	}
-	return nil
-}
-
-// parseOptionalInt mirrors the nullable int? binding: absent or blank is nil,
-// an unparsable value is a model-state error.
-func parseOptionalInt(c *gin.Context, names ...string) (*int, bool) {
-	raw, ok := queryAny(c, names...)
-	if !ok || strings.TrimSpace(raw) == "" {
-		return nil, true
-	}
-	value, err := strconv.Atoi(strings.TrimSpace(raw))
-	if err != nil {
-		validationError(c, names[0], "The value '"+raw+"' is not valid.")
-		return nil, false
-	}
-	return &value, true
-}
-
-// parseOptionalBool mirrors C#'s bool binding (bool.TryParse accepts
-// True/False as well as true/false).
-func parseOptionalBool(c *gin.Context, names ...string) (*bool, bool) {
-	raw, ok := queryAny(c, names...)
-	if !ok || strings.TrimSpace(raw) == "" {
-		return nil, true
-	}
-	value, err := strconv.ParseBool(strings.TrimSpace(raw))
-	if err != nil {
-		validationError(c, names[0], "The value '"+raw+"' is not valid.")
-		return nil, false
-	}
-	return &value, true
-}
-
-func parseBool(c *gin.Context, names ...string) (bool, bool) {
-	value, ok := parseOptionalBool(c, names...)
-	if !ok {
-		return false, false
-	}
-	return value != nil && *value, true
-}
-
-// parseOptionalTime mirrors DateTimeOffset? binding.
-func parseOptionalTime(c *gin.Context, names ...string) (*time.Time, bool) {
-	raw, ok := queryAny(c, names...)
-	if !ok || strings.TrimSpace(raw) == "" {
-		return nil, true
-	}
-	value, err := parseQueryTime(strings.TrimSpace(raw))
-	if err != nil {
-		validationError(c, names[0], "The value '"+raw+"' is not valid.")
-		return nil, false
-	}
-	return &value, true
-}
-
-func parseQueryTime(raw string) (time.Time, error) {
-	for _, layout := range []string{time.RFC3339Nano, time.RFC3339, "2006-01-02T15:04:05", "2006-01-02T15:04", "2006-01-02"} {
-		if parsed, err := time.Parse(layout, raw); err == nil {
-			return parsed.UTC(), nil
-		}
-	}
-	return time.Time{}, errors.New("invalid time")
-}
-
-// parseOffsetTake reads the offset/take pair with the C# action defaults,
-// rejecting unparsable values as a model-state 400.
-func parseOffsetTake(c *gin.Context, defaultTake int) (int, int, bool) {
-	offset, ok := parseOptionalInt(c, "offset")
-	if !ok {
-		return 0, 0, false
-	}
-	take, ok := parseOptionalInt(c, "take")
-	if !ok {
-		return 0, 0, false
-	}
-	offsetValue, takeValue := 0, defaultTake
-	if offset != nil {
-		offsetValue = *offset
-	}
-	if take != nil {
-		takeValue = *take
-	}
-	return offsetValue, takeValue, true
-}
-
-func normalizeNullableField(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	trimmed := strings.TrimSpace(*value)
-	if trimmed == "" {
-		return nil
-	}
-	return &trimmed
-}
-
-func normalizeProvider(value *string) *string {
-	normalized := normalizeNullableField(value)
-	if normalized == nil {
-		return nil
-	}
-	lowered := strings.ToLower(*normalized)
-	return &lowered
-}
-
-func normalizeQueryableTerms(terms []string) []string {
-	out := make([]string, 0, len(terms))
-	seen := make(map[string]struct{}, len(terms))
-	for _, term := range terms {
-		trimmed := strings.TrimSpace(term)
-		if trimmed == "" {
-			continue
-		}
-		lowered := strings.ToLower(trimmed)
-		if _, ok := seen[lowered]; ok {
-			continue
-		}
-		seen[lowered] = struct{}{}
-		out = append(out, lowered)
-	}
-	return out
-}
-
-func trimOrNil(value *string) *string {
-	if value == nil {
-		return nil
-	}
-	trimmed := strings.TrimSpace(*value)
-	return &trimmed
-}
-
-// encodeMetaJSON mirrors InfraObjectCoder.ConvertObjectToByteString: the JSON
-// encoding of the dictionary, with a nil dictionary encoding as "null".
-func encodeMetaJSON(meta map[string]any) []byte {
-	raw, err := json.Marshal(meta)
-	if err != nil {
-		return []byte("null")
-	}
-	return raw
-}
-
-func timeValue(t *model.Time) *time.Time {
-	if t == nil {
-		return nil
-	}
-	value := t.Time()
-	return &value
 }

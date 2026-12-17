@@ -203,11 +203,6 @@ func RegisterAdmin(api *gin.RouterGroup, d Deps) {
 
 // ─────────────────────────── helpers ───────────────────────────
 
-var (
-	errRealmNotFound  = errors.New("realm not found")
-	errMemberNotFound = errors.New("realm member not found")
-)
-
 // currentAccount mirrors the C# CurrentUser check: 401 when absent.
 func currentAccount(c *gin.Context) *model.Account {
 	account := middleware.CurrentUser(c.Request.Context())

@@ -67,10 +67,6 @@ func subscriptionEntityFromModel(value *model.PushSubscription) PushSubscription
 func preferenceFromEntity(entity *NotificationPreferenceEntity) *model.NotificationPreference {
 	return &model.NotificationPreference{ModelBase: model.ModelBase{Id: entity.ID, CreatedAt: modelTime(entity.CreatedAt), UpdatedAt: modelTime(entity.UpdatedAt), DeletedAt: modelTimePtr(deletedTime(entity.DeletedAt))}, AccountId: entity.AccountID, Topic: entity.Topic, Preference: model.NotificationPreferenceLevel(entity.Preference)}
 }
-func preferenceEntityFromModel(value *model.NotificationPreference) NotificationPreferenceEntity {
-	return NotificationPreferenceEntity{ID: value.Id, EntityBase: EntityBase{CreatedAt: time.Time(value.CreatedAt), UpdatedAt: time.Time(value.UpdatedAt), DeletedAt: deletedAt(value.DeletedAt)}, AccountID: value.AccountId, Topic: value.Topic, Preference: int(value.Preference)}
-}
-
 func planFromEntity(entity *EmailSendingPlanEntity) *model.EmailSendingPlan {
 	return &model.EmailSendingPlan{ModelBase: model.ModelBase{Id: entity.ID, CreatedAt: modelTime(entity.CreatedAt), UpdatedAt: modelTime(entity.UpdatedAt), DeletedAt: modelTimePtr(deletedTime(entity.DeletedAt))}, SendingPlanKey: entity.SendingPlanKey, CreatedByAccountId: entity.CreatedByAccountID, Subject: entity.Subject, HtmlBody: entity.HTMLBody, BroadcastToAll: entity.BroadcastToAll, RecipientCount: entity.RecipientCount, MaxEmailsPerInterval: entity.MaxEmailsPerInterval, IntervalMinutes: entity.IntervalMinutes, MaxEmailsPerDay: entity.MaxEmailsPerDay, Status: model.EmailSendingPlanStatus(entity.Status), AdvancedIntervalsCount: entity.AdvancedIntervalsCount, PlannedStartAt: modelTime(entity.PlannedStartAt), NextIntervalAt: modelTimePtr(entity.NextIntervalAt), LastAdvancedAt: modelTimePtr(entity.LastAdvancedAt), PausedAt: modelTimePtr(entity.PausedAt), CompletedAt: modelTimePtr(entity.CompletedAt)}
 }

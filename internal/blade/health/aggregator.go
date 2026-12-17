@@ -227,10 +227,6 @@ func (a *Aggregator) probe(ctx context.Context, name, baseURL string) bool {
 	return healthy
 }
 
-func (a *Aggregator) GetStore() *ReadinessStore {
-	return a.store
-}
-
 func ReadinessMiddleware(store *ReadinessStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !store.IsCoreServiceHealthy() {

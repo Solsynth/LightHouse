@@ -80,40 +80,6 @@ func (s *Service) endSession(ctx context.Context, accountID uuid.UUID, manualID 
 
 // ─────────────────────────── normalization ───────────────────────────
 
-func normalizeProvider(value string) *string {
-	trimmed := strings.TrimSpace(value)
-	if trimmed == "" {
-		return nil
-	}
-	lowered := strings.ToLower(trimmed)
-	return &lowered
-}
-
-func normalizeTerms(terms []string) []string {
-	out := make([]string, 0, len(terms))
-	seen := make(map[string]struct{}, len(terms))
-	for _, term := range terms {
-		trimmed := strings.TrimSpace(term)
-		if trimmed == "" {
-			continue
-		}
-		lowered := strings.ToLower(trimmed)
-		if _, ok := seen[lowered]; ok {
-			continue
-		}
-		seen[lowered] = struct{}{}
-		out = append(out, lowered)
-	}
-	return out
-}
-
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
-}
-
 func trimmedPtr(value string) *string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {

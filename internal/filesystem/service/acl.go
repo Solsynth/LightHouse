@@ -86,25 +86,6 @@ func ParsePermissionMask(name string) (PermissionMask, error) {
 	}
 }
 
-// MaskToRole returns the canonical role preset name if mask matches one, or
-// "custom" otherwise.
-func MaskToRole(mask PermissionMask) string {
-	switch mask & PermAll {
-	case PermNone:
-		return "none"
-	case RoleViewer:
-		return "viewer"
-	case RoleEditor:
-		return "editor"
-	case RoleContributor:
-		return "contributor"
-	case RoleManager:
-		return "manager"
-	default:
-		return "custom"
-	}
-}
-
 // WorkspaceRoleName maps Valve's numeric workspace role level to its ACL name.
 func WorkspaceRoleName(level int32) string {
 	switch {

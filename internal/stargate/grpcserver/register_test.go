@@ -82,3 +82,13 @@ func TestRegisterWiring(t *testing.T) {
 		t.Errorf("health status = %v, want SERVING", healthResp.Status)
 	}
 }
+
+// Register mounts every inbound gRPC service (the historical Padlock surface)
+// for tests that exercise the full service set.
+func Register(s *grpc.Server, deps Deps) {
+	RegisterCore(s, deps)
+	RegisterAuth(s, deps)
+	RegisterAccounts(s, deps)
+	RegisterProfiles(s, deps)
+	RegisterMls(s, deps)
+}

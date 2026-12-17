@@ -486,22 +486,6 @@ func isWebDAVRoot(name string) bool {
 	return normalizeWebDAVPath(name) == "/"
 }
 
-func (fs *webdavFS) listRoot(ctx context.Context) ([]os.FileInfo, error) {
-	rootFiles, err := fs.listRootFiles()
-	if err != nil {
-		return nil, err
-	}
-	infos := make([]os.FileInfo, 0, len(rootFiles))
-	for i := range rootFiles {
-		info, err := fs.fileToInfo(&rootFiles[i])
-		if err != nil {
-			continue
-		}
-		infos = append(infos, info)
-	}
-	return infos, nil
-}
-
 func (fs *webdavFS) listRootFiles() ([]database.CloudFile, error) {
 	if fs.workspaceID == nil {
 		return fs.files.ListRoot(parseUUID(fs.accountID))

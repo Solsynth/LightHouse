@@ -2,8 +2,6 @@ package module
 
 import "testing"
 
-type fakePort struct{ name string }
-
 func TestPortRegistryFeatureWins(t *testing.T) {
 	reg := NewPortRegistry()
 	Provide[PortID](reg, "test", "app.solian.local", KindFeature, PortID("local"))

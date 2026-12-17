@@ -18,7 +18,6 @@ import (
 type Scheduler struct {
 	log   *slog.Logger
 	ctx   context.Context
-	mu    sync.Mutex
 	wg    sync.WaitGroup
 	start bool
 }

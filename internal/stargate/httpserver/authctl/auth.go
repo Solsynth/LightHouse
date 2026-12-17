@@ -370,33 +370,6 @@ func (h *handler) allRequiredStepCount(ctx context.Context, accountID string) (i
 	return len(completableAuthFactors(factors)), nil
 }
 
-// detectChallengeRisk ports AuthService.DetectChallengeRisk: it computes the
-// number of required authentication steps for a new challenge.
-//
-// Unlike the C# source, Passkey factors are excluded from the step count
-// alongside PinCode/RecoveryCode/QrLogin: passkeys are only offered to the
-// client through the separate discoverable-passkey flow (startPasskeyLogin),
-// which mints its own single-step challenge, so counting them produced
-// challenges whose StepTotal exceeded the factors the picker can complete,
-// stranding the login after the last usable factor with an empty picker.
-// InAppCode is excluded for the same reason — the picker no longer offers it
-// — with one exception: when it is the account's only enabled factor, the
-// challenge still counts one step, because a trusted session can satisfy it
-// by approving from another device.
-//
-// The score is a sum of ip/user-agent novelty, time since the last granted
-// login, recent failed attempts, factor strength and device age; under the
-// default (balanced) mode it is then scaled to a fraction of the account's
-// completable factors. A login completed inside
-// [security] recentLoginGrace from the same user agent cancels the
-// ip-novelty terms, so roaming clients are not re-challenged with MFA
-// seconds after a successful login. Lockdown and lockoff bypass the score
-// entirely (all factors / password only).
-func (h *handler) detectChallengeRisk(ctx context.Context, accountID, ipAddress, userAgent string, mode model.SecurityMode) (int, error) {
-	a, err := h.assessChallengeRisk(ctx, accountID, ipAddress, userAgent, mode)
-	return a.Steps, err
-}
-
 // riskAssessment is detectChallengeRisk's verdict plus the evidence behind it,
 // so a challenge can record why it demanded the steps it did.
 type riskAssessment struct {
@@ -1382,16 +1355,6 @@ func (h *handler) verifyFactorCode(ctx context.Context, factor *model.AuthFactor
 		// when the challenge is created.
 		return false, nil
 	}
-}
-
-// verifyNfcToken ports AccountService.VerifyNfcToken. The client submits
-// "<tag hardware uid>:<nfc payload>" where the payload is the SUN URL read off
-// the tag (solian://phpass?picc_data=...&e=...&cmac=...); Passport validates
-// the token and reports the tag's owner. A tag that verifies but belongs to
-// another account must not satisfy this challenge, so the owner is matched
-// against the factor's account.
-func (h *handler) verifyNfcToken(ctx context.Context, accountID, code string) bool {
-	return h.verifyNfcFactor(ctx, &model.AuthFactor{AccountId: accountID}, code)
 }
 
 func (h *handler) verifyNfcFactor(ctx context.Context, factor *model.AuthFactor, code string) bool {

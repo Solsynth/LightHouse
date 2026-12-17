@@ -836,23 +836,6 @@ func (s *Service) SendPacketToAccountsExcept(namespace string, accountIDs []stri
 	}
 }
 
-func (s *Service) getAccountConnections(namespace, accountID string, excludedDeviceIDs []string) []*wsConnection {
-	excluded := makeDeviceIDSet(excludedDeviceIDs)
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-
-	entries := make([]*wsConnection, 0)
-	for key, entry := range s.connections {
-		if key.namespace == namespace && key.accountID == accountID {
-			if _, skip := excluded[entry.deviceID]; skip {
-				continue
-			}
-			entries = append(entries, entry)
-		}
-	}
-	return entries
-}
-
 func makeDeviceIDSet(deviceIDs []string) map[string]struct{} {
 	if len(deviceIDs) == 0 {
 		return nil

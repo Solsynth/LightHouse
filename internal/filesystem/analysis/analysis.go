@@ -23,8 +23,6 @@ import (
 	"github.com/rwcarlsen/goexif/exif"
 	"github.com/rwcarlsen/goexif/tiff"
 	"gorm.io/datatypes"
-
-	"src.solsynth.dev/sosys/filesystem/database"
 )
 
 // ImageAnalysis is what the image analyzer derives.
@@ -381,16 +379,4 @@ func MergeSourceExif(stored, extracted map[string]any) map[string]any {
 		merged[key] = value
 	}
 	return merged
-}
-
-// objectMeta reads an object's metadata map.
-func objectMeta(object *database.FileObject) map[string]any {
-	if object == nil || len(bytes.TrimSpace(object.Meta)) == 0 {
-		return nil
-	}
-	var meta map[string]any
-	if err := json.Unmarshal(object.Meta, &meta); err != nil {
-		return nil
-	}
-	return meta
 }

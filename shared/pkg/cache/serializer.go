@@ -2,7 +2,6 @@ package cache
 
 import (
 	"encoding/json"
-	"reflect"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
@@ -38,19 +37,4 @@ func deserialize(data string, dest any) error {
 		return protojson.Unmarshal([]byte(data), pm)
 	}
 	return json.Unmarshal([]byte(data), dest)
-}
-
-// isProtoMessage reports whether the value is a proto.Message.
-// If dest is a pointer to a proto.Message, it dereferences one level.
-func isProtoMessage(dest any) bool {
-	if _, ok := dest.(proto.Message); ok {
-		return true
-	}
-	v := reflect.ValueOf(dest)
-	if v.Kind() == reflect.Ptr && !v.IsNil() {
-		if _, ok := v.Elem().Interface().(proto.Message); ok {
-			return true
-		}
-	}
-	return false
 }

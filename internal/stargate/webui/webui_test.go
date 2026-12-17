@@ -215,3 +215,7 @@ func TestHandlerEscapesInjectedConfig(t *testing.T) {
 		t.Fatalf("body = %q, want JSON-escaped script closing tag", body)
 	}
 }
+
+func New(dist string) (*Handler, error) {
+	return NewWithOptions(dist, Options{})
+}

@@ -212,10 +212,3 @@ func (s *Service) reportFailure(err error) {
 		logging.Log.Warn().Err(err).Str("catalogUrl", s.cfg.CatalogURL).Msg("Relay catalog refresh failed")
 	}
 }
-
-// relayCount reports the current snapshot size, for tests and diagnostics.
-func (s *Service) relayCount() int {
-	s.mu.RLock()
-	defer s.mu.RUnlock()
-	return len(s.relays)
-}

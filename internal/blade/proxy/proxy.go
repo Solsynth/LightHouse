@@ -217,26 +217,6 @@ func (p *Proxy) handleSpecialRoute(c *gin.Context, route config.RouteRule) {
 	p.proxyRequest(c, target)
 }
 
-func (p *Proxy) handleProxy(c *gin.Context, serviceName string, pathOverride string) {
-	baseURL := p.serviceURL(c, serviceName)
-	if baseURL == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"error": "service not available",
-			"code":  "SERVICE_UNAVAILABLE",
-		})
-		return
-	}
-
-	target := baseURL
-	if pathOverride != "" {
-		target = target + pathOverride
-	} else {
-		target = target + c.Request.URL.Path
-	}
-
-	p.proxyRequest(c, target)
-}
-
 func (p *Proxy) handleProxyWithPath(c *gin.Context, serviceName string, newPath string) {
 	baseURL := p.serviceURL(c, serviceName)
 	if baseURL == "" {

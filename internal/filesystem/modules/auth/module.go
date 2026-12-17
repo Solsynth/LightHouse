@@ -174,9 +174,6 @@ func dialClients(cfg config.AuthConfig, grpcCfg config.GRPCConfig, services *cor
 	return conns, nil
 }
 
-// Synthesized reports whether the process runs without an auth provider.
-func Synthesized(services *core.Services) bool { return services.AuthDisabled() }
-
 func synthesizedID(configured string) string {
 	if id := strings.TrimSpace(configured); id != "" {
 		return id

@@ -23,13 +23,6 @@ const (
 	lockKeyPrefix        = globalPrefix + "lock:"
 )
 
-type cacheEnvelope struct {
-	Data     json.RawMessage `json:"data"`
-	Codec    string          `json:"codec"`
-	Type     string          `json:"type"`
-	CachedAt int64           `json:"cached_at"`
-}
-
 // RedisCacheService implements CacheService using a Redis backend.
 type RedisCacheService struct {
 	client redis.Cmdable

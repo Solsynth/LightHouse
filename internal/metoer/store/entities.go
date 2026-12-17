@@ -158,9 +158,3 @@ type SchemaMigrationEntity struct {
 }
 
 func (SchemaMigrationEntity) TableName() string { return "schema_migrations" }
-
-var entityTables = []any{
-	NotificationEntity{}, PushSubscriptionEntity{}, NotificationPreferenceEntity{},
-	EmailSendingPlanEntity{}, EmailSendingPlanRecipientEntity{}, EmailSendingPlanAdvanceEntity{},
-	EmailDeliveryRecordEntity{}, NotificationDeliveryRecordEntity{}, NotificationSendRecordEntity{},
-}

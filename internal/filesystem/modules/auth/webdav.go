@@ -6,7 +6,6 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 	"github.com/oklog/ulid/v2"
 	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/bcrypt"
@@ -127,14 +126,3 @@ func parseEmbeddedToken(password string) (string, string, bool) {
 	}
 	return tokenID, secret, true
 }
-
-// ParseAccountID extracts the account ID from an auth result.
-func ParseAccountID(result interface{ GetId() string }) string {
-	if result == nil {
-		return ""
-	}
-	return strings.TrimSpace(result.GetId())
-}
-
-// NilAccountID is the all-zero UUID. Handlers treat it as "no account".
-func NilAccountID() string { return uuid.Nil.String() }

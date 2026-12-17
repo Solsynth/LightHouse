@@ -3405,3 +3405,7 @@ func seedDefaultPool(t *testing.T, db *gorm.DB, endpoint string) string {
 }
 
 func ptr(v string) *string { return &v }
+
+func baseQuotaFromAccount(account *gen.DyAccount) int64 {
+	return levelingQuotaFromAccount(account, config.LevelingQuotaConfig{}) + perkQuotaFromAccount(account)
+}

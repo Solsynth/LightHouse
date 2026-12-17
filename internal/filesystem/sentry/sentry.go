@@ -24,10 +24,6 @@ func Flush(timeout time.Duration) {
 	sentry.Flush(timeout)
 }
 
-func CaptureException(err error) {
-	sentry.CaptureException(err)
-}
-
 func Recover() {
 	if r := recover(); r != nil {
 		sentry.CurrentHub().Recover(r)

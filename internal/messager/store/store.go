@@ -35,9 +35,6 @@ func mapNotFound(err error) error {
 	return err
 }
 
-// ParseUUID parses a UUID string.
-func ParseUUID(value string) (uuid.UUID, error) { return uuid.Parse(value) }
-
 // UUIDPtrString renders an optional UUID.
 func UUIDPtrString(id *uuid.UUID) *string {
 	if id == nil {
@@ -258,23 +255,6 @@ func CallToModel(entity *RealtimeCallEntity) model.RealtimeCall {
 		}
 	}
 	return call
-}
-
-// VoiceClipToModel maps a voice clip row to the wire type.
-func VoiceClipToModel(entity *ChatVoiceClipEntity) model.ChatVoiceClip {
-	return model.ChatVoiceClip{
-		ID:               entity.ID.String(),
-		ChatRoomID:       entity.ChatRoomID.String(),
-		SenderID:         entity.SenderID.String(),
-		MimeType:         entity.MimeType,
-		StoragePath:      entity.StoragePath,
-		OriginalFileName: entity.OriginalFileName,
-		Size:             entity.Size,
-		DurationMS:       entity.DurationMS,
-		CreatedAt:        model.NewTime(entity.CreatedAt),
-		UpdatedAt:        model.NewTime(entity.UpdatedAt),
-		DeletedAt:        DeletedPtr(entity.DeletedAt),
-	}
 }
 
 // GetMember loads an active member row for one account in one room.

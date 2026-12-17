@@ -4,8 +4,6 @@ import (
 	"context"
 	"log/slog"
 
-	"github.com/gin-gonic/gin"
-
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/grpcclient"
 	"src.solsynth.dev/sosys/stargate/model"
@@ -31,6 +29,3 @@ type Deps struct {
 	Config   *config.Config
 	Settings map[string]any
 }
-
-// registerFunc mounts one surface on the /api router group.
-type registerFunc func(api *gin.RouterGroup, d *Deps)

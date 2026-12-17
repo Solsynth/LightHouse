@@ -171,3 +171,20 @@ func TestPortRegistryMissingPort(t *testing.T) {
 		t.Fatal("Get() = ok for a port with no provider")
 	}
 }
+
+func Provide[T any](registry *PortRegistry, id PortID, moduleID string, kind Kind, impl T) {
+	registry.Provide(id, Provider{ModuleID: moduleID, Kind: kind, Impl: impl})
+}
+
+func Get[T any](registry *PortRegistry, id PortID) (T, bool) {
+	var zero T
+	provider, err := registry.Resolve(id)
+	if err != nil {
+		return zero, false
+	}
+	value, ok := provider.Impl.(T)
+	if !ok {
+		return zero, false
+	}
+	return value, true
+}

@@ -5,7 +5,6 @@ package httpserver
 import (
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
@@ -101,13 +100,6 @@ func (s *Server) securityTxt(c *gin.Context) {
 	c.Data(http.StatusOK, "text/plain; charset=utf-8", []byte(strings.Join(lines, "\n")))
 }
 
-// Register adds route registrars to the /api group.
-func (s *Server) Register(registrars ...RouteRegistrar) {
-	for _, r := range registrars {
-		r(s.api)
-	}
-}
-
 func (s *Server) appleAppSiteAssociation(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{
 		"applinks": gin.H{
@@ -166,39 +158,4 @@ func appLinkComponents() []gin.H {
 		components = append(components, gin.H{"/": pattern})
 	}
 	return components
-}
-
-// CaptchaRateLimiter is a fixed-window limiter for the captcha endpoints
-// (5 req/min per IP, mirroring AddFixedWindowLimiter("captcha")).
-type CaptchaRateLimiter struct {
-	mu     sync.Mutex
-	window time.Duration
-	limit  int
-	hits   map[string][]time.Time
-}
-
-// NewCaptchaRateLimiter creates a 5/min fixed-window limiter.
-func NewCaptchaRateLimiter() *CaptchaRateLimiter {
-	return &CaptchaRateLimiter{window: time.Minute, limit: 5, hits: map[string][]time.Time{}}
-}
-
-// Allow reports whether the client is within the rate limit.
-func (l *CaptchaRateLimiter) Allow(key string) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	now := time.Now()
-	cutoff := now.Add(-l.window)
-	hits := l.hits[key]
-	kept := hits[:0]
-	for _, t := range hits {
-		if t.After(cutoff) {
-			kept = append(kept, t)
-		}
-	}
-	if len(kept) >= l.limit {
-		l.hits[key] = kept
-		return false
-	}
-	l.hits[key] = append(kept, now)
-	return true
 }

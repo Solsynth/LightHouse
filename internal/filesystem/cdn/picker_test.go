@@ -137,3 +137,9 @@ func TestNewValidatesCatalogConfig(t *testing.T) {
 		}
 	}
 }
+
+func (s *Service) relayCount() int {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return len(s.relays)
+}

@@ -171,10 +171,6 @@ type directMessageRequest struct {
 	EncryptionMode *int   `json:"encryption_mode"`
 }
 
-type enableE2eeRequest struct {
-	EncryptionMode *int `json:"encryption_mode"`
-}
-
 type enableMlsRequest struct {
 	MlsGroupID *string        `json:"mls_group_id"`
 	E2eePolicy map[string]any `json:"e2ee_policy"`

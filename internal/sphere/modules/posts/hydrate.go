@@ -625,18 +625,6 @@ func postCollectionToModel(e *store.PostCollectionEntity) model.PostCollection {
 	}
 }
 
-func postCollectionItemToModel(e *store.PostCollectionItemEntity) model.PostCollectionItem {
-	return model.PostCollectionItem{
-		ID:           e.ID.String(),
-		CollectionID: e.CollectionID.String(),
-		PostID:       e.PostID.String(),
-		Order:        e.Order,
-		CreatedAt:    model.NewTime(e.CreatedAt),
-		UpdatedAt:    model.NewTime(e.UpdatedAt),
-		DeletedAt:    store.DeletedPtr(e.DeletedAt),
-	}
-}
-
 func postFeaturedRecordToModel(e *store.PostFeaturedRecordEntity) model.PostFeaturedRecord {
 	return model.PostFeaturedRecord{
 		ID:            e.ID.String(),
@@ -786,34 +774,6 @@ func postCategorySubscriptionToModel(e *store.PostCategorySubscriptionEntity) mo
 		CreatedAt:    model.NewTime(e.CreatedAt),
 		UpdatedAt:    model.NewTime(e.UpdatedAt),
 		DeletedAt:    store.DeletedPtr(e.DeletedAt),
-	}
-}
-
-func postWatchPreferenceToModel(e *store.PostWatchPreferenceEntity) model.PostWatchPreference {
-	return model.PostWatchPreference{
-		ID:              e.ID.String(),
-		AccountID:       e.AccountID.String(),
-		Source:          e.Source,
-		NotifyReactions: e.NotifyReactions,
-		NotifyReplies:   e.NotifyReplies,
-		NotifyChains:    e.NotifyChains,
-		NotifyForwards:  e.NotifyForwards,
-		NotifyEdits:     e.NotifyEdits,
-		CreatedAt:       model.NewTime(e.CreatedAt),
-		UpdatedAt:       model.NewTime(e.UpdatedAt),
-		DeletedAt:       store.DeletedPtr(e.DeletedAt),
-	}
-}
-
-func postAggregatedStatsToModel(e *store.PostAggregatedStatsEntity) model.PostAggregatedStats {
-	return model.PostAggregatedStats{
-		ID:                e.ID.String(),
-		PostID:            e.PostID.String(),
-		ActiveBidTotal:    e.ActiveBidTotal,
-		ActiveBidCount:    e.ActiveBidCount,
-		IsCurrentlyPlaced: e.IsCurrentlyPlaced,
-		ShownCount:        e.ShownCount,
-		LastShownAt:       store.TimePtr(e.LastShownAt),
 	}
 }
 

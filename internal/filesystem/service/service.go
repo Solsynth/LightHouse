@@ -22,7 +22,6 @@ import (
 	"src.solsynth.dev/sosys/filesystem/analysis"
 	"src.solsynth.dev/sosys/filesystem/config"
 	"src.solsynth.dev/sosys/filesystem/database"
-	"src.solsynth.dev/sosys/filesystem/eventbus"
 	"src.solsynth.dev/sosys/filesystem/logging"
 	"src.solsynth.dev/sosys/filesystem/media"
 	"src.solsynth.dev/sosys/filesystem/storage"
@@ -159,7 +158,6 @@ func (s *FileService) DirectUploadBackend(poolID *string) (storage.DirectUploadB
 	return direct, nil
 }
 
-const systemPoolName = "system"
 const compressedImageTargetBytes = 100 * 1024
 
 func NewFileService(db *database.DB, stor storage.Backend) *FileService {
@@ -341,10 +339,6 @@ func mustJSON(v any) datatypes.JSON {
 	raw, _ := json.Marshal(v)
 	return datatypes.JSON(raw)
 }
-
-func systemPoolID() string { return "01SYSTEMPOOLID00000000000000" }
-
-func SystemPoolID() string { return systemPoolID() }
 
 func (s *FileService) GetFile(id string) (*database.CloudFile, error) {
 	var file database.CloudFile
@@ -2425,54 +2419,6 @@ func (s *FileService) getDerivedChild(parentID, kind string) (*database.CloudFil
 	return &child, nil
 }
 
-func (s *FileService) rebuildImageVariants(ctx context.Context, file *database.CloudFile, storageKey string) error {
-	if s == nil || file == nil || file.Object == nil {
-		return nil
-	}
-	backend, err := s.BackendForFile(file)
-	if err != nil {
-		return err
-	}
-	rc, _, err := backend.Get(ctx, storageKey)
-	if err != nil {
-		return err
-	}
-	defer rc.Close()
-	path, cleanup, err := writeTempObject(rc)
-	if err != nil {
-		return err
-	}
-	defer cleanup()
-	img, err := vips.NewImageFromFile(path)
-	if err != nil {
-		return err
-	}
-	defer img.Close()
-	if err := img.AutoRotate(); err != nil {
-		return err
-	}
-	if err := img.RemoveMetadata(); err != nil {
-		return err
-	}
-	if img.Pages() > 1 {
-		return nil
-	}
-	origBuf, _, err := img.ExportWebp(&vips.WebpExportParams{Lossless: true, StripMetadata: true})
-	if err != nil {
-		return err
-	}
-	compBuf, err := exportCompressedWebp(img, origBuf, compressedImageTargetBytes)
-	if err != nil {
-		return err
-	}
-	if len(compBuf) > 0 {
-		if err := s.persistReanalysisVariant(ctx, file, "system.compression.low", compBuf, "image/webp", ".compressed"); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
 func (s *FileService) prepareSourceReanalysis(ctx context.Context, fileID string) (*database.CloudFile, string, func(), error) {
 	var file database.CloudFile
 	if err := s.db.Preload("Object").First(&file, "id = ?", fileID).Error; err != nil {
@@ -4139,10 +4085,6 @@ func (s *QuotaService) getSummaryForAccount(ctx context.Context, account *gen.Dy
 	return QuotaSummary{BasedQuota: basedQuota, LevelingQuota: levelingQuota, PerkQuota: perkQuota, ExtraQuota: 0, TotalQuota: basedQuota}, nil
 }
 
-func baseQuotaFromAccount(account *gen.DyAccount) int64 {
-	return levelingQuotaFromAccount(account, config.LevelingQuotaConfig{}) + perkQuotaFromAccount(account)
-}
-
 func levelingQuotaFromAccount(account *gen.DyAccount, cfg config.LevelingQuotaConfig) int64 {
 	level := int64(0)
 	if account != nil && account.GetProfile() != nil {
@@ -4536,61 +4478,6 @@ func (s *QuotaService) billableUsageForPool(accountID uuid.UUID, poolID string) 
 	return total, nil
 }
 
-func ErrNotImplemented() error { return errors.New("not implemented") }
-
-func Check(err error) error {
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
-	return nil
-}
-
-func DetectMimeType(path string) (string, error) {
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return "", err
-	}
-	if len(data) == 0 {
-		return "application/octet-stream", nil
-	}
-	return mimetype.Detect(data).String(), nil
-}
-
-func CopyFile(src, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	in, err := os.Open(src)
-	if err != nil {
-		return err
-	}
-	defer in.Close()
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	_, err = io.Copy(out, in)
-	return err
-}
-
-func CopyStreamToChunk(tempDir, taskID string, idx int, reader io.Reader) (string, error) {
-	chunkDir := filepath.Join(tempDir, taskID)
-	if err := os.MkdirAll(chunkDir, 0o755); err != nil {
-		return "", err
-	}
-	path := filepath.Join(chunkDir, fmt.Sprintf("%d.chunk", idx))
-	out, err := os.Create(path)
-	if err != nil {
-		return "", err
-	}
-	defer out.Close()
-	if _, err := io.Copy(out, reader); err != nil {
-		return "", err
-	}
-	return path, nil
-}
-
 type offsetFileWriter struct {
 	file   *os.File
 	offset int64
@@ -4635,26 +4522,4 @@ func WriteUploadChunk(tempDir, taskID string, idx int, chunkSize, fileSize int64
 		return "", fmt.Errorf("chunk size = %d, want %d", written, expected)
 	}
 	return path, nil
-}
-
-func IsImageMime(mimeType string) bool { return strings.HasPrefix(mimeType, "image/") }
-func IsVideoMime(mimeType string) bool { return strings.HasPrefix(mimeType, "video/") }
-
-func DerivativeKind(mimeType, suffix string) string {
-	if suffix == "thumbnail" {
-		return "system.thumbnail"
-	}
-	if strings.HasPrefix(suffix, "compressed") {
-		return "system.compression"
-	}
-	return "system.generated"
-}
-
-func PublishFileUploaded(ctx context.Context, bus *eventbus.Bus, evt eventbus.FileUploadedEvent) error {
-	if bus == nil || bus.Conn == nil {
-		return nil
-	}
-	_, err := bus.Conn.JetStream()
-	_ = ctx
-	return err
 }

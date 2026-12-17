@@ -46,12 +46,6 @@ var mimeToExtension = map[string]string{
 	"image/avif":    ".avif",
 }
 
-// IsArtworkReference reports whether a profile field points at an artwork
-// hash (mirrors PresenceArtworkService.IsArtworkReference).
-func IsArtworkReference(value string) bool {
-	return strings.HasPrefix(strings.ToLower(strings.TrimSpace(value)), HashPrefix)
-}
-
 // NormalizeHash accepts a bare SHA-256 hex digest or a `sha256:` reference and
 // returns the canonical lower-case form.
 func NormalizeHash(hash string) (string, error) {

@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -284,8 +283,6 @@ func clampTake(value, fallback int) int {
 	return value
 }
 
-func encodeJSON(value any) ([]byte, error) { return json.Marshal(value) }
-
 func decodeTrigger(raw []byte) (ProgressTrigger, error) {
 	trigger := ProgressTrigger{}
 	if len(raw) == 0 {
@@ -317,14 +314,6 @@ func decodeReward(raw []byte) (ProgressReward, error) {
 		return reward, err
 	}
 	return reward, nil
-}
-
-// timePtr converts a nullable column time.
-func timePtr(value time.Time) *time.Time {
-	if value.IsZero() {
-		return nil
-	}
-	return &value
 }
 
 // accountTimeZone reads the account's profile time zone, the zone the C#

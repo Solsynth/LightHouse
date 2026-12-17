@@ -364,5 +364,3 @@ func newActivityRequest(ctx context.Context, target string) (*http.Request, erro
 	req.Header.Set("User-Agent", "DysonNetwork/1.0 (Lighthouse)")
 	return req, nil
 }
-
-var errKeyUnavailable = errors.New("fediverse: no signing key available")

@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -965,26 +964,6 @@ func getUsageGroups(c *gin.Context, quota *service.QuotaService) {
 	c.JSON(http.StatusOK, groups)
 }
 
-// @Summary Get workspace storage quota
-// @Tags billing
-// @Produce json
-// @Param workspaceId path string true "Workspace ID"
-// @Success 200 {object} service.WorkspaceUsageSummary
-// @Router /api/billing/workspaces/{workspaceId}/quota [get]
-func getWorkspaceQuota(c *gin.Context, quota *service.QuotaService) {
-	result, _, ok := auth.GetAuth(c)
-	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
-		return
-	}
-	summary, err := quota.GetWorkspaceUsage(c.Request.Context(), c.Param("workspaceId"), result.Account.GetId())
-	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
-		return
-	}
-	c.JSON(http.StatusOK, summary)
-}
-
 // @Summary Get pool usage
 // @Tags billing
 // @Produce json
@@ -1306,121 +1285,6 @@ func parseListQuery(c *gin.Context, defaultOffset, defaultTake int) fileListFilt
 	return filters
 }
 
-func filterAndSortFiles(items []database.CloudFile, filters fileListFilters) []database.CloudFile {
-	filtered := make([]database.CloudFile, 0, len(items))
-	for _, item := range items {
-		if !matchesFileFilters(item, filters) {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-	sortFiles(filtered, filters.Order, filters.OrderDesc)
-	return filtered
-}
-
-func filterAndSortUnindexed(items []database.CloudFile, pool string, recycled bool, filters fileListFilters) []database.CloudFile {
-	filtered := make([]database.CloudFile, 0, len(items))
-	for _, item := range items {
-		if item.Indexed || item.IsFolder {
-			continue
-		}
-		if pool != "" && filters.PoolID == "" {
-			filters.PoolID = pool
-		}
-		if filters.Recycled == nil {
-			filters.Recycled = &recycled
-		}
-		if !matchesFileFilters(item, filters) {
-			continue
-		}
-		filtered = append(filtered, item)
-	}
-	sortFiles(filtered, filters.Order, filters.OrderDesc)
-	return filtered
-}
-
-func matchesFileFilters(item database.CloudFile, filters fileListFilters) bool {
-	if filters.Query != "" && !strings.Contains(strings.ToLower(item.Name), strings.ToLower(filters.Query)) {
-		return false
-	}
-	if filters.Name != "" && !strings.EqualFold(strings.TrimSpace(item.Name), filters.Name) {
-		return false
-	}
-	if filters.Extension != "" {
-		ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(item.Name)), ".")
-		if ext != filters.Extension {
-			return false
-		}
-	}
-	if filters.Usage != "" {
-		if item.Usage == nil || !strings.EqualFold(strings.TrimSpace(*item.Usage), filters.Usage) {
-			return false
-		}
-	}
-	if filters.ApplicationType != "" {
-		if item.ApplicationType == nil || !strings.EqualFold(strings.TrimSpace(*item.ApplicationType), filters.ApplicationType) {
-			return false
-		}
-	}
-	if filters.ContentType != "" && !strings.EqualFold(strings.TrimSpace(item.ResponseMimeType()), filters.ContentType) {
-		return false
-	}
-	if filters.PoolID != "" {
-		if item.PoolID == nil || !strings.EqualFold(strings.TrimSpace(*item.PoolID), filters.PoolID) {
-			return false
-		}
-	}
-	if filters.ParentID != "" {
-		if item.ParentID == nil || !strings.EqualFold(strings.TrimSpace(*item.ParentID), filters.ParentID) {
-			return false
-		}
-	}
-	if filters.Indexed != nil && item.Indexed != *filters.Indexed {
-		return false
-	}
-	if filters.Recycled != nil && item.IsMarkedRecycle != *filters.Recycled {
-		return false
-	}
-	if filters.IsFolder != nil && item.IsFolder != *filters.IsFolder {
-		return false
-	}
-	if filters.HasThumbnail != nil {
-		hasThumbnail := item.Object != nil && item.Object.HasThumbnail
-		if hasThumbnail != *filters.HasThumbnail {
-			return false
-		}
-	}
-	if filters.HasCompression != nil {
-		hasCompression := item.Object != nil && item.Object.HasCompression
-		if hasCompression != *filters.HasCompression {
-			return false
-		}
-	}
-	size := int64(0)
-	if item.Object != nil {
-		size = item.Object.Size
-	}
-	if filters.MinSize != nil && size < *filters.MinSize {
-		return false
-	}
-	if filters.MaxSize != nil && size > *filters.MaxSize {
-		return false
-	}
-	if filters.CreatedAfter != nil && item.CreatedAt.Before(*filters.CreatedAfter) {
-		return false
-	}
-	if filters.CreatedBefore != nil && item.CreatedAt.After(*filters.CreatedBefore) {
-		return false
-	}
-	if filters.UpdatedAfter != nil && item.UpdatedAt.Before(*filters.UpdatedAfter) {
-		return false
-	}
-	if filters.UpdatedBefore != nil && item.UpdatedAt.After(*filters.UpdatedBefore) {
-		return false
-	}
-	return true
-}
-
 func firstNonEmptyQuery(c *gin.Context, keys ...string) string {
 	for _, key := range keys {
 		if value := strings.TrimSpace(c.Query(key)); value != "" {
@@ -1463,50 +1327,6 @@ func parseOptionalTime(c *gin.Context, key string) *time.Time {
 		}
 	}
 	return nil
-}
-
-func sortFiles(items []database.CloudFile, order string, orderDesc bool) {
-	sort.SliceStable(items, func(i, j int) bool {
-		less := func() bool {
-			switch strings.ToLower(order) {
-			case "name":
-				return items[i].Name < items[j].Name
-			case "size":
-				iSize := int64(0)
-				jSize := int64(0)
-				if items[i].Object != nil {
-					iSize = items[i].Object.Size
-				}
-				if items[j].Object != nil {
-					jSize = items[j].Object.Size
-				}
-				return iSize < jSize
-			default:
-				return items[i].CreatedAt.Before(items[j].CreatedAt)
-			}
-		}
-		if orderDesc {
-			return !less()
-		}
-		return less()
-	})
-}
-
-func paginateFiles(items []database.CloudFile, offset, take int) []database.CloudFile {
-	if offset < 0 {
-		offset = 0
-	}
-	if take <= 0 || offset >= len(items) {
-		if offset >= len(items) {
-			return []database.CloudFile{}
-		}
-		return items
-	}
-	end := offset + take
-	if end > len(items) {
-		end = len(items)
-	}
-	return items[offset:end]
 }
 
 func createFolder(c *gin.Context, files *service.FileService, quota *service.QuotaService) {

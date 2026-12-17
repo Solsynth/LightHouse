@@ -217,13 +217,6 @@ func matchesPattern(input, pattern string, isRegex bool) bool {
 	return strings.Contains(strings.ToLower(input), strings.ToLower(pattern))
 }
 
-func matchesActorURI(actorURI, pattern string, isRegex bool) bool {
-	if isRegex {
-		return matchesPattern(actorURI, pattern, true)
-	}
-	return strings.EqualFold(strings.TrimRight(actorURI, "/"), strings.TrimRight(pattern, "/"))
-}
-
 func hostOfURL(raw string) string {
 	parsed, err := url.Parse(raw)
 	if err != nil {

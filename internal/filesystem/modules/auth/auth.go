@@ -15,7 +15,6 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	dyauth "src.solsynth.dev/sosys/lighthouse/shared/pkg/auth"
@@ -157,14 +156,4 @@ func isWOPICallback(r *http.Request) bool {
 	}
 	authz := strings.TrimSpace(r.Header.Get("Authorization"))
 	return strings.HasPrefix(strings.ToLower(authz), "bearer ")
-}
-
-// cloneProto is a helper kept for callers that need an independent copy of an
-// authenticated account (for example to enrich it without mutating the shared
-// result).
-func cloneProto[T proto.Message](value T) T {
-	if any(value) == nil {
-		return value
-	}
-	return proto.Clone(value).(T)
 }

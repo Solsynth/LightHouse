@@ -107,22 +107,3 @@ func providerNames(providers []Provider) string {
 	}
 	return out
 }
-
-// Provide registers a typed port implementation.
-func Provide[T any](registry *PortRegistry, id PortID, moduleID string, kind Kind, impl T) {
-	registry.Provide(id, Provider{ModuleID: moduleID, Kind: kind, Impl: impl})
-}
-
-// Get resolves and type-asserts a port implementation.
-func Get[T any](registry *PortRegistry, id PortID) (T, bool) {
-	var zero T
-	provider, err := registry.Resolve(id)
-	if err != nil {
-		return zero, false
-	}
-	value, ok := provider.Impl.(T)
-	if !ok {
-		return zero, false
-	}
-	return value, true
-}

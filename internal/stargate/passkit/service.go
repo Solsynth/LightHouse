@@ -74,9 +74,6 @@ func NewService(deps Deps) *Service {
 	}
 }
 
-// Available reports whether the service can serve reads.
-func (s *Service) Available() bool { return s != nil && s.store != nil && s.store.DB != nil }
-
 // GetOrCreatePass returns the account's pass record for the configured pass
 // type, creating it with a fresh authentication token when absent.
 func (s *Service) GetOrCreatePass(ctx context.Context, accountID uuid.UUID) (*PassEntity, error) {
