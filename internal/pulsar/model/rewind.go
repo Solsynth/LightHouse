@@ -19,8 +19,13 @@ const (
 )
 
 // RewindSchemaVersion is the layout version of the aggregated rewind
-// document: a map of fleet service id to that service's JSON payload.
-const RewindSchemaVersion = 1
+// document: a map of fleet service id to that service's JSON payload, plus
+// the reserved "summaries" key holding the Persona-written summaries.
+const RewindSchemaVersion = 2
+
+// RewindSummariesKey is the reserved document key holding the generated
+// summaries: {"overall": "...", "sections": {"<service>": "..."}}.
+const RewindSummariesKey = "summaries"
 
 // RewindEntry is one per-account, per-year rewind document. The user asks
 // Pulsar to generate it once a year; Pulsar asks every fleet service for its

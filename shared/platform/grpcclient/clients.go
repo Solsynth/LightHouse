@@ -61,11 +61,17 @@ func normalize(raw string, defaultTLS bool) (string, bool) {
 // the yearly Rewind aggregation. Keep it in step with the providers that
 // register gen.DyRewindServiceServer.
 var rewindServices = map[string]struct{}{
-	"stargate": {},
-	"sphere":   {},
-	"messager": {},
-	"metoer":   {},
-	"drive":    {},
+	"stargate":   {},
+	"sphere":     {},
+	"messager":   {},
+	"metoer":     {},
+	"drive":      {},
+	"persona":    {},
+	"valve":      {},
+	"ideask":     {},
+	"flywheel":   {},
+	"express":    {},
+	"elecpostal": {},
 }
 
 // Clients holds the outbound clients. A nil client means the integration is
@@ -112,17 +118,22 @@ type Clients struct {
 
 // Targets is the [services] configuration a caller passes in.
 type Targets struct {
-	Stargate string
-	Pulsar   string
-	Persona  string
-	Sphere   string
-	Messager string
-	Metoer   string
-	Ring     string
-	Drive    string
-	Wallet   string
-	Develop  string
-	Blade    string
+	Stargate   string
+	Pulsar     string
+	Persona    string
+	Sphere     string
+	Messager   string
+	Metoer     string
+	Valve      string
+	Ideask     string
+	Flywheel   string
+	Express    string
+	Elecpostal string
+	Ring       string
+	Drive      string
+	Wallet     string
+	Develop    string
+	Blade      string
 	// TLS is this service's fleet gRPC certificate material. An empty CA file
 	// keeps the fleet convention of skipping server validation.
 	TLS grpctls.Files
@@ -212,10 +223,23 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 	} else if conn != nil {
 		clients.Ring = gen.NewDyRingServiceClient(conn)
 	}
-	// Metoer currently only answers the yearly Rewind aggregation over
-	// DyRewindService; the rewind client is wired inside dial.
-	if _, err := dial("metoer", targets.Metoer, true); err != nil {
-		return nil, err
+	// Metoer and the LightBeam services currently only answer the yearly
+	// Rewind aggregation over DyRewindService; their rewind clients are wired
+	// inside dial. Persona is dialed above and gains its rewind client there.
+	for _, target := range []struct {
+		service string
+		addr    string
+	}{
+		{"metoer", targets.Metoer},
+		{"valve", targets.Valve},
+		{"ideask", targets.Ideask},
+		{"flywheel", targets.Flywheel},
+		{"express", targets.Express},
+		{"elecpostal", targets.Elecpostal},
+	} {
+		if _, err := dial(target.service, target.addr, true); err != nil {
+			return nil, err
+		}
 	}
 	if conn, err := dial("drive", targets.Drive, true); err != nil {
 		return nil, err

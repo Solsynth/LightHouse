@@ -23,14 +23,23 @@ websocketPushSubject = "websocket_push"
 [services]
 stargate = { grpc = "localhost:9090" }
 blade    = { grpc = "localhost:7001" }
-# The yearly Rewind aggregation also asks Sphere, Messager, Metoer and
-# DysonFS for their DyRewindEvent. With Blade discovery enabled those four
+# The yearly Rewind aggregation also asks Sphere, Messager, Metoer, DysonFS
+# and the LightBeam services (Persona, Valve, Ideask, Flywheel, Express,
+# ElecPostal) for their DyRewindEvent. With Blade discovery enabled those
 # resolve through the registry; otherwise point them here, e.g.
-# sphere   = { grpc = "localhost:7099" }
-# messager = { grpc = "localhost:7100" }
-# metoer   = { grpc = "localhost:9090" }
-# drive    = { grpc = "localhost:9090" }
+# sphere     = { grpc = "localhost:7099" }
+# messager   = { grpc = "localhost:7100" }
+# metoer     = { grpc = "localhost:9090" }
+# drive      = { grpc = "localhost:9090" }
+# persona    = { grpc = "localhost:9095" }
+# valve      = { grpc = "localhost:7201" }
+# ideask     = { grpc = "localhost:7246" }
+# flywheel   = { grpc = "localhost:7252" }
+# express    = { grpc = "localhost:9090" }
+# elecpostal = { grpc = "localhost:9090" }
 # A missing service simply omits its key from the rewind document.
+# Persona also writes the section and overall summaries when [rewind]
+# summaryAgent is configured.
 # Persona serves the fleet's stateless AI completions over gRPC. Leave empty
 # to disable lyric translation through Pulsar.
 # persona  = { grpc = "http://localhost:9095" }
@@ -59,6 +68,16 @@ tmdbBaseUrl = "https://api.themoviedb.org/3"
 # TMDb API key for movie and TV search. Without it the video domain searches
 # only the locally cached catalog.
 tmdbApiKey = ""
+
+[rewind]
+# Persona agent that writes each section's summary and the overall rewind
+# summary over DyPersonalityService/Complete. Empty disables summaries; the
+# entry still stores the raw service payloads. Create an agent in Persona
+# whose system prompt asks for short, specific, plain-text year-in-review
+# summaries.
+summaryAgent = ""
+# Optional model override for that agent. Empty keeps its configured model.
+summaryModel = ""
 
 [lyrics]
 # LRCLIB's public API. GroovyBox asks Pulsar instead of calling it directly, so

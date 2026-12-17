@@ -53,10 +53,19 @@ func Factory() module.Factory[core.Services] {
 
 type instance struct {
 	core *core.Services
+
+	// summaryAgent and summaryModel describe the Persona completion that
+	// writes the section and overall summaries. Empty agent disables them.
+	summaryAgent string
+	summaryModel string
 }
 
 func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]) error {
 	i.core = host.Core
+	if host.Core != nil && host.Core.Config != nil {
+		i.summaryAgent = strings.TrimSpace(host.Core.Config.Rewind.SummaryAgent)
+		i.summaryModel = strings.TrimSpace(host.Core.Config.Rewind.SummaryModel)
+	}
 
 	// HTTP routes
 	host.API.GET("/stats", authn.RequireAuth(), i.myStats)

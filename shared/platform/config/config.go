@@ -102,10 +102,17 @@ type Base struct {
 		// aggregation reads its DyRewindService.
 		Metoer ServiceTarget `toml:"metoer"`
 		Ring   ServiceTarget `toml:"ring"`
-		Drive    ServiceTarget `toml:"drive"`
-		Wallet   ServiceTarget `toml:"wallet"`
-		Develop  ServiceTarget `toml:"develop"`
-		Blade    ServiceTarget `toml:"blade"`
+		// LightBeam services answer the yearly Rewind aggregation over
+		// DyRewindService too.
+		Valve      ServiceTarget `toml:"valve"`
+		Ideask     ServiceTarget `toml:"ideask"`
+		Flywheel   ServiceTarget `toml:"flywheel"`
+		Express    ServiceTarget `toml:"express"`
+		Elecpostal ServiceTarget `toml:"elecpostal"`
+		Drive      ServiceTarget `toml:"drive"`
+		Wallet     ServiceTarget `toml:"wallet"`
+		Develop    ServiceTarget `toml:"develop"`
+		Blade      ServiceTarget `toml:"blade"`
 	} `toml:"services"`
 
 	// Modules selects the compiled-in modules. An empty Enabled list means

@@ -35,20 +35,29 @@ func (i *instance) generate(ctx context.Context, accountID uuid.UUID, year int) 
 
 	// Every configured (or discovered) sibling that answers DyRewindService.
 	// A standalone build without fleet clients has no downstream keys.
-	if i.core.Clients == nil {
-		return i.save(ctx, accountID, year, document)
+	if i.core.Clients != nil {
+		for name, client := range i.core.Clients.Rewind {
+			payload, err := fetchEvent(ctx, client, accountID, year)
+			if err != nil {
+				i.log().Warn("rewind: downstream service failed; omitted from document",
+					"service", name, "account_id", accountID, "year", year, "error", err)
+				continue
+			}
+			if payload == nil {
+				continue
+			}
+			document[name] = payload
+		}
 	}
-	for name, client := range i.core.Clients.Rewind {
-		payload, err := fetchEvent(ctx, client, accountID, year)
-		if err != nil {
-			i.log().Warn("rewind: downstream service failed; omitted from document",
-				"service", name, "account_id", accountID, "year", year, "error", err)
-			continue
+
+	// Persona writes a blurb per section and one overall summary. The raw
+	// payloads are already gathered; summaries are additive and fail soft.
+	if summary := i.summarize(ctx, accountID, year, document); summary != nil {
+		if raw, err := json.Marshal(summary); err == nil {
+			document[model.RewindSummariesKey] = raw
+		} else {
+			i.log().Warn("rewind: summary encode failed", "year", year, "error", err)
 		}
-		if payload == nil {
-			continue
-		}
-		document[name] = payload
 	}
 	return i.save(ctx, accountID, year, document)
 }

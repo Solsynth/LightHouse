@@ -77,6 +77,18 @@ type Config struct {
 		TranslationModel string `toml:"translationModel"`
 	} `toml:"lyrics"`
 
+	// Rewind configures the yearly Rewind aggregation.
+	Rewind struct {
+		// SummaryAgent names the Persona agent that writes each section's
+		// summary and the overall rewind summary over
+		// DyPersonalityService/Complete. Empty disables summaries; entries
+		// still generate with their raw service payloads.
+		SummaryAgent string `toml:"summaryAgent"`
+		// SummaryModel optionally overrides the model the summary agent runs
+		// with. Empty keeps the agent's configured model.
+		SummaryModel string `toml:"summaryModel"`
+	} `toml:"rewind"`
+
 	// LibrarySync configures the per-account library mirror GroovyBox syncs.
 	LibrarySync struct {
 		// RetentionDays is how long a tombstone stays visible to pulls before
@@ -179,6 +191,8 @@ func normalizeLyrics(cfg *Config) {
 	cfg.Lyrics.LRCLIBBaseURL = strings.TrimRight(strings.TrimSpace(cfg.Lyrics.LRCLIBBaseURL), "/")
 	cfg.Lyrics.TranslationAgent = strings.TrimSpace(cfg.Lyrics.TranslationAgent)
 	cfg.Lyrics.TranslationModel = strings.TrimSpace(cfg.Lyrics.TranslationModel)
+	cfg.Rewind.SummaryAgent = strings.TrimSpace(cfg.Rewind.SummaryAgent)
+	cfg.Rewind.SummaryModel = strings.TrimSpace(cfg.Rewind.SummaryModel)
 }
 
 // normalizeBangumi fills the OAuth and API defaults from the deployment's
@@ -231,6 +245,8 @@ func applyEnv(cfg *Config) {
 	config.SetStr("PULSAR_LYRICS_LRCLIBBASEURL", &cfg.Lyrics.LRCLIBBaseURL)
 	config.SetStr("PULSAR_LYRICS_TRANSLATIONAGENT", &cfg.Lyrics.TranslationAgent)
 	config.SetStr("PULSAR_LYRICS_TRANSLATIONMODEL", &cfg.Lyrics.TranslationModel)
+	config.SetStr("PULSAR_REWIND_SUMMARYAGENT", &cfg.Rewind.SummaryAgent)
+	config.SetStr("PULSAR_REWIND_SUMMARYMODEL", &cfg.Rewind.SummaryModel)
 	config.SetStr("PULSAR_SERVICES_STARGATE__GRPC", &cfg.Services.Stargate.GRPC)
 	config.SetStr("PULSAR_SERVICES_PERSONA__GRPC", &cfg.Services.Persona.GRPC)
 	config.SetStr("PULSAR_SERVICES_BLADE__GRPC", &cfg.Services.Blade.GRPC)

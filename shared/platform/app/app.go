@@ -161,18 +161,23 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 	}
 
 	clients, err := grpcclient.NewWithResolver(grpcclient.Targets{
-		Stargate: base.Services.Stargate.GRPC,
-		Pulsar:   base.Services.Pulsar.GRPC,
-		Persona:  base.Services.Persona.GRPC,
-		Sphere:   base.Services.Sphere.GRPC,
-		Messager: base.Services.Messager.GRPC,
-		Metoer:   base.Services.Metoer.GRPC,
-		Ring:     base.Services.Ring.GRPC,
-		Drive:    base.Services.Drive.GRPC,
-		Wallet:   base.Services.Wallet.GRPC,
-		Develop:  base.Services.Develop.GRPC,
-		Blade:    base.Services.Blade.GRPC,
-		TLS:      grpcTLS,
+		Stargate:   base.Services.Stargate.GRPC,
+		Pulsar:     base.Services.Pulsar.GRPC,
+		Persona:    base.Services.Persona.GRPC,
+		Sphere:     base.Services.Sphere.GRPC,
+		Messager:   base.Services.Messager.GRPC,
+		Metoer:     base.Services.Metoer.GRPC,
+		Valve:      base.Services.Valve.GRPC,
+		Ideask:     base.Services.Ideask.GRPC,
+		Flywheel:   base.Services.Flywheel.GRPC,
+		Express:    base.Services.Express.GRPC,
+		Elecpostal: base.Services.Elecpostal.GRPC,
+		Ring:       base.Services.Ring.GRPC,
+		Drive:      base.Services.Drive.GRPC,
+		Wallet:     base.Services.Wallet.GRPC,
+		Develop:    base.Services.Develop.GRPC,
+		Blade:      base.Services.Blade.GRPC,
+		TLS:        grpcTLS,
 	}, discoveryResolver)
 	if err != nil {
 		return err
