@@ -151,3 +151,89 @@ func TestIsApiKeyToken_InvalidToken(t *testing.T) {
 		}
 	}
 }
+
+func TestHasClaimFromJWT(t *testing.T) {
+	cases := []struct {
+		claims map[string]any
+		want   bool
+	}{
+		{map[string]any{"websocket.listen": true}, true},
+		{map[string]any{"websocket.listen": false}, false},
+		{map[string]any{"websocket.listen": "true"}, true},
+		{map[string]any{"websocket.listen": ""}, false},
+		{map[string]any{"websocket.listen": "false"}, false},
+		{map[string]any{"websocket.listen": "0"}, false},
+		{map[string]any{"websocket.listen": 1.0}, true},
+		{map[string]any{"websocket.listen": 0.0}, false},
+		{map[string]any{"websocket.listen": []any{"a"}}, true},
+		{map[string]any{"websocket.listen": []any{}}, false},
+		{map[string]any{"websocket.write": true}, false}, // wrong claim name
+		{map[string]any{}, false},
+		{nil, false},
+	}
+	for i, tc := range cases {
+		if tc.claims == nil {
+			if HasClaimFromJWT("not-a-jwt", "websocket.listen") {
+				t.Errorf("case %d: expected invalid token to never match", i)
+			}
+			continue
+		}
+		got := HasClaimFromJWT(makeJWT(tc.claims), "websocket.listen")
+		if got != tc.want {
+			t.Errorf("case %d (%v): expected %v, got %v", i, tc.claims["websocket.listen"], tc.want, got)
+		}
+	}
+	if HasClaimFromJWT(makeJWT(map[string]any{"websocket.listen": true}), "") {
+		t.Error("expected empty claim name to never match")
+	}
+}
+
+func TestHasClaimFromJWT_WildcardsAndScopes(t *testing.T) {
+	cases := []struct {
+		name   string
+		claims map[string]any
+		want   bool
+	}{
+		{"scope wildcard star", map[string]any{"scope": "*"}, true},
+		{"scope prefix wildcard", map[string]any{"scope": "openid websocket.*"}, true},
+		{"scope exact entry", map[string]any{"scope": "websocket.listen"}, true},
+		{"scp exact entry", map[string]any{"scp": "websocket.listen"}, true},
+		{"scope array", map[string]any{"scope": []any{"websocket.listen"}}, true},
+		{"scope unrelated prefix", map[string]any{"scope": "websocketx.*"}, false},
+		{"scope preset only", map[string]any{"scope": "openid profile email"}, false},
+		{"wildcard claim key", map[string]any{"websocket.*": true}, true},
+		{"wildcard claim key false", map[string]any{"websocket.*": false}, false},
+		{"wildcard claim key star", map[string]any{"*": true}, true},
+		{"wildcard claim key wrong prefix", map[string]any{"ws.*": true}, false},
+		{"scope false claim does not mask", map[string]any{"websocket.listen": false, "scope": "websocket.listen"}, true},
+	}
+	for _, tc := range cases {
+		got := HasClaimFromJWT(makeJWT(tc.claims), "websocket.listen")
+		if got != tc.want {
+			t.Errorf("%s: expected %v, got %v", tc.name, tc.want, got)
+		}
+	}
+}
+
+func TestScopesAllowClaim(t *testing.T) {
+	cases := []struct {
+		scopes []string
+		name   string
+		want   bool
+	}{
+		{[]string{"*"}, "websocket.write", true},
+		{[]string{"websocket.*"}, "websocket.write", true},
+		{[]string{"websocket.write"}, "websocket.write", true},
+		{[]string{"WEBSOCKET.WRITE"}, "websocket.write", true},
+		{[]string{"websocket.listen"}, "websocket.write", false},
+		{[]string{"websocket"}, "websocket.write", false},
+		{[]string{"openid", "profile", "email"}, "websocket.write", false},
+		{nil, "websocket.write", false},
+		{[]string{"*"}, "", false},
+	}
+	for _, tc := range cases {
+		if got := ScopesAllowClaim(tc.scopes, tc.name); got != tc.want {
+			t.Errorf("scopes %v name %q: expected %v, got %v", tc.scopes, tc.name, tc.want, got)
+		}
+	}
+}

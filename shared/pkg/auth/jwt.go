@@ -37,27 +37,33 @@ func ExtractSessionIDFromJWT(token string) string {
 }
 
 // ExtractScopesFromJWT parses a JWT (without signature validation) and returns
-// the scopes from the "scope" or "scp" claim. Scopes can be space-separated
-// strings in the claim value.
+// the scopes from the "scope" or "scp" claim. The claim can be a
+// space-separated string or a list of strings.
 func ExtractScopesFromJWT(token string) []string {
 	claims, ok := parseJWTPayload(token)
 	if !ok {
 		return nil
 	}
 
-	var raw string
-	if v, _ := claims["scope"].(string); v != "" {
-		raw = v
-	} else if v, _ := claims["scp"].(string); v != "" {
-		raw = v
+	var parts []string
+	raw := claims["scope"]
+	if raw == nil {
+		raw = claims["scp"]
 	}
-	if raw == "" {
-		return nil
+	switch v := raw.(type) {
+	case string:
+		parts = strings.Fields(v)
+	case []any:
+		for _, item := range v {
+			if s, ok := item.(string); ok {
+				parts = append(parts, s)
+			}
+		}
 	}
 
 	seen := make(map[string]struct{})
 	var scopes []string
-	for _, part := range strings.Fields(raw) {
+	for _, part := range parts {
 		part = strings.TrimSpace(part)
 		if part == "" {
 			continue
@@ -68,6 +74,101 @@ func ExtractScopesFromJWT(token string) []string {
 		}
 	}
 	return scopes
+}
+
+// scopePresetNames describe identity, not a permission; they never match a
+// claim on their own. Mirrors the scope filter used across the fleet.
+var scopePresetNames = map[string]struct{}{
+	"openid":  {},
+	"profile": {},
+	"email":   {},
+}
+
+// ScopesAllowClaim reports whether a scope list permits the named claim using
+// the fleet's scope filter semantics: "*" matches everything, "prefix.*"
+// matches dotted children, an exact name matches itself (case-insensitive).
+func ScopesAllowClaim(scopes []string, name string) bool {
+	if strings.TrimSpace(name) == "" {
+		return false
+	}
+	for _, rawScope := range scopes {
+		scope := strings.TrimSpace(rawScope)
+		if scope == "" {
+			continue
+		}
+		if scope == "*" {
+			return true
+		}
+		if _, preset := scopePresetNames[strings.ToLower(scope)]; preset {
+			continue
+		}
+		if strings.EqualFold(scope, name) {
+			return true
+		}
+		if strings.HasSuffix(scope, ".*") {
+			prefix := scope[:len(scope)-1]
+			if strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix)) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// claimKeyMatches reports whether a claim key permits name: exact match or a
+// wildcard key ("*" or "prefix.*").
+func claimKeyMatches(key, name string) bool {
+	if strings.EqualFold(key, name) || key == "*" {
+		return true
+	}
+	if strings.HasSuffix(key, ".*") {
+		prefix := key[:len(key)-1]
+		return strings.HasPrefix(strings.ToLower(name), strings.ToLower(prefix))
+	}
+	return false
+}
+
+func truthyClaimValue(value any) bool {
+	switch v := value.(type) {
+	case bool:
+		return v
+	case string:
+		return v != "" && v != "false" && v != "0"
+	case float64:
+		return v != 0
+	case []any:
+		return len(v) > 0
+	default:
+		return false
+	}
+}
+
+// HasClaimFromJWT parses a JWT (without signature validation) and reports
+// whether the token grants the named claim. A token grants it through:
+//   - a top-level claim of that name with a truthy value (true boolean,
+//     non-empty string other than "false"/"0", non-zero number, non-empty
+//     list), or a wildcard claim key ("*" / "prefix.*") with a truthy value;
+//   - a matching entry in the "scope"/"scp" claim, with the fleet's scope
+//     filter semantics ("*" matches everything, "prefix.*" matches dotted
+//     children).
+//
+// Tokens that are not valid JWTs never match. Callers should also check the
+// authenticated session's scopes (see ScopesAllowClaim): API-key and custom
+// app tokens carry their grants on the session, not the JWT.
+func HasClaimFromJWT(token string, name string) bool {
+	if name == "" {
+		return false
+	}
+	claims, ok := parseJWTPayload(token)
+	if !ok {
+		return false
+	}
+	for key, value := range claims {
+		if claimKeyMatches(key, name) && truthyClaimValue(value) {
+			return true
+		}
+	}
+	return ScopesAllowClaim(ExtractScopesFromJWT(token), name)
 }
 
 // TokenHash returns the hex-encoded SHA256 hash of the token string.

@@ -126,8 +126,12 @@ type Service struct {
 	ackRetry       time.Duration
 	ackMaxAttempts int
 
-	mu          sync.RWMutex
+	mu sync.RWMutex
+	// connections holds the websocket relay connections; listeners holds the
+	// SSE subscribers of the realtime gateway. Both are keyed by replica-local
+	// identity.
 	connections map[connectionKey]*wsConnection
+	listeners   map[string]*realtimeListener
 }
 
 // SetPresence enables shared connection status. It is optional so a gateway
@@ -172,6 +176,7 @@ func NewService(cfg Config, handlers []PacketHandler, forwarder UnknownPacketFor
 		cache:         c,
 		profiles:      profiles,
 		connections:   make(map[connectionKey]*wsConnection),
+		listeners:     make(map[string]*realtimeListener),
 	}
 }
 
@@ -787,6 +792,12 @@ func (s *Service) SendPacketToAccountsExcept(namespace string, accountIDs []stri
 	for _, accountID := range uniqueTrimmedStrings(accountIDs) {
 		targets[accountID] = struct{}{}
 	}
+
+	// SSE listeners take every packet for the accounts they follow, without
+	// the device exclusion: they subscribe to the account's realtime channel,
+	// not to a device's stream. Runs before the connection fan-out so listeners
+	// still see packets for accounts without any websocket connection.
+	s.deliverToListeners(namespace, uniqueTrimmedStrings(accountIDs), packet)
 
 	s.mu.RLock()
 	entries := make([]*wsConnection, 0)

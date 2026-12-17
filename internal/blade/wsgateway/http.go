@@ -19,6 +19,8 @@ type HttpHandler struct {
 	cfg           Config
 	cache         cache.CacheService
 	profiles      gen.DyProfileServiceClient
+	pusher        PushPublisher
+	appPresence   AppListenerPresenceStore
 }
 
 func NewHttpHandler(authenticator dyauth.TokenAuthenticator, service *Service, cfg Config, c cache.CacheService, profiles gen.DyProfileServiceClient) *HttpHandler {
@@ -58,6 +60,22 @@ func (h *HttpHandler) Handle(c *gin.Context) {
 		return
 	}
 	tokenInfo, _ := dyauth.ExtractToken(c.Request)
+
+	// The realtime gateway is claim-gated: OAuth sessions and custom app
+	// tokens carry "websocket.listen" explicitly. Anything else — including a
+	// fully valid session — must not reach the relay.
+	if !hasRealtimeClaim(auth, tokenInfo, ClaimWebSocketListen) {
+		logging.Log.Warn().
+			Str("path", requestPath).
+			Str("query", requestQuery).
+			Str("origin", requestOrigin).
+			Str("namespace", namespace).
+			Str("accountId", auth.Account.GetId()).
+			Str("sessionId", auth.Session.GetId()).
+			Msg("Rejected websocket request due to missing websocket.listen claim")
+		c.JSON(http.StatusForbidden, gin.H{"error": "missing " + ClaimWebSocketListen + " claim"})
+		return
+	}
 
 	// Hydrate profile and touch last-seen (best-effort)
 	_ = dyauth.HydrateAndTouch(c.Request.Context(), h.cache, h.profiles, auth)

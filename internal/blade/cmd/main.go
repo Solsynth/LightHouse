@@ -320,7 +320,24 @@ func main() {
 				Msg("Subscribed to auth session revocation events")
 		}
 		wsHandler := wsgateway.NewHttpHandler(cachedAuth, wsService, wsCfg, cacheSvc, profileClient)
+		wsHandler.SetPushPublisher(wsPushPublisher)
+		if redisClient != nil {
+			wsHandler.SetAppListenerPresence(wsgateway.NewRedisAppListenerStore(redisClient, ""))
+		}
 		r.GET(cfg.WebSocket.Path, wsHandler.Handle)
+
+		// HTTP ingress of the realtime gateway, next to the websocket relay:
+		// writing packets and listening to accounts over SSE, both claim-gated
+		// (websocket.write / websocket.listen).
+		realtimeBase := strings.TrimSpace(cfg.WebSocket.RealtimeBasePath)
+		if realtimeBase == "" {
+			realtimeBase = "/realtime"
+		}
+		r.POST(realtimeBase+"/write", wsHandler.HandleRealtimeWrite)
+		r.GET(realtimeBase+"/listen", wsHandler.HandleRealtimeListen)
+		r.POST(realtimeBase+"/listen", wsHandler.HandleRealtimeListen)
+		r.GET(realtimeBase+"/listeners", wsHandler.HandleRealtimeListeners)
+		logging.Log.Info().Str("basePath", realtimeBase).Msg("Enabled realtime gateway HTTP ingress")
 
 		if isDebugMode {
 			debugWs := r.Group("/debug/ws")

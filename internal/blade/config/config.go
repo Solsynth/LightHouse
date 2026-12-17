@@ -141,8 +141,11 @@ type GrpcServerConfig struct {
 }
 
 type WebSocketConfig struct {
-	Enabled              bool   `mapstructure:"enabled"`
-	Path                 string `mapstructure:"path"`
+	Enabled bool   `mapstructure:"enabled"`
+	Path    string `mapstructure:"path"`
+	// RealtimeBasePath mounts the HTTP realtime ingress: POST {base}/write,
+	// GET/POST {base}/listen (SSE) and GET {base}/listeners.
+	RealtimeBasePath     string `mapstructure:"realtimeBasePath"`
 	AuthService          string `mapstructure:"authService"`
 	AuthUseTLS           bool   `mapstructure:"authUseTLS"`
 	AuthTLSSkipVerify    bool   `mapstructure:"authTlsSkipVerify"`
@@ -205,6 +208,7 @@ func Load(configPath string) (*Config, error) {
 
 	viper.SetDefault("websocket.enabled", true)
 	viper.SetDefault("websocket.path", "/ws")
+	viper.SetDefault("websocket.realtimeBasePath", "/realtime")
 	viper.SetDefault("websocket.authService", "pass")
 	viper.SetDefault("websocket.authUseTLS", false)
 	viper.SetDefault("websocket.authTlsSkipVerify", false)
@@ -307,6 +311,7 @@ func hasLegacyGRPCConfig() bool {
 func hasNewWebSocketConfig() bool {
 	return viper.InConfig("websocket.enabled") ||
 		viper.InConfig("websocket.path") ||
+		viper.InConfig("websocket.realtimeBasePath") ||
 		viper.InConfig("websocket.authService") ||
 		viper.InConfig("websocket.authUseTLS") ||
 		viper.InConfig("websocket.authTlsSkipVerify") ||
@@ -318,6 +323,7 @@ func hasNewWebSocketConfig() bool {
 func hasLegacyWebSocketConfig() bool {
 	return viper.InConfig("websocketGateway.enabled") ||
 		viper.InConfig("websocketGateway.path") ||
+		viper.InConfig("websocketGateway.realtimeBasePath") ||
 		viper.InConfig("websocketGateway.authService") ||
 		viper.InConfig("websocketGateway.authUseTLS") ||
 		viper.InConfig("websocketGateway.authTlsSkipVerify") ||
