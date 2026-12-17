@@ -166,7 +166,7 @@ func isUniqueViolation(err error) bool {
 
 // Sentinel errors the HTTP layer maps to status codes.
 var (
-	ErrRewindNotFound            = errors.New("rewind entry not found")
-	ErrRewindInvalidVisibility   = errors.New("invalid rewind visibility")
-	ErrRewindEntryAlreadyExists  = errors.New("rewind entry already exists")
+	ErrRewindNotFound           = errors.New("rewind entry not found")
+	ErrRewindInvalidVisibility  = errors.New("invalid rewind visibility")
+	ErrRewindEntryAlreadyExists = errors.New("rewind entry already exists")
 )
