@@ -6,8 +6,10 @@ package rewind
 import (
 	"context"
 	"encoding/json"
+	"sort"
 	"strings"
 	"time"
+	"unicode"
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
@@ -63,6 +65,7 @@ func (s *server) GetRewindEvent(ctx context.Context, req *gen.DyRequestRewindEve
 	data := map[string]any{
 		"total_messages_sent":          int64(0),
 		"active_chats":                 int64(0),
+		"top_words":                    []any{},
 		"most_messaged_chat":           nil,
 		"most_messaged_direct_chat":    nil,
 		"most_called_chat":             nil,
@@ -214,6 +217,36 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		}
 	}
 
+	// Top words across plaintext text messages sent by this account. E2EE rooms
+	// (encryption_mode <> 0) and messages with encryption_meta are skipped so
+	// ciphertext never enters the word cloud.
+	type msgText struct {
+		Content *string `gorm:"column:content"`
+	}
+	var msgTexts []msgText
+	if err := db.Raw(
+		`SELECT m.content
+		 FROM chat_messages m
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 JOIN chat_rooms r ON r.id = m.chat_room_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL
+		   AND r.encryption_mode = 0
+		   AND m.type = 'text'
+		   AND m.encryption_meta IS NULL
+		   AND m.content IS NOT NULL
+		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
+		 ORDER BY m.created_at DESC
+		 LIMIT 10000`,
+		accountID, start, end).Scan(&msgTexts).Error; err == nil && len(msgTexts) > 0 {
+		contents := make([]string, 0, len(msgTexts))
+		for _, item := range msgTexts {
+			if item.Content != nil {
+				contents = append(contents, *item.Content)
+			}
+		}
+		data["top_words"] = topChatWords(contents, 50)
+	}
+
 	// Calls: total duration per room, in seconds.
 	type callCount struct {
 		RoomID   string  `gorm:"column:room_id"`
@@ -298,4 +331,70 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	}
 	data["most_called_accounts"] = accounts
 	return nil
+}
+
+var chatStopWords = map[string]struct{}{
+	"the": {}, "and": {}, "for": {}, "that": {}, "this": {}, "with": {},
+	"have": {}, "from": {}, "they": {}, "will": {}, "would": {}, "there": {},
+	"their": {}, "what": {}, "about": {}, "which": {}, "when": {}, "make": {},
+	"just": {}, "like": {}, "into": {}, "your": {}, "you": {}, "are": {},
+	"was": {}, "were": {}, "been": {}, "not": {}, "but": {}, "can": {},
+	"all": {}, "its": {}, "out": {}, "one": {}, "has": {}, "had": {},
+	"http": {}, "https": {}, "www": {}, "com": {},
+}
+
+func topChatWords(contents []string, limit int) []map[string]any {
+	counts := map[string]int{}
+	for _, content := range contents {
+		// Skip URL tokens before splitting into letter/digit runs.
+		for _, field := range strings.Fields(content) {
+			lower := strings.ToLower(field)
+			if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(lower, "www.") {
+				continue
+			}
+			var current strings.Builder
+			flush := func() {
+				word := strings.ToLower(current.String())
+				current.Reset()
+				runes := []rune(word)
+				if len(runes) < 2 || len(runes) > 32 {
+					return
+				}
+				if _, stop := chatStopWords[word]; stop {
+					return
+				}
+				counts[word]++
+			}
+			for _, r := range field {
+				if unicode.IsLetter(r) || unicode.IsDigit(r) {
+					current.WriteRune(r)
+				} else {
+					flush()
+				}
+			}
+			flush()
+		}
+	}
+	type entry struct {
+		word  string
+		count int
+	}
+	entries := make([]entry, 0, len(counts))
+	for word, count := range counts {
+		entries = append(entries, entry{word: word, count: count})
+	}
+	sort.Slice(entries, func(a, b int) bool {
+		if entries[a].count != entries[b].count {
+			return entries[a].count > entries[b].count
+		}
+		return entries[a].word < entries[b].word
+	})
+	if len(entries) > limit {
+		entries = entries[:limit]
+	}
+	out := make([]map[string]any, 0, len(entries))
+	for _, item := range entries {
+		out = append(out, map[string]any{"word": item.word, "count": item.count})
+	}
+	return out
 }
