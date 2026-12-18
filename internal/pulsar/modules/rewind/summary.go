@@ -101,19 +101,20 @@ func (i *instance) completeSummary(ctx context.Context, accountID uuid.UUID, mes
 // so the model works from the same numbers the entry stores.
 func sectionPrompt(year int, service string, payload json.RawMessage) string {
 	return fmt.Sprintf(
-		"You are writing one section of a user's yearly Rewind (%d) on the Solar network.\n"+
-			"Section: %s\n"+
+		"You are writing one narrative chapter of a user's yearly Rewind (%d) on the Solar network.\n"+
+			"Chapter: %s\n"+
 			"Data (JSON):\n%s\n\n"+
-			"Write a short, warm, specific summary of what this says about the user's year "+
-			"(2-3 sentences). Use only facts present in the data; never invent numbers. "+
+			"Write a vivid, warm, reflective story paragraph about what this chapter reveals about the user's year "+
+			"(3-4 sentences). Weave specific highlights, names, habits, and rhythms from the data into natural prose "+
+			"rather than just listing stats; use only facts present in the data and never invent numbers. "+
 			"Plain text, no markdown, no greeting, no preamble.",
 		year, service, compactJSON(payload))
 }
 
-// overallPrompt combines the sections into the year's closing paragraph.
+// overallPrompt combines the sections into the year's opening prologue.
 func overallPrompt(year int, services []string, document map[string]json.RawMessage, sections map[string]string) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "You are writing the overall summary of a user's yearly Rewind (%d) on the Solar network.\n\n", year)
+	fmt.Fprintf(&b, "You are writing the opening prologue of a user's yearly Rewind (%d) on the Solar network.\n\n", year)
 	for _, service := range services {
 		fmt.Fprintf(&b, "## %s\n", service)
 		if summary := sections[service]; summary != "" {
@@ -121,9 +122,9 @@ func overallPrompt(year int, services []string, document map[string]json.RawMess
 		}
 		fmt.Fprintf(&b, "Data (JSON): %s\n\n", compactJSON(document[service]))
 	}
-	b.WriteString("Write a short overall summary of the user's year across these sections " +
-		"(3-5 sentences). Tie the sections together into one picture; use only facts present " +
-		"in the data; never invent numbers. Plain text, no markdown, no greeting, no preamble.")
+	b.WriteString("Write a warm, personal year-end letter tying these chapters into one cohesive story " +
+		"(4-6 sentences). Capture the mood, pace, and defining moments of their year; use only facts present " +
+		"in the data and never invent numbers. Plain text, no markdown, no greeting, no preamble.")
 	return b.String()
 }
 

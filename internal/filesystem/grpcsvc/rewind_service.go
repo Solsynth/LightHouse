@@ -82,5 +82,87 @@ func uploadStats(ctx context.Context, db *database.DB, accountID uuid.UUID, star
 		return nil, err
 	}
 	stats["total_bytes"] = totalBytes
+
+	// Category breakdown by MIME prefix (images, videos, audio, documents, archives, other).
+	type mimeRow struct {
+		MimeType string `gorm:"column:mime_type"`
+		Count    int64  `gorm:"column:count"`
+		Bytes    int64  `gorm:"column:bytes"`
+	}
+	var mimeRows []mimeRow
+	if err := db.WithContext(ctx).Model(&database.CloudFile{}).
+		Joins("LEFT JOIN file_objects ON file_objects.id = cloud_files.object_id").
+		Where("cloud_files.account_id = ? AND cloud_files.created_at >= ? AND cloud_files.created_at < ? AND cloud_files.is_folder = ? AND cloud_files.derived_from_id IS NULL",
+			accountID, start, end, false).
+		Select("coalesce(file_objects.mime_type, '') AS mime_type, count(*) AS count, coalesce(sum(file_objects.size), 0) AS bytes").
+		Group("coalesce(file_objects.mime_type, '')").
+		Scan(&mimeRows).Error; err == nil && len(mimeRows) > 0 {
+		type catAgg struct {
+			Count int64
+			Bytes int64
+		}
+		cats := map[string]*catAgg{}
+		for _, r := range mimeRows {
+			cat := classifyMime(r.MimeType)
+			if cats[cat] == nil {
+				cats[cat] = &catAgg{}
+			}
+			cats[cat].Count += r.Count
+			cats[cat].Bytes += r.Bytes
+		}
+		breakdown := make([]map[string]any, 0, len(cats))
+		for _, cat := range []string{"images", "videos", "audio", "documents", "archives", "other"} {
+			if agg := cats[cat]; agg != nil && agg.Count > 0 {
+				breakdown = append(breakdown, map[string]any{
+					"category": cat,
+					"count":    agg.Count,
+					"bytes":    agg.Bytes,
+				})
+			}
+		}
+		if len(breakdown) > 0 {
+			stats["type_breakdown"] = breakdown
+		}
+	}
+
+	// Largest single file uploaded in the year.
+	var largest struct {
+		Name     string `gorm:"column:name"`
+		Size     int64  `gorm:"column:size"`
+		MimeType string `gorm:"column:mime_type"`
+	}
+	if err := db.WithContext(ctx).Model(&database.CloudFile{}).
+		Joins("JOIN file_objects ON file_objects.id = cloud_files.object_id").
+		Where("cloud_files.account_id = ? AND cloud_files.created_at >= ? AND cloud_files.created_at < ? AND cloud_files.is_folder = ? AND cloud_files.derived_from_id IS NULL",
+			accountID, start, end, false).
+		Select("cloud_files.name AS name, file_objects.size AS size, coalesce(file_objects.mime_type, '') AS mime_type").
+		Order("file_objects.size DESC").
+		Limit(1).
+		Scan(&largest).Error; err == nil && largest.Size > 0 {
+		stats["largest_file"] = map[string]any{
+			"name":      largest.Name,
+			"size":      largest.Size,
+			"mime_type": largest.MimeType,
+		}
+	}
+
 	return stats, nil
+}
+
+func classifyMime(mime string) string {
+	m := strings.ToLower(strings.TrimSpace(mime))
+	switch {
+	case strings.HasPrefix(m, "image/"):
+		return "images"
+	case strings.HasPrefix(m, "video/"):
+		return "videos"
+	case strings.HasPrefix(m, "audio/"):
+		return "audio"
+	case strings.HasPrefix(m, "text/") || strings.Contains(m, "pdf") || strings.Contains(m, "document") || strings.Contains(m, "sheet") || strings.Contains(m, "presentation") || strings.Contains(m, "json") || strings.Contains(m, "markdown"):
+		return "documents"
+	case strings.Contains(m, "zip") || strings.Contains(m, "tar") || strings.Contains(m, "gzip") || strings.Contains(m, "7z") || strings.Contains(m, "rar") || strings.Contains(m, "archive"):
+		return "archives"
+	default:
+		return "other"
+	}
 }

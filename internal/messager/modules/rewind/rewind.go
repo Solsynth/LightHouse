@@ -168,6 +168,52 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		}
 	}
 
+	// Top active conversations across the year (groups & DMs).
+	type topRoomRow struct {
+		RoomID string  `gorm:"column:room_id"`
+		Name   *string `gorm:"column:name"`
+		Type   int     `gorm:"column:type"`
+		Count  int64   `gorm:"column:count"`
+	}
+	var topRooms []topRoomRow
+	if err := db.Raw(
+		`SELECT m.chat_room_id::text AS room_id, r.name, r.type, count(*) AS count
+		 FROM chat_messages m JOIN chat_rooms r ON r.id = m.chat_room_id
+		 WHERE m.chat_room_id IN (`+member+`)
+		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
+		 GROUP BY m.chat_room_id, r.name, r.type ORDER BY count DESC LIMIT 5`,
+		accountID, start, end).Scan(&topRooms).Error; err == nil && len(topRooms) > 0 {
+		list := make([]map[string]any, 0, len(topRooms))
+		for _, r := range topRooms {
+			name := resolveDirectName(r.RoomID, r.Name)
+			list = append(list, map[string]any{
+				"chat":           map[string]any{"id": r.RoomID, "name": name},
+				"is_direct":      r.Type == 1,
+				"message_counts": r.Count,
+			})
+		}
+		data["top_chats"] = list
+	}
+
+	// Chattiest single day of the year.
+	var busiestDay struct {
+		Day   time.Time `gorm:"column:day"`
+		Count int64     `gorm:"column:count"`
+	}
+	if err := db.Raw(
+		`SELECT date_trunc('day', m.created_at) AS day, count(*) AS count
+		 FROM chat_messages m
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL
+		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
+		 GROUP BY day ORDER BY count DESC, day ASC LIMIT 1`,
+		accountID, start, end).Scan(&busiestDay).Error; err == nil && !busiestDay.Day.IsZero() && busiestDay.Count > 0 {
+		data["busiest_day"] = map[string]any{
+			"date":  busiestDay.Day.UTC().Format("2006-01-02"),
+			"count": busiestDay.Count,
+		}
+	}
+
 	// Calls: total duration per room, in seconds.
 	type callCount struct {
 		RoomID   string  `gorm:"column:room_id"`

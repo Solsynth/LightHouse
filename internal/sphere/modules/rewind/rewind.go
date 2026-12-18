@@ -191,6 +191,28 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		}
 	}
 
+	// Monthly writing cadence across the year.
+	type monthRow struct {
+		Month time.Time `gorm:"column:month"`
+		Count int       `gorm:"column:count"`
+	}
+	var months []monthRow
+	if err := db.Raw(
+		`SELECT date_trunc('month', created_at) AS month, count(*) AS count
+		 FROM posts
+		 WHERE publisher_id::text IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL AND drafted_at IS NULL
+		 GROUP BY month ORDER BY month ASC`,
+		publisherIDs, start, end).Scan(&months).Error; err == nil && len(months) > 0 {
+		monthly := make([]map[string]any, 0, len(months))
+		for _, m := range months {
+			monthly = append(monthly, map[string]any{
+				"month": m.Month.UTC().Format("2006-01"),
+				"count": m.Count,
+			})
+		}
+		data["monthly_posts"] = monthly
+	}
+
 	// Publisher that received the most upvotes.
 	var lovedPublisher struct {
 		PublisherID string `gorm:"column:publisher_id"`

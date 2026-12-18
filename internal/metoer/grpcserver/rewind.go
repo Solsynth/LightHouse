@@ -76,21 +76,32 @@ func notificationStats(ctx context.Context, st *store.Store, accountID uuid.UUID
 		return nil, err
 	}
 
-	var top struct {
+	type topicRow struct {
 		Topic string `gorm:"column:topic"`
 		Count int64  `gorm:"column:count"`
 	}
+	var topics []topicRow
 	err = st.DB.WithContext(ctx).Model(&store.NotificationEntity{}).
 		Select("topic, count(*) AS count").
 		Where("account_id = ? AND created_at >= ? AND created_at < ?", accountID, start, end).
-		Group("topic").Order("count DESC, topic ASC").Limit(1).
-		Scan(&top).Error
+		Group("topic").Order("count DESC, topic ASC").Limit(6).
+		Scan(&topics).Error
 	if err != nil {
 		return nil, err
 	}
 
 	stats["total_count"] = total
 	stats["unread_count"] = unread
-	stats["top_topic"] = top.Topic
+	if len(topics) > 0 {
+		stats["top_topic"] = topics[0].Topic
+		topList := make([]map[string]any, 0, len(topics))
+		for _, item := range topics {
+			topList = append(topList, map[string]any{
+				"topic": item.Topic,
+				"count": item.Count,
+			})
+		}
+		stats["top_topics"] = topList
+	}
 	return stats, nil
 }
