@@ -30,13 +30,13 @@ import (
 	"src.solsynth.dev/sosys/filesystem/eventbus"
 	"src.solsynth.dev/sosys/filesystem/grpcsvc"
 	"src.solsynth.dev/sosys/filesystem/logging"
-	"src.solsynth.dev/sosys/filesystem/module"
 	"src.solsynth.dev/sosys/filesystem/server"
 	"src.solsynth.dev/sosys/filesystem/service"
 	"src.solsynth.dev/sosys/filesystem/storage"
 	"src.solsynth.dev/sosys/filesystem/worker"
 	shareddiscovery "src.solsynth.dev/sosys/lighthouse/shared/platform/discovery"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Runtime is a constructed process: the core service graph plus the listeners
@@ -58,7 +58,7 @@ type Runtime struct {
 	discoveryConn     *grpc.ClientConn
 	cdn               *cdn.Service
 
-	resolution *module.Resolution
+	resolution *module.Resolution[core.Services]
 }
 
 // Files exposes the file service for CLI subcommands.
@@ -67,17 +67,17 @@ func (r *Runtime) Files() *service.FileService { return r.Core.Files }
 // New constructs the runtime for a mode. The module set is resolved first, so
 // the schema that is migrated is exactly the schema the enabled modules own;
 // seeding then writes into tables that are guaranteed to exist.
-func New(ctx context.Context, cfg *config.Config, mode string, factories []module.Factory) (*Runtime, error) {
+func New(ctx context.Context, cfg *config.Config, mode string, factories []module.Factory[core.Services]) (*Runtime, error) {
 	mode = normalizeMode(cfg, mode)
 
-	resolution, err := module.Resolve(factories, cfg.Modules.Enabled, cfg.Modules.Disabled)
+	resolution, err := module.Resolve[core.Services](factories, cfg.Modules.Enabled, cfg.Modules.Disabled)
 	if err != nil {
 		return nil, fmt.Errorf("resolve modules: %w", err)
 	}
 	for _, warning := range resolution.Warnings {
-		logging.Log.Warn().Msg(warning)
+		logging.Log.Warn(warning)
 	}
-	logging.Log.Info().Strs("modules", module.IDs(resolution.Factories)).Str("mode", mode).Msg("modules resolved")
+	logging.Log.Info("modules resolved", "modules", moduleIDs(resolution.Factories), "mode", mode)
 
 	db, err := database.Open(cfg)
 	if err != nil {
@@ -277,16 +277,12 @@ func (r *Runtime) setupDiscovery() error {
 		return fmt.Errorf("service discovery: dial %s: %w", cfg.Discovery.Target, err)
 	}
 	r.discoveryConn = conn
-	r.discoveryReg = shareddiscovery.NewWithLogger(
+	r.discoveryReg = shareddiscovery.New(
 		gen.NewDyServiceDiscoveryServiceClient(conn),
 		options,
-		zerologLogger{log: logging.Log},
+		logging.Log,
 	)
-	logging.Log.Info().
-		Str("target", cfg.Discovery.Target).
-		Str("service", options.Service).
-		Str("instance_id", options.InstanceID).
-		Msg("blade service discovery enabled")
+	logging.Log.Info("blade service discovery enabled", "target", cfg.Discovery.Target, "service", options.Service, "instance_id", options.InstanceID)
 	return nil
 }
 
@@ -338,14 +334,14 @@ func (r *Runtime) Run(ctx context.Context) error {
 	}
 
 	for _, entry := range instances {
-		if provider, ok := entry.instance.(module.PortProvider); ok {
+		if provider, ok := entry.instance.(module.PortProvider[core.Services]); ok {
 			if err := provider.ProvidePorts(ctx, host); err != nil {
 				return &module.BuildError{Module: entry.factory.ID, Err: err}
 			}
 		}
 	}
 
-	registered := make([]module.Instance, 0, len(instances))
+	registered := make([]module.Instance[core.Services], 0, len(instances))
 	for _, entry := range instances {
 		if err := entry.instance.Configure(ctx, host); err != nil {
 			stopInstances(registered)
@@ -367,8 +363,18 @@ func (r *Runtime) Run(ctx context.Context) error {
 	}
 
 	<-ctx.Done()
-	logging.Log.Info().Msg("shutting down")
+	logging.Log.Info("shutting down")
 	return r.Stop(context.Background())
+}
+
+// PreHost is implemented by modules that install process-wide middleware. It
+// runs before the HTTP engine is exposed to any module, so middleware cannot be
+// added after a route exists (gin only applies middleware to routes registered
+// after Use). The auth module owns authentication this way.
+type PreHost interface {
+	// Prepare builds the middleware chain. Returning an empty slice installs
+	// nothing, which is what a build without an auth provider does.
+	Prepare(ctx context.Context, core *core.Services) ([]gin.HandlerFunc, error)
 }
 
 // prepareMiddleware asks every module for its process-wide middleware, in
@@ -376,7 +382,7 @@ func (r *Runtime) Run(ctx context.Context) error {
 func prepareMiddleware(ctx context.Context, services *core.Services, instances []namedInstance) ([]gin.HandlerFunc, error) {
 	var chain []gin.HandlerFunc
 	for _, entry := range instances {
-		preparer, ok := entry.instance.(module.PreHost)
+		preparer, ok := entry.instance.(PreHost)
 		if !ok {
 			continue
 		}
@@ -391,7 +397,7 @@ func prepareMiddleware(ctx context.Context, services *core.Services, instances [
 
 // migrate applies the schema owned by the resolved modules. Nothing is ever
 // dropped, so disabling a module leaves its existing tables and data alone.
-func migrate(ctx context.Context, db *database.DB, factories []module.Factory) error {
+func migrate(ctx context.Context, db *database.DB, factories []module.Factory[core.Services]) error {
 	if models := coreModels(factories); len(models) > 0 {
 		if err := db.DB.AutoMigrate(models...); err != nil {
 			return fmt.Errorf("core AutoMigrate: %w", err)
@@ -403,8 +409,8 @@ func migrate(ctx context.Context, db *database.DB, factories []module.Factory) e
 // host assembles the module host for this mode. The HTTP engine exists only in
 // the modes that serve HTTP; a worker-only process leaves Engine nil and the
 // surface modules that need it are not part of its resolved set.
-func (r *Runtime) host(resolution *module.Resolution, middleware []gin.HandlerFunc) (*module.Host, error) {
-	host := &module.Host{
+func (r *Runtime) host(resolution *module.Resolution[core.Services], middleware []gin.HandlerFunc) (*module.Host[core.Services], error) {
+	host := &module.Host[core.Services]{
 		Core:     r.Core,
 		Ports:    module.NewPortRegistry(),
 		Enabled:  resolution.Enabled,
@@ -416,7 +422,7 @@ func (r *Runtime) host(resolution *module.Resolution, middleware []gin.HandlerFu
 	if servesHTTP(r.Mode) {
 		srv := server.New(r.Config, r.Mode, r.Core.Files, middleware...)
 		if srv.WebError != nil {
-			logging.Log.Warn().Err(srv.WebError).Str("dist", r.Config.Web.StaticDir).Msg("web SPA hosting disabled")
+			logging.Log.Warn("web SPA hosting disabled", "error", srv.WebError, "dist", r.Config.Web.StaticDir)
 		}
 		srv.MountModules(modulesResponse(resolution.Factories))
 		host.Engine = srv.Engine
@@ -450,7 +456,7 @@ func servesTaskSweep(mode string) bool {
 }
 
 // serve starts the mode's listeners after every module has configured itself.
-func (r *Runtime) serve(ctx context.Context, host *module.Host) error {
+func (r *Runtime) serve(ctx context.Context, host *module.Host[core.Services]) error {
 	if host.Engine != nil {
 		r.httpSrv = &http.Server{
 			Addr:         ":" + r.Config.HTTP.Port,
@@ -458,10 +464,10 @@ func (r *Runtime) serve(ctx context.Context, host *module.Host) error {
 			ReadTimeout:  60 * time.Second,
 			WriteTimeout: 60 * time.Second,
 		}
-		logging.Log.Info().Str("addr", r.httpSrv.Addr).Msg("http server listening")
+		logging.Log.Info("http server listening", "addr", r.httpSrv.Addr)
 		go func() {
 			if err := r.httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				logging.Log.Error().Err(err).Msg("http server failed")
+				logging.Log.Error("http server failed", "error", err)
 			}
 		}()
 	}
@@ -480,7 +486,7 @@ func (r *Runtime) serve(ctx context.Context, host *module.Host) error {
 			})
 		}
 		reflection.Register(host.GRPC)
-		logging.Log.Info().Str("addr", ":"+r.Config.GRPC.Port).Msg("grpc server listening")
+		logging.Log.Info("grpc server listening", "addr", ":"+r.Config.GRPC.Port)
 		go func() { _ = host.GRPC.Serve(lis) }()
 	}
 
@@ -546,16 +552,16 @@ func (r *Runtime) runUploadExpirySweep(ctx context.Context) {
 	started := time.Now()
 	count, err := r.Core.Files.ExpireStaleUploadTasks(ctx)
 	if err != nil {
-		logging.Log.Error().Err(err).Msg("upload expiry sweep failed")
+		logging.Log.Error("upload expiry sweep failed", "error", err)
 		return
 	}
 	if count > 0 {
-		logging.Log.Info().Int("expired", count).Dur("duration", time.Since(started)).Msg("upload expiry sweep complete")
+		logging.Log.Info("upload expiry sweep complete", "expired", count, "duration", time.Since(started))
 	}
 }
 
 // modulesResponse describes the resolved module set for GET /api/modules.
-func modulesResponse(factories []module.Factory) server.ModulesResponse {
+func modulesResponse(factories []module.Factory[core.Services]) server.ModulesResponse {
 	out := make([]server.ModuleInfo, 0, len(factories))
 	for _, factory := range factories {
 		out = append(out, server.ModuleInfo{
@@ -571,7 +577,7 @@ func modulesResponse(factories []module.Factory) server.ModulesResponse {
 // module declares, de-duplicated. A disabled module contributes nothing, which
 // is what keeps a fresh database free of its tables. Module SQL hooks run
 // afterwards through module.MigrateSchema.
-func coreModels(factories []module.Factory) []any {
+func coreModels(factories []module.Factory[core.Services]) []any {
 	seen := map[string]bool{}
 	out := make([]any, 0, len(factories))
 	for _, factory := range factories {
@@ -587,17 +593,25 @@ func coreModels(factories []module.Factory) []any {
 	return out
 }
 
-type namedInstance struct {
-	factory  module.Factory
-	instance module.Instance
+func moduleIDs(factories []module.Factory[core.Services]) []string {
+	out := make([]string, 0, len(factories))
+	for _, factory := range factories {
+		out = append(out, factory.ID)
+	}
+	return out
 }
 
-func stopInstances(instances []module.Instance) {
+type namedInstance struct {
+	factory  module.Factory[core.Services]
+	instance module.Instance[core.Services]
+}
+
+func stopInstances(instances []module.Instance[core.Services]) {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	for i := len(instances) - 1; i >= 0; i-- {
 		if err := instances[i].Stop(shutdownCtx); err != nil {
-			logging.Log.Warn().Err(err).Msg("stop module")
+			logging.Log.Warn("stop module", "error", err)
 		}
 	}
 }

@@ -7,8 +7,9 @@ package derivatives
 import (
 	"context"
 
+	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/database"
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Module IDs.
@@ -18,30 +19,30 @@ const (
 )
 
 // Image returns the image derivative module (compressed variant).
-func Image() module.Factory {
-	return module.Factory{
+func Image() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDImage,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"derivatives", "derivatives.image", "derivatives.compression"},
-		New:            func() module.Instance { return &instance{kind: "image"} },
+		New:            func() module.Instance[core.Services] { return &instance{kind: "image"} },
 	}
 }
 
 // Video returns the video derivative module (thumbnail frame).
-func Video() module.Factory {
-	return module.Factory{
+func Video() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDVideo,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"derivatives", "derivatives.video", "derivatives.thumbnail"},
-		New:            func() module.Instance { return &instance{kind: "video"} },
+		New:            func() module.Instance[core.Services] { return &instance{kind: "video"} },
 	}
 }
 
 type instance struct{ kind string }
 
-func (i *instance) Configure(_ context.Context, host *module.Host) error {
+func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]) error {
 	w := host.Core.Worker
 	if w == nil {
 		return nil
@@ -56,7 +57,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host) error {
 			return w.ProcessVideo(ctx, file, path)
 		})
 	}
-	host.Log.Info().Str("kind", i.kind).Msg("derivative kind enabled")
+	host.Log.Info("derivative kind enabled", "kind", i.kind)
 	return nil
 }
 

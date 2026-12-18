@@ -69,7 +69,7 @@ func (w *Worker) Start(ctx context.Context) error {
 	}
 	go w.processPoolMigrations(ctx)
 	go w.runMaintenance(ctx)
-	logging.Log.Info().Msg("worker loop started")
+	logging.Log.Info("worker loop started")
 	return nil
 }
 
@@ -117,7 +117,7 @@ func (w *Worker) processReanalysisQueue(ctx context.Context) {
 	}
 	var objects []database.FileObject
 	if err := w.db.Where("needs_reanalysis = true AND deleted_at IS NULL AND updated_at < ?", time.Now().Add(-reanalysisQueueDelay)).Order("updated_at asc").Limit(20).Find(&objects).Error; err != nil {
-		logging.Log.Error().Err(err).Msg("failed to query source reanalysis queue")
+		logging.Log.Error("failed to query source reanalysis queue", "error", err)
 		return
 	}
 	for i := range objects {
@@ -143,10 +143,10 @@ func (w *Worker) processReanalysisQueue(ctx context.Context) {
 			continue
 		}
 		if err := w.clearReanalysis(object.ID); err != nil {
-			logging.Log.Error().Err(err).Str("objectId", object.ID).Msg("failed to clear source reanalysis flag")
+			logging.Log.Error("failed to clear source reanalysis flag", "error", err, "objectId", object.ID)
 			continue
 		}
-		logging.Log.Info().Str("objectId", object.ID).Str("fileId", file.ID).Msg("source reanalysis completed")
+		logging.Log.Info("source reanalysis completed", "objectId", object.ID, "fileId", file.ID)
 	}
 }
 
@@ -165,12 +165,12 @@ func (w *Worker) failReanalysis(object *database.FileObject, reanalysisErr error
 	updates := map[string]any{"reanalysis_attempts": attempts, "updated_at": time.Now()}
 	if attempts >= sourceReanalysisMaxAttempts {
 		updates["needs_reanalysis"] = false
-		logging.Log.Error().Err(reanalysisErr).Str("objectId", object.ID).Int("attempts", attempts).Msg("source reanalysis abandoned after repeated failures")
+		logging.Log.Error("source reanalysis abandoned after repeated failures", "error", reanalysisErr, "objectId", object.ID, "attempts", attempts)
 	} else {
-		logging.Log.Warn().Err(reanalysisErr).Str("objectId", object.ID).Int("attempts", attempts).Msg("source reanalysis failed, will retry")
+		logging.Log.Warn("source reanalysis failed, will retry", "error", reanalysisErr, "objectId", object.ID, "attempts", attempts)
 	}
 	if err := w.db.Model(&database.FileObject{}).Where("id = ?", object.ID).Updates(updates).Error; err != nil {
-		logging.Log.Error().Err(err).Str("objectId", object.ID).Msg("failed to record source reanalysis failure")
+		logging.Log.Error("failed to record source reanalysis failure", "error", err, "objectId", object.ID)
 	}
 }
 
@@ -182,7 +182,7 @@ func (w *Worker) processPoolMigrations(ctx context.Context) {
 	for {
 		var candidates []database.PersistentTask
 		if err := w.db.Where("type = ? AND status = ?", service.PoolMigrationTaskType, "pending").Order("created_at asc").Limit(10).Find(&candidates).Error; err != nil {
-			logging.Log.Error().Err(err).Msg("failed to query pool migration tasks")
+			logging.Log.Error("failed to query pool migration tasks", "error", err)
 			return
 		}
 		if len(candidates) == 0 {
@@ -198,7 +198,7 @@ func (w *Worker) processPoolMigrations(ctx context.Context) {
 			if err := w.runPoolMigration(ctx, &task); err != nil {
 				message := err.Error()
 				_ = w.db.Model(&database.PersistentTask{}).Where("task_id = ?", task.TaskID).Updates(map[string]any{"status": "failed", "error_message": message, "last_activity": time.Now()}).Error
-				logging.Log.Error().Err(err).Str("taskId", task.TaskID).Msg("pool migration failed")
+				logging.Log.Error("pool migration failed", "error", err, "taskId", task.TaskID)
 			}
 			break
 		}
@@ -336,13 +336,13 @@ func (w *Worker) processRehashQueue(ctx context.Context) {
 	cutoff := time.Now().Add(-30 * time.Second)
 	var objects []database.FileObject
 	if err := w.db.Where("needs_rehash = true AND updated_at < ?", cutoff).Limit(20).Find(&objects).Error; err != nil {
-		logging.Log.Error().Err(err).Msg("failed to query rehash queue")
+		logging.Log.Error("failed to query rehash queue", "error", err)
 		return
 	}
 	for i := range objects {
 		obj := &objects[i]
 		if err := w.rehashObject(ctx, obj); err != nil {
-			logging.Log.Error().Err(err).Str("objectId", obj.ID).Msg("failed to rehash object")
+			logging.Log.Error("failed to rehash object", "error", err, "objectId", obj.ID)
 			continue
 		}
 	}
@@ -443,13 +443,7 @@ func (w *Worker) ProcessUploadedFile(_ context.Context, evt eventbus.FileUploade
 	if w.files == nil {
 		return fmt.Errorf("file service not configured")
 	}
-	logging.Log.Info().
-		Str("fileId", evt.FileID).
-		Str("taskId", evt.TaskID).
-		Str("contentType", evt.ContentType).
-		Str("processingPath", evt.ProcessingFilePath).
-		Bool("isTempFile", evt.IsTempFile).
-		Msg("processing uploaded file")
+	logging.Log.Info("processing uploaded file", "fileId", evt.FileID, "taskId", evt.TaskID, "contentType", evt.ContentType, "processingPath", evt.ProcessingFilePath, "isTempFile", evt.IsTempFile)
 	parent, err := w.files.GetFile(evt.FileID)
 	if err != nil {
 		w.markUploadFailed(evt, err)
@@ -473,17 +467,13 @@ func (w *Worker) ProcessUploadedFile(_ context.Context, evt eventbus.FileUploade
 		if err := w.markUploadCompleted(evt, parent); err != nil {
 			return err
 		}
-		logging.Log.Info().
-			Str("fileId", evt.FileID).
-			Str("taskId", evt.TaskID).
-			Str("contentType", mimeType).
-			Msg("uploaded file has no derivative handler; source read skipped")
+		logging.Log.Info("uploaded file has no derivative handler; source read skipped", "fileId", evt.FileID, "taskId", evt.TaskID, "contentType", mimeType)
 		return nil
 	}
 	path := evt.ProcessingFilePath
 	if path != "" {
 		if _, err := os.Stat(path); err != nil {
-			logging.Log.Warn().Err(err).Str("fileId", evt.FileID).Str("path", path).Msg("processing file path unavailable, falling back to storage")
+			logging.Log.Warn("processing file path unavailable, falling back to storage", "error", err, "fileId", evt.FileID, "path", path)
 			path = ""
 		}
 	}
@@ -516,10 +506,7 @@ func (w *Worker) ProcessUploadedFile(_ context.Context, evt eventbus.FileUploade
 	if evt.IsTempFile && evt.ProcessingFilePath != "" {
 		_ = os.Remove(path)
 	}
-	logging.Log.Info().
-		Str("fileId", evt.FileID).
-		Str("taskId", evt.TaskID).
-		Msg("uploaded file processing completed")
+	logging.Log.Info("uploaded file processing completed", "fileId", evt.FileID, "taskId", evt.TaskID)
 	return nil
 }
 
@@ -785,7 +772,7 @@ func (w *Worker) processVideo(path string, evt eventbus.FileUploadedEvent, paren
 		Output(thumbPath, ffmpeg.KwArgs{"vframes": 1, "q:v": 2}).
 		OverWriteOutput()
 	if err := stream.Run(); err != nil {
-		logging.Log.Error().Err(err).Str("fileId", parent.ID).Str("path", path).Msg("video thumbnail extraction failed")
+		logging.Log.Error("video thumbnail extraction failed", "error", err, "fileId", parent.ID, "path", path)
 		return err
 	}
 	defer os.Remove(thumbPath)

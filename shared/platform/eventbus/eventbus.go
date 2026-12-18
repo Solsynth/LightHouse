@@ -32,9 +32,27 @@ type Client struct {
 	disabled bool
 }
 
+// ConnectOption mutates the NATS dial options. The default client name is
+// "lighthouse"; other fleets pass their own.
+type ConnectOption func([]nats.Option) []nats.Option
+
+// WithClientName overrides the NATS connection name reported to the server.
+func WithClientName(name string) ConnectOption {
+	return func(opts []nats.Option) []nats.Option {
+		out := make([]nats.Option, 0, len(opts))
+		for _, opt := range opts {
+			if opt == nil {
+				continue
+			}
+			out = append(out, opt)
+		}
+		return append(out, nats.Name(name))
+	}
+}
+
 // Connect dials NATS. A failed or empty target returns a disabled client, so a
 // deployment without NATS keeps serving HTTP and gRPC.
-func Connect(target, pushSubject, pushStream string, log *slog.Logger) (*Client, error) {
+func Connect(target, pushSubject, pushStream string, log *slog.Logger, opts ...ConnectOption) (*Client, error) {
 	if log == nil {
 		log = slog.Default()
 	}
@@ -45,7 +63,11 @@ func Connect(target, pushSubject, pushStream string, log *slog.Logger) (*Client,
 	if strings.TrimSpace(target) == "" {
 		return client, nil
 	}
-	conn, err := nats.Connect(target, nats.Name("lighthouse"), nats.Timeout(5*time.Second))
+	natsOpts := []nats.Option{nats.Name("lighthouse"), nats.Timeout(5 * time.Second)}
+	for _, apply := range opts {
+		natsOpts = apply(natsOpts)
+	}
+	conn, err := nats.Connect(target, natsOpts...)
 	if err != nil {
 		return nil, err
 	}

@@ -135,7 +135,7 @@ func (s *Service) Refresh(ctx context.Context) error {
 	s.failed = false
 	s.mu.Unlock()
 	if recovered {
-		logging.Log.Info().Int("relays", len(relays)).Msg("Relay catalog refresh recovered")
+		logging.Log.Info("Relay catalog refresh recovered", "relays", len(relays))
 	}
 	return nil
 }
@@ -209,6 +209,6 @@ func (s *Service) reportFailure(err error) {
 	s.failed = true
 	s.mu.Unlock()
 	if first {
-		logging.Log.Warn().Err(err).Str("catalogUrl", s.cfg.CatalogURL).Msg("Relay catalog refresh failed")
+		logging.Log.Warn("Relay catalog refresh failed", "error", err, "catalogUrl", s.cfg.CatalogURL)
 	}
 }

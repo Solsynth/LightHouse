@@ -10,6 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	dyauth "src.solsynth.dev/sosys/lighthouse/shared/pkg/auth"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 	"srv.solsynth.dev/sosys/blade/logging"
 )
@@ -66,24 +68,15 @@ type realtimeWriteRequest struct {
 func (h *HttpHandler) authenticateRealtime(c *gin.Context, claim string) (*dyauth.AuthResult, dyauth.TokenInfo, bool) {
 	auth, err := dyauth.AuthenticateRequest(c.Request.Context(), h.authenticator, c.Request)
 	if err != nil {
-		logging.Log.Warn().
-			Err(err).
-			Str("path", c.Request.URL.Path).
-			Str("claim", claim).
-			Msg("Rejected realtime request due to authentication failure")
-		c.JSON(http.StatusUnauthorized, gin.H{"error": err.Error()})
+		logging.Log.Warn("Rejected realtime request due to authentication failure", "error", err, "path", c.Request.URL.Path, "claim", claim)
+		httpx.Fail(c, errs.New("UNAUTHORIZED", err.Error(), http.StatusUnauthorized))
 		return nil, dyauth.TokenInfo{}, false
 	}
 
 	tokenInfo, _ := dyauth.ExtractToken(c.Request)
 	if !hasRealtimeClaim(auth, tokenInfo, claim) {
-		logging.Log.Warn().
-			Str("path", c.Request.URL.Path).
-			Str("claim", claim).
-			Str("accountId", auth.Account.GetId()).
-			Str("sessionId", auth.Session.GetId()).
-			Msg("Rejected realtime request due to missing claim")
-		c.JSON(http.StatusForbidden, gin.H{"error": "missing " + claim + " claim"})
+		logging.Log.Warn("Rejected realtime request due to missing claim", "path", c.Request.URL.Path, "claim", claim, "accountId", auth.Account.GetId(), "sessionId", auth.Session.GetId())
+		httpx.Fail(c, errs.New("FORBIDDEN", "missing "+claim+" claim", http.StatusForbidden))
 		return nil, tokenInfo, false
 	}
 
@@ -119,19 +112,19 @@ func (h *HttpHandler) HandleRealtimeWrite(c *gin.Context) {
 
 	var req realtimeWriteRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.BadRequest(c, "BAD_REQUEST", err.Error())
 		return
 	}
 
 	packet := req.Packet
 	if packet.Type == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "packet.type is required"})
+		httpx.BadRequest(c, "BAD_REQUEST", "packet.type is required")
 		return
 	}
 	accounts := uniqueTrimmedStrings(req.Accounts)
 	devices := uniqueTrimmedStrings(req.Devices)
 	if len(accounts) == 0 && len(devices) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one account or device id is required"})
+		httpx.BadRequest(c, "BAD_REQUEST", "at least one account or device id is required")
 		return
 	}
 
@@ -144,24 +137,15 @@ func (h *HttpHandler) HandleRealtimeWrite(c *gin.Context) {
 	if h.pusher != nil {
 		for _, accountID := range accounts {
 			if err := h.pusher.PublishAccount(c.Request.Context(), namespace, accountID, protoPacket, uniqueTrimmedStrings(req.ExcludedDeviceIDs)); err != nil {
-				logging.Log.Warn().
-					Err(err).
-					Str("namespace", namespace).
-					Str("accountId", accountID).
-					Str("accountId2", auth.Account.GetId()).
-					Msg("Failed to publish realtime write")
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to publish realtime packet"})
+				logging.Log.Warn("Failed to publish realtime write", "error", err, "namespace", namespace, "accountId", accountID, "accountId2", auth.Account.GetId())
+				httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "failed to publish realtime packet", http.StatusServiceUnavailable))
 				return
 			}
 		}
 		if len(devices) > 0 {
 			if err := h.pusher.PublishDevices(c.Request.Context(), namespace, devices, protoPacket); err != nil {
-				logging.Log.Warn().
-					Err(err).
-					Str("namespace", namespace).
-					Str("accountId", auth.Account.GetId()).
-					Msg("Failed to publish realtime device write")
-				c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to publish realtime packet"})
+				logging.Log.Warn("Failed to publish realtime device write", "error", err, "namespace", namespace, "accountId", auth.Account.GetId())
+				httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "failed to publish realtime packet", http.StatusServiceUnavailable))
 				return
 			}
 		}
@@ -174,13 +158,7 @@ func (h *HttpHandler) HandleRealtimeWrite(c *gin.Context) {
 		}
 	}
 
-	logging.Log.Info().
-		Str("namespace", namespace).
-		Str("accountId", auth.Account.GetId()).
-		Str("packetType", packet.Type).
-		Int("accounts", len(accounts)).
-		Int("devices", len(devices)).
-		Msg("Accepted realtime write")
+	logging.Log.Info("Accepted realtime write", "namespace", namespace, "accountId", auth.Account.GetId(), "packetType", packet.Type, "accounts", len(accounts), "devices", len(devices))
 
 	c.JSON(http.StatusAccepted, gin.H{
 		"status":   "accepted",
@@ -201,7 +179,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 
 	accounts := parseList(append(c.QueryArray("accounts"), c.QueryArray("accountIds")...))
 	if len(accounts) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "at least one account id is required"})
+		httpx.BadRequest(c, "BAD_REQUEST", "at least one account id is required")
 		return
 	}
 
@@ -211,7 +189,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 
 	listener, err := h.service.AddRealtimeListener(namespace, accounts, appID, ownerAccountID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.BadRequest(c, "BAD_REQUEST", err.Error())
 		return
 	}
 
@@ -238,7 +216,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 				Accounts:  accounts,
 				Since:     listener.since.UTC().Format(time.RFC3339),
 			}, presenceTTL); err != nil {
-				logging.Log.Warn().Err(err).Str("namespace", namespace).Str("appId", appID).Msg("Failed to register realtime app listener presence")
+				logging.Log.Warn("Failed to register realtime app listener presence", "error", err, "namespace", namespace, "appId", appID)
 			}
 		}
 		h.service.SendPacketToAccountsExcept(namespace, accounts, appListenerEvent(appID, accounts, true), nil)
@@ -270,12 +248,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 	heartbeat := time.NewTicker(keepAlive)
 	defer heartbeat.Stop()
 
-	logging.Log.Info().
-		Str("namespace", namespace).
-		Str("accountId", ownerAccountID).
-		Str("appId", appID).
-		Strs("accounts", accounts).
-		Msg("Realtime SSE listener started")
+	logging.Log.Info("Realtime SSE listener started", "namespace", namespace, "accountId", ownerAccountID, "appId", appID, "accounts", accounts)
 
 	for {
 		select {
@@ -296,11 +269,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 			// A revoked or expired session must not keep listening: re-prove it
 			// once per heartbeat, exactly like the websocket session monitor.
 			if _, err := dyauth.Reauthenticate(c.Request.Context(), h.authenticator, tokenInfo, authReq); err != nil {
-				logging.Log.Info().
-					Err(err).
-					Str("namespace", namespace).
-					Str("appId", appID).
-					Msg("Closing realtime SSE listener after failed reauthentication")
+				logging.Log.Info("Closing realtime SSE listener after failed reauthentication", "error", err, "namespace", namespace, "appId", appID)
 				return
 			}
 			if _, err := io.WriteString(c.Writer, ": ping\n\n"); err != nil {
@@ -316,7 +285,7 @@ func (h *HttpHandler) HandleRealtimeListen(c *gin.Context) {
 					Accounts:  accounts,
 					Since:     listener.since.UTC().Format(time.RFC3339),
 				}, presenceTTL); err != nil {
-					logging.Log.Warn().Err(err).Str("namespace", namespace).Str("appId", appID).Msg("Failed to refresh realtime app listener presence")
+					logging.Log.Warn("Failed to refresh realtime app listener presence", "error", err, "namespace", namespace, "appId", appID)
 				}
 			}
 		}
@@ -346,8 +315,8 @@ func (h *HttpHandler) HandleRealtimeListeners(c *gin.Context) {
 	if h.appPresence != nil {
 		records, err := h.appPresence.ActiveAppListeners(c.Request.Context(), namespace, accounts)
 		if err != nil {
-			logging.Log.Warn().Err(err).Str("namespace", namespace).Msg("Failed to query realtime app listener presence")
-			c.JSON(http.StatusServiceUnavailable, gin.H{"error": "failed to query listener status"})
+			logging.Log.Warn("Failed to query realtime app listener presence", "error", err, "namespace", namespace)
+			httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "failed to query listener status", http.StatusServiceUnavailable))
 			return
 		}
 		statuses = make([]listenerStatus, 0, len(records))
@@ -372,11 +341,7 @@ func (h *HttpHandler) HandleRealtimeListeners(c *gin.Context) {
 		}
 	}
 
-	logging.Log.Debug().
-		Str("namespace", namespace).
-		Str("accountId", auth.Account.GetId()).
-		Int("count", len(statuses)).
-		Msg("Queried realtime app listener status")
+	logging.Log.Debug("Queried realtime app listener status", "namespace", namespace, "accountId", auth.Account.GetId(), "count", len(statuses))
 
 	c.JSON(http.StatusOK, gin.H{
 		"namespace": namespace,

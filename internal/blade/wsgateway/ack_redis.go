@@ -95,13 +95,7 @@ func (t *RedisAckTracker) Append(ctx context.Context, namespace, accountID strin
 		var evicted PendingPacket
 		if err := json.Unmarshal([]byte(raw), &evicted); err == nil && evicted.AckID != "" {
 			_ = t.client.HDel(ctx, indexKey, evicted.AckID).Err()
-			logging.Log.Warn().
-				Str("namespace", namespace).
-				Str("accountId", accountID).
-				Str("deviceId", evicted.DeviceID).
-				Str("evictedAckId", evicted.AckID).
-				Int("maxPending", t.maxPending).
-				Msg("Evicted unacknowledged websocket packet from full pending buffer")
+			logging.Log.Warn("Evicted unacknowledged websocket packet from full pending buffer", "namespace", namespace, "accountId", accountID, "deviceId", evicted.DeviceID, "evictedAckId", evicted.AckID, "maxPending", t.maxPending)
 		}
 	}
 }

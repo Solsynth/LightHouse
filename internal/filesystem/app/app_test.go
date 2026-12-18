@@ -7,9 +7,9 @@ import (
 	"src.solsynth.dev/sosys/filesystem/config"
 	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/database"
-	"src.solsynth.dev/sosys/filesystem/module"
 	"src.solsynth.dev/sosys/filesystem/service"
 	"src.solsynth.dev/sosys/filesystem/storage"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // TestHostRequiresGRPCTLSFiles checks the gRPC listener refuses to start with
@@ -25,7 +25,7 @@ func TestHostRequiresGRPCTLSFiles(t *testing.T) {
 		Config: cfg, Mode: "master",
 		Core: &core.Services{Config: cfg, Mode: "master", Files: files},
 	}
-	_, err := r.host(&module.Resolution{Enabled: map[string]bool{}}, nil)
+	_, err := r.host(&module.Resolution[core.Services]{Enabled: map[string]bool{}}, nil)
 	if err == nil {
 		t.Fatal("expected an error when grpc tls files are missing")
 	}
@@ -61,7 +61,7 @@ func TestNormalizeMode(t *testing.T) {
 // TestModulesResponseReflectsResolvedSet proves the introspection payload is
 // built from the resolved factories, not the compiled list.
 func TestModulesResponseReflectsResolvedSet(t *testing.T) {
-	factories := []module.Factory{
+	factories := []module.Factory[core.Services]{
 		{ID: "app.solian.files.core", Kind: module.KindFeature, Capabilities: []string{"files.read"}},
 		{ID: "app.solian.files.auth", Kind: module.KindFeature, Capabilities: []string{"auth", "files.read"}},
 	}
@@ -83,7 +83,7 @@ func TestCoreModelsDeduplicatesAcrossModules(t *testing.T) {
 	type model struct{}
 	first := &model{}
 	second := &model{}
-	got := coreModels([]module.Factory{
+	got := coreModels([]module.Factory[core.Services]{
 		{Models: []any{first}},
 		{Models: []any{second}},
 	})

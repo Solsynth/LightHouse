@@ -187,13 +187,7 @@ func (s *Service) enqueueTracked(entry *wsConnection, packet *gen.DyWebSocketPac
 	}); err != nil {
 		// Losing the tracker write must not lose the live delivery; it only
 		// loses the retry that would have followed.
-		logging.Log.Warn().
-			Err(err).
-			Str("namespace", entry.namespace).
-			Str("accountId", accountID).
-			Str("deviceId", entry.deviceID).
-			Str("ackId", frame.AckID).
-			Msg("Failed to persist websocket packet for ack tracking")
+		logging.Log.Warn("Failed to persist websocket packet for ack tracking", "error", err, "namespace", entry.namespace, "accountId", accountID, "deviceId", entry.deviceID, "ackId", frame.AckID)
 	}
 
 	if priority {
@@ -226,13 +220,7 @@ func (s *Service) sendFrameToDevice(namespace, deviceID string, frame []byte) er
 		}
 		if err := entry.sendJSONReplay(packet); err != nil {
 			lastErr = err
-			logging.Log.Warn().
-				Err(err).
-				Str("namespace", namespace).
-				Str("accountId", entry.getAccountID()).
-				Str("deviceId", deviceID).
-				Str("ackId", packet.AckID).
-				Msg("Failed to replay websocket packet")
+			logging.Log.Warn("Failed to replay websocket packet", "error", err, "namespace", namespace, "accountId", entry.getAccountID(), "deviceId", deviceID, "ackId", packet.AckID)
 		}
 	}
 	return lastErr
@@ -257,22 +245,10 @@ func (s *Service) handleSessionAck(ctx context.Context, namespace, accountID, de
 
 	found, err := s.acks.Ack(ctx, namespace, accountID, ackID)
 	if err != nil {
-		logging.Log.Warn().
-			Err(err).
-			Str("namespace", namespace).
-			Str("accountId", accountID).
-			Str("deviceId", deviceID).
-			Str("ackId", ackID).
-			Msg("Failed to record websocket packet ack")
+		logging.Log.Warn("Failed to record websocket packet ack", "error", err, "namespace", namespace, "accountId", accountID, "deviceId", deviceID, "ackId", ackID)
 		return nil
 	}
-	logging.Log.Debug().
-		Str("namespace", namespace).
-		Str("accountId", accountID).
-		Str("deviceId", deviceID).
-		Str("ackId", ackID).
-		Bool("found", found).
-		Msg("Received websocket packet ack")
+	logging.Log.Debug("Received websocket packet ack", "namespace", namespace, "accountId", accountID, "deviceId", deviceID, "ackId", ackID, "found", found)
 	return nil
 }
 
@@ -282,12 +258,7 @@ func (s *Service) handleSessionResume(ctx context.Context, namespace, accountID,
 	}
 	entries, err := s.acks.List(ctx, namespace, accountID)
 	if err != nil {
-		logging.Log.Warn().
-			Err(err).
-			Str("namespace", namespace).
-			Str("accountId", accountID).
-			Str("deviceId", deviceID).
-			Msg("Failed to list pending websocket packets")
+		logging.Log.Warn("Failed to list pending websocket packets", "error", err, "namespace", namespace, "accountId", accountID, "deviceId", deviceID)
 		return nil
 	}
 
@@ -312,14 +283,7 @@ func (s *Service) handleSessionResume(ctx context.Context, namespace, accountID,
 		}
 		replayed++
 	}
-	logging.Log.Debug().
-		Str("namespace", namespace).
-		Str("accountId", accountID).
-		Str("deviceId", deviceID).
-		Int("pending", len(entries)).
-		Int("replayed", replayed).
-		Int("deferred", skipped).
-		Msg("Replayed pending websocket packets on session resume")
+	logging.Log.Debug("Replayed pending websocket packets on session resume", "namespace", namespace, "accountId", accountID, "deviceId", deviceID, "pending", len(entries), "replayed", replayed, "deferred", skipped)
 	return nil
 }
 
@@ -359,36 +323,21 @@ func (s *Service) reconcileAcksOnce(ctx context.Context) {
 	for _, ref := range s.pendingAccounts() {
 		entries, err := s.acks.List(ctx, ref.namespace, ref.accountID)
 		if err != nil {
-			logging.Log.Warn().
-				Err(err).
-				Str("namespace", ref.namespace).
-				Str("accountId", ref.accountID).
-				Msg("Failed to list pending websocket packets for reconciliation")
+			logging.Log.Warn("Failed to list pending websocket packets for reconciliation", "error", err, "namespace", ref.namespace, "accountId", ref.accountID)
 			continue
 		}
 		if len(entries) == 0 {
 			continue
 		}
 		if maxPending > 0 && float64(len(entries)) >= ackPendingWarnRatio*float64(maxPending) {
-			logging.Log.Warn().
-				Str("namespace", ref.namespace).
-				Str("accountId", ref.accountID).
-				Int("pending", len(entries)).
-				Int("maxPending", maxPending).
-				Msg("Websocket client is not acknowledging packets")
+			logging.Log.Warn("Websocket client is not acknowledging packets", "namespace", ref.namespace, "accountId", ref.accountID, "pending", len(entries), "maxPending", maxPending)
 		}
 
 		expired := make([]string, 0)
 		for _, entry := range entries {
 			if entry.Attempts >= s.ackAttemptBudget() || now.Sub(entry.CreatedAt) >= retention {
 				expired = append(expired, entry.AckID)
-				logging.Log.Warn().
-					Str("namespace", ref.namespace).
-					Str("accountId", ref.accountID).
-					Str("deviceId", entry.DeviceID).
-					Str("ackId", entry.AckID).
-					Int("attempts", entry.Attempts).
-					Msg("Dropping websocket packet after retry budget")
+				logging.Log.Warn("Dropping websocket packet after retry budget", "namespace", ref.namespace, "accountId", ref.accountID, "deviceId", entry.DeviceID, "ackId", entry.AckID, "attempts", entry.Attempts)
 				continue
 			}
 			if entry.NextTryAt.After(now) {
@@ -398,22 +347,12 @@ func (s *Service) reconcileAcksOnce(ctx context.Context) {
 			// which is what bounds the buffer while a device stays offline.
 			_ = s.sendFrameToDevice(ref.namespace, entry.DeviceID, entry.Frame)
 			if err := s.acks.CountAttempt(ctx, ref.namespace, ref.accountID, entry.AckID, now.Add(s.ackRetryInterval())); err != nil {
-				logging.Log.Warn().
-					Err(err).
-					Str("namespace", ref.namespace).
-					Str("accountId", ref.accountID).
-					Str("ackId", entry.AckID).
-					Msg("Failed to record websocket packet retry attempt")
+				logging.Log.Warn("Failed to record websocket packet retry attempt", "error", err, "namespace", ref.namespace, "accountId", ref.accountID, "ackId", entry.AckID)
 			}
 		}
 		if len(expired) > 0 {
 			if err := s.acks.Drop(ctx, ref.namespace, ref.accountID, expired); err != nil {
-				logging.Log.Warn().
-					Err(err).
-					Str("namespace", ref.namespace).
-					Str("accountId", ref.accountID).
-					Int("count", len(expired)).
-					Msg("Failed to drop expired websocket packets")
+				logging.Log.Warn("Failed to drop expired websocket packets", "error", err, "namespace", ref.namespace, "accountId", ref.accountID, "count", len(expired))
 			}
 		}
 	}

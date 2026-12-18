@@ -25,15 +25,36 @@ import (
 	"src.solsynth.dev/sosys/filesystem/service"
 	"src.solsynth.dev/sosys/filesystem/storage"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/auth"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
+
+// errsCode maps an HTTP status to the canonical ApiError code string for
+// handlers that pick their status dynamically (quota/WOPI switches).
+func errsCode(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "BAD_REQUEST"
+	case http.StatusUnauthorized:
+		return "UNAUTHORIZED"
+	case http.StatusForbidden:
+		return "FORBIDDEN"
+	case http.StatusNotFound:
+		return "NOT_FOUND"
+	case http.StatusConflict:
+		return "CONFLICT"
+	case http.StatusInternalServerError:
+		return "INTERNAL_ERROR"
+	}
+	return "INTERNAL_ERROR"
+}
 
 // canReadFile is the read gate for one object. A public grant always passes;
 // a signed-in account also reads its own files, files it holds a grant on, and
@@ -94,7 +115,7 @@ func canReadFile(
 func fileInfo(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	result, _, ok := auth.GetAuth(c)
@@ -102,11 +123,11 @@ func fileInfo(c *gin.Context, files *service.FileService, quota *service.QuotaSe
 		// Same policy as openFile: anonymous metadata reads are limited to
 		// files that carry a public grant.
 		if !canReadFile(c, files, quota, nil, nil, file) {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 			return
 		}
 	} else if !canReadFile(c, files, quota, result.Account, result.Session, file) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	c.JSON(http.StatusOK, file)
@@ -121,7 +142,7 @@ func fileInfo(c *gin.Context, files *service.FileService, quota *service.QuotaSe
 func listFilesMetadata(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	ids := queryFileIDs(c, "ids")
 	if len(ids) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "ids is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "ids is required", http.StatusBadRequest))
 		return
 	}
 
@@ -129,7 +150,7 @@ func listFilesMetadata(c *gin.Context, files *service.FileService, quota *servic
 	// workspace namespaces. Listing endpoints remain workspace-scoped.
 	items, err := files.GetFiles(ids)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -178,23 +199,23 @@ type breadcrumbItem struct {
 func fileBreadcrumb(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	result, _, ok := auth.GetAuth(c)
 	if ok {
 		if !canReadFile(c, files, quota, result.Account, result.Session, file) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 	} else if !canReadFile(c, files, quota, nil, nil, file) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 
 	items, err := files.GetBreadcrumb(file.ID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 
@@ -212,21 +233,21 @@ func fileBreadcrumb(c *gin.Context, files *service.FileService, quota *service.Q
 
 func createEditSession(c *gin.Context, wopi *service.WOPIService, files *service.FileService) {
 	if wopi == nil || !wopi.Enabled() {
-		c.JSON(http.StatusNotFound, gin.H{"error": "wopi is disabled"})
+		httpx.Fail(c, errs.New("NOT_FOUND", "wopi is disabled", http.StatusNotFound))
 		return
 	}
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermRead) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	session, err := wopi.CreateSession(c.Request.Context(), file.ID, result.Account, result.Session)
@@ -238,7 +259,7 @@ func createEditSession(c *gin.Context, wopi *service.WOPIService, files *service
 		case errors.Is(err, service.ErrWOPIUnauthorized):
 			status = http.StatusForbidden
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New(errsCode(status), err.Error(), status))
 		return
 	}
 	c.JSON(http.StatusOK, session)
@@ -251,7 +272,7 @@ func wopiCheckFileInfo(c *gin.Context, wopi *service.WOPIService) {
 	}
 	info, err := wopi.CheckFileInfo(c.Request.Context(), c.Param("id"), claims)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	c.JSON(http.StatusOK, info)
@@ -264,7 +285,7 @@ func wopiGetFile(c *gin.Context, wopi *service.WOPIService) {
 	}
 	reader, contentType, err := wopi.OpenContents(c.Request.Context(), c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	defer reader.Close()
@@ -287,7 +308,7 @@ func wopiPutFile(c *gin.Context, wopi *service.WOPIService) {
 		case errors.Is(err, service.ErrWOPIConflict):
 			status = http.StatusConflict
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New(errsCode(status), err.Error(), status))
 		return
 	}
 	c.Header("X-WOPI-ItemVersion", fileVersionHeader(updated))
@@ -324,7 +345,7 @@ func wopiLock(c *gin.Context, wopi *service.WOPIService) {
 		case errors.Is(err, service.ErrWOPIInvalidLockOperation):
 			status = http.StatusBadRequest
 		}
-		c.JSON(status, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New(errsCode(status), err.Error(), status))
 		return
 	}
 	c.Status(http.StatusOK)
@@ -332,7 +353,7 @@ func wopiLock(c *gin.Context, wopi *service.WOPIService) {
 
 func authenticateWOPIRequest(c *gin.Context, wopi *service.WOPIService) (*service.WOPITokenClaims, bool) {
 	if wopi == nil || !wopi.Enabled() {
-		c.JSON(http.StatusNotFound, gin.H{"error": "wopi is disabled"})
+		httpx.Fail(c, errs.New("NOT_FOUND", "wopi is disabled", http.StatusNotFound))
 		return nil, false
 	}
 	rawToken := strings.TrimSpace(c.Query("access_token"))
@@ -343,12 +364,12 @@ func authenticateWOPIRequest(c *gin.Context, wopi *service.WOPIService) (*servic
 		rawToken = bearerToken(c.GetHeader("Authorization"))
 	}
 	if rawToken == "" {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "missing access token"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "missing access token", http.StatusUnauthorized))
 		return nil, false
 	}
 	claims, err := wopi.AuthenticateToken(rawToken, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid access token"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "invalid access token", http.StatusUnauthorized))
 		return nil, false
 	}
 	return claims, true
@@ -402,7 +423,7 @@ func serveOpenFile(
 ) {
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	// Authorize the requested object before swapping in a derivative: a
@@ -417,11 +438,11 @@ func serveOpenFile(
 	if !allowed {
 		switch {
 		case publicOnly:
-			c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+			httpx.Fail(c, errs.New("NOT_FOUND", "not found", http.StatusNotFound))
 		case authenticated:
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		default:
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+			httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		}
 		return
 
@@ -437,7 +458,7 @@ func serveOpenFile(
 		if thumb, err := resolveOpenVariant(c.Request.Context(), files, file, "system.thumbnail"); err == nil {
 			file = thumb
 		} else {
-			c.JSON(http.StatusNotFound, gin.H{"error": "thumbnail not available"})
+			httpx.Fail(c, errs.New("NOT_FOUND", "thumbnail not available", http.StatusNotFound))
 			return
 		}
 	} else if variant := c.Query("original"); strings.EqualFold(variant, "1") || strings.EqualFold(variant, "true") {
@@ -462,9 +483,9 @@ func serveOpenFile(
 	url, err := signedObjectURL(c.Request.Context(), files, file, download)
 	if err != nil {
 		if errors.Is(err, errFileStorageKeyMissing) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		}
 		return
 	}
@@ -487,17 +508,17 @@ func serveOpenFile(
 func fileLink(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	result, _, authenticated := auth.GetAuth(c)
 	if authenticated {
 		if !canReadFile(c, files, quota, result.Account, result.Session, file) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 	} else if !canReadFile(c, files, quota, nil, nil, file) {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	extra := url.Values{}
@@ -511,9 +532,9 @@ func fileLink(c *gin.Context, files *service.FileService, quota *service.QuotaSe
 	url, err := signedObjectURL(c.Request.Context(), files, file, false)
 	if err != nil {
 		if errors.Is(err, errFileStorageKeyMissing) {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		}
 		return
 	}
@@ -675,7 +696,7 @@ func resolveOpenVariant(ctx context.Context, files *service.FileService, file *d
 		}
 		if ok {
 			if kind == "system.compression.low" {
-				logging.Log.Info().Str("fileId", file.ID).Str("storageKey", deref(legacy.StorageKey)).Msg("compression_pending_fallback")
+				logging.Log.Info("compression_pending_fallback", "fileId", file.ID, "storageKey", deref(legacy.StorageKey))
 			}
 			return legacy, nil
 		}
@@ -771,33 +792,33 @@ func legacyDerivedFile(file *database.CloudFile, kind string) *database.CloudFil
 func listChildren(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	workspaceID, err := selectedWorkspaceID(c, quota, result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		return
 	}
 	parent, err := files.GetFileInWorkspace(c.Param("id"), workspaceID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	caller := service.NewPrincipalSet(result.Account, result.Session)
 	if workspaceID == nil && !files.CanAccessFileMask(c.Request.Context(), caller, parent, service.PermRead) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	filters := parseListQuery(c, 0, 50)
 	items, total, err := files.ListChildrenPage(c.Param("id"), workspaceID, fileListOptions(filters))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	// Evaluate caller-accurate permissions for the entire page in one batch.
 	if err := files.PopulateFilesMetadataForCaller(c.Request.Context(), caller, items); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	filtered := make([]database.CloudFile, 0, len(items))
@@ -813,13 +834,13 @@ func listChildren(c *gin.Context, files *service.FileService, quota *service.Quo
 func listPools(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	ctx := service.AccessContext{Account: result.Account, Session: result.Session}
 	items, err := files.ListPools(ctx)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	items = redactPoolsSecrets(items)
@@ -830,12 +851,12 @@ func listPools(c *gin.Context, files *service.FileService) {
 func listOwnedPools(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	items, err := files.ListOwnedPools(uuid.MustParse(result.Account.GetId()))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	items = redactPoolsSecrets(items)
@@ -870,7 +891,7 @@ type AccountIdentity struct {
 func getAccountIdentity(c *gin.Context, profiles gen.DyProfileServiceClient) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	identity := AccountIdentity{
@@ -905,19 +926,18 @@ func getAccountIdentity(c *gin.Context, profiles gen.DyProfileServiceClient) {
 func getQuota(c *gin.Context, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	account, err := quota.EnrichedAccount(c.Request.Context(), result.Account)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
-	quotaLogEvent(logging.Log.Info(), account).
-		Msg("quota endpoint accessed")
+	logging.Log.Info("quota endpoint accessed", quotaLogAttrs(account)...)
 	summary, err := quota.GetSummary(account)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, summary)
@@ -931,12 +951,12 @@ func getQuota(c *gin.Context, quota *service.QuotaService) {
 func getUsage(c *gin.Context, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	summary, err := quota.GetUsage(result.Account)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, summary)
@@ -950,12 +970,12 @@ func getUsage(c *gin.Context, quota *service.QuotaService) {
 func getUsageGroups(c *gin.Context, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	groups, err := quota.GetUsageGroups(result.Account)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	if groups == nil {
@@ -973,12 +993,12 @@ func getUsageGroups(c *gin.Context, quota *service.QuotaService) {
 func getPoolUsage(c *gin.Context, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	usage, err := quota.GetPoolUsage(uuid.MustParse(result.Account.GetId()), c.Param("poolId"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, usage)
@@ -987,21 +1007,21 @@ func getPoolUsage(c *gin.Context, quota *service.QuotaService) {
 func getPoolPermissions(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	pool, err := files.GetPool(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !files.CanUsePool(service.AccessContext{Account: result.Account, Session: result.Session}, pool, "manage") {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	perms, err := files.ListPoolPermissions(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, perms)
@@ -1010,27 +1030,27 @@ func getPoolPermissions(c *gin.Context, files *service.FileService) {
 func updatePoolPermissions(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	pool, err := files.GetPool(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !files.CanUsePool(service.AccessContext{Account: result.Account, Session: result.Session}, pool, "manage") {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	var req struct {
 		Items []database.PoolPermission `json:"items"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if err := files.UpdatePoolPermissions(c.Param("id"), req.Items); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -1039,21 +1059,21 @@ func updatePoolPermissions(c *gin.Context, files *service.FileService) {
 func getFilePermissions(c *gin.Context, files *service.FileService) {
 	_, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermManage) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	perms, err := files.ListFilePermissions(c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, perms)
@@ -1062,27 +1082,27 @@ func getFilePermissions(c *gin.Context, files *service.FileService) {
 func updateFilePermissions(c *gin.Context, files *service.FileService) {
 	_, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermManage) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	var req struct {
 		Items []database.FilePermission `json:"items"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if err := files.UpdateFilePermissions(c.Param("id"), req.Items); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -1091,13 +1111,13 @@ func updateFilePermissions(c *gin.Context, files *service.FileService) {
 func listRootIndexed(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	filters := parseListQuery(c, 0, 50)
 	workspaceID, err := selectedWorkspaceID(c, quota, result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		return
 	}
 	var items []database.CloudFile
@@ -1108,7 +1128,7 @@ func listRootIndexed(c *gin.Context, files *service.FileService, quota *service.
 		items, total, err = files.ListWorkspaceRootPage(*workspaceID, fileListOptions(filters))
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.Header("X-Total", strconv.FormatInt(total, 10))
@@ -1118,13 +1138,13 @@ func listRootIndexed(c *gin.Context, files *service.FileService, quota *service.
 func listRootOwned(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	filters := parseListQuery(c, 0, 20)
 	workspaceID, err := selectedWorkspaceID(c, quota, result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		return
 	}
 	var items []database.CloudFile
@@ -1135,7 +1155,7 @@ func listRootOwned(c *gin.Context, files *service.FileService, quota *service.Qu
 		items, total, err = files.ListWorkspaceOwnedPage(*workspaceID, fileListOptions(filters))
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.Header("X-Total", strconv.FormatInt(total, 10))
@@ -1145,7 +1165,7 @@ func listRootOwned(c *gin.Context, files *service.FileService, quota *service.Qu
 func listUnindexed(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	pool := strings.TrimSpace(c.Query("pool"))
@@ -1159,7 +1179,7 @@ func listUnindexed(c *gin.Context, files *service.FileService, quota *service.Qu
 	}
 	workspaceID, err := selectedWorkspaceID(c, quota, result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		return
 	}
 	var items []database.CloudFile
@@ -1170,7 +1190,7 @@ func listUnindexed(c *gin.Context, files *service.FileService, quota *service.Qu
 		items, total, err = files.ListWorkspaceUnindexedPage(*workspaceID, fileListOptions(filters))
 	}
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.Header("X-Total", strconv.FormatInt(total, 10))
@@ -1332,7 +1352,7 @@ func parseOptionalTime(c *gin.Context, key string) *time.Time {
 func createFolder(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	var req struct {
@@ -1341,13 +1361,13 @@ func createFolder(c *gin.Context, files *service.FileService, quota *service.Quo
 		WorkspaceID *string `json:"workspace_id"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	workspaceID := optionalStringPtr(deref(req.WorkspaceID))
 	if workspaceID != nil {
 		if err := quota.CheckWorkspaceUploadQuota(c.Request.Context(), *workspaceID, result.Account.GetId(), 0); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 			return
 		}
 	}
@@ -1356,7 +1376,7 @@ func createFolder(c *gin.Context, files *service.FileService, quota *service.Quo
 	}
 	folder, err := files.CreateWorkspaceFolder(uuid.MustParse(result.Account.GetId()), workspaceID, req.Name, req.ParentID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, folder)
@@ -1365,18 +1385,18 @@ func createFolder(c *gin.Context, files *service.FileService, quota *service.Quo
 func patchFile(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	caller := service.NewPrincipalSet(result.Account, result.Session)
 	if !files.CanAccessFileMask(c.Request.Context(), caller, file, service.PermWrite) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 
@@ -1384,27 +1404,27 @@ func patchFile(c *gin.Context, files *service.FileService) {
 		Name *string `json:"name"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if req.Name == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "name is required", http.StatusBadRequest))
 		return
 	}
 	name := strings.TrimSpace(*req.Name)
 	if name == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "name is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "name is required", http.StatusBadRequest))
 		return
 	}
 
 	if err := files.DB().Model(&database.CloudFile{}).Where("id = ?", file.ID).Update("name", name).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	file.Name = name
 	file, err = getRequestedFile(c, files, file.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	file.Name = name
@@ -1415,18 +1435,18 @@ func patchFile(c *gin.Context, files *service.FileService) {
 func setSensitiveMarks(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	caller := service.NewPrincipalSet(result.Account, result.Session)
 	if !files.CanAccessFileMask(c.Request.Context(), caller, file, service.PermWrite) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 
@@ -1434,18 +1454,18 @@ func setSensitiveMarks(c *gin.Context, files *service.FileService) {
 		Marks []int `json:"marks"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 
 	marksJSON, err := json.Marshal(req.Marks)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid marks payload"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "invalid marks payload", http.StatusBadRequest))
 		return
 	}
 
 	if err := files.SetSensitiveMarks(file.ID, datatypes.JSON(marksJSON)); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -1464,26 +1484,26 @@ func setSensitiveMarks(c *gin.Context, files *service.FileService) {
 func favoriteFile(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !canReadFile(c, files, quota, result.Account, result.Session, file) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	accountID, err := uuid.Parse(result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "invalid account", http.StatusUnauthorized))
 		return
 	}
 	favorite, err := files.FavoriteFile(accountID, file.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, favorite)
@@ -1499,16 +1519,16 @@ func favoriteFile(c *gin.Context, files *service.FileService, quota *service.Quo
 func unfavoriteFile(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	accountID, err := uuid.Parse(result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "invalid account", http.StatusUnauthorized))
 		return
 	}
 	if err := files.UnfavoriteFile(accountID, c.Param("id")); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -1524,17 +1544,17 @@ func unfavoriteFile(c *gin.Context, files *service.FileService) {
 func listFavoriteFiles(c *gin.Context, files *service.FileService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	accountID, err := uuid.Parse(result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid account"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "invalid account", http.StatusUnauthorized))
 		return
 	}
 	items, err := files.FavoriteFiles(accountID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	workspaceID := optionalStringPtr(c.Query("workspace_id"))
@@ -1558,18 +1578,18 @@ func listFavoriteFiles(c *gin.Context, files *service.FileService, quota *servic
 func patchFileContent(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	_, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	fileID := c.Param("id")
 	file, err := getRequestedFile(c, files, fileID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermWrite) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 
@@ -1579,11 +1599,11 @@ func patchFileContent(c *gin.Context, files *service.FileService, bus *eventbus.
 	if err != nil {
 		switch {
 		case errors.Is(err, service.ErrNotLocked):
-			c.JSON(http.StatusLocked, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("LOCKED", err.Error(), http.StatusLocked))
 		case errors.Is(err, service.ErrPatchFailed):
-			c.JSON(http.StatusConflict, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("CONFLICT", err.Error(), http.StatusConflict))
 		default:
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		}
 		return
 	}
@@ -1606,38 +1626,38 @@ func patchFileContent(c *gin.Context, files *service.FileService, bus *eventbus.
 func putFileContent(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	_, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermWrite) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if file.IsFolder {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "cannot overwrite a folder"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "cannot overwrite a folder", http.StatusBadRequest))
 		return
 	}
 
 	lock, err := files.GetLock(c.Request.Context(), file.ID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	if lock != nil && lock.LockToken != strings.TrimSpace(c.GetHeader("X-Lock-Token")) {
 		c.Header("X-Lock-Token", lock.LockToken)
-		c.JSON(http.StatusLocked, gin.H{"error": "file is locked by another editor"})
+		httpx.Fail(c, errs.New("LOCKED", "file is locked by another editor", http.StatusLocked))
 		return
 	}
 
 	updated, err := files.OverwriteInPlace(c.Request.Context(), file.ID, c.Request.Body)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -1651,20 +1671,20 @@ func putFileContent(c *gin.Context, files *service.FileService, bus *eventbus.Bu
 func deleteFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	_, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if !hasFilePermission(c, files, file, service.PermDelete) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if err := files.PurgeFile(file.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	_ = bus
@@ -1675,21 +1695,21 @@ func deleteFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, d
 func recycleFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	caller := service.NewPrincipalSet(result.Account, result.Session)
 	if !files.CanAccessFileMask(c.Request.Context(), caller, file, service.PermDelete) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if err := files.RecycleFile(file.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	publishFileAction(c.Request.Context(), bus, dispatcher, eventbus.FileActionEvent{Action: "recycle", FileID: file.ID, AccountID: result.Account.GetId(), Name: file.Name})
@@ -1699,21 +1719,21 @@ func recycleFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, 
 func restoreFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	file, err := getRequestedFile(c, files, c.Param("id"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	caller := service.NewPrincipalSet(result.Account, result.Session)
 	if !files.CanAccessFileMask(c.Request.Context(), caller, file, service.PermDelete) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if err := files.RestoreFile(file.ID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	publishFileAction(c.Request.Context(), bus, dispatcher, eventbus.FileActionEvent{Action: "restore", FileID: file.ID, AccountID: result.Account.GetId(), Name: file.Name})
@@ -1723,17 +1743,17 @@ func restoreFile(c *gin.Context, files *service.FileService, bus *eventbus.Bus, 
 func batchRecycleFiles(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	var req batchFileIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	ids := req.normalizedIDs()
 	if len(ids) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file_ids is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file_ids is required", http.StatusBadRequest))
 		return
 	}
 	batchFiles, err := loadBatchFilesForCaller(c, files, ids, false, service.PermDelete)
@@ -1743,7 +1763,7 @@ func batchRecycleFiles(c *gin.Context, files *service.FileService, bus *eventbus
 	}
 	count, err := files.RecycleBatch(ids)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	for _, file := range batchFiles {
@@ -1755,17 +1775,17 @@ func batchRecycleFiles(c *gin.Context, files *service.FileService, bus *eventbus
 func batchRestoreFiles(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	var req batchFileIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	ids := req.normalizedIDs()
 	if len(ids) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file_ids is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file_ids is required", http.StatusBadRequest))
 		return
 	}
 	batchFiles, err := loadBatchFilesForCaller(c, files, ids, false, service.PermDelete)
@@ -1775,7 +1795,7 @@ func batchRestoreFiles(c *gin.Context, files *service.FileService, bus *eventbus
 	}
 	count, err := files.RestoreBatch(ids)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	for _, file := range batchFiles {
@@ -1787,17 +1807,17 @@ func batchRestoreFiles(c *gin.Context, files *service.FileService, bus *eventbus
 func batchDeleteFiles(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	var req batchFileIDsRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	ids := req.normalizedIDs()
 	if len(ids) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file_ids is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file_ids is required", http.StatusBadRequest))
 		return
 	}
 	batchFiles, err := loadBatchFilesForCaller(c, files, ids, true, service.PermDelete)
@@ -1810,7 +1830,7 @@ func batchDeleteFiles(c *gin.Context, files *service.FileService, bus *eventbus.
 	// so we don't 500 on record-not-found for already-cascaded deletes.
 	roots, err := filterTopLevelBatchFiles(files, batchFiles)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	count := int64(0)
@@ -1820,7 +1840,7 @@ func batchDeleteFiles(c *gin.Context, files *service.FileService, bus *eventbus.
 				// Already removed as a descendant of an earlier purge.
 				continue
 			}
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		publishFileAction(c.Request.Context(), bus, dispatcher, eventbus.FileActionEvent{Action: "delete", FileID: file.ID, AccountID: result.Account.GetId(), Name: file.Name})
@@ -1832,17 +1852,17 @@ func batchDeleteFiles(c *gin.Context, files *service.FileService, bus *eventbus.
 func batchMoveFiles(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	var req batchMoveFilesRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	ids := req.normalizedIDs()
 	if len(ids) == 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file_ids is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file_ids is required", http.StatusBadRequest))
 		return
 	}
 	batchFiles, err := loadBatchFilesForCaller(c, files, ids, false, service.PermDelete)
@@ -1853,17 +1873,17 @@ func batchMoveFiles(c *gin.Context, files *service.FileService, bus *eventbus.Bu
 	if req.ParentID != nil && strings.TrimSpace(*req.ParentID) != "" {
 		dest, destErr := files.GetFile(strings.TrimSpace(*req.ParentID))
 		if destErr != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": destErr.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", destErr.Error(), http.StatusNotFound))
 			return
 		}
 		if !hasFilePermission(c, files, dest, service.PermWrite) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 	}
 	count, err := files.MoveBatch(ids, req.ParentID, req.Indexed)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	for _, file := range batchFiles {
@@ -1981,23 +2001,23 @@ var (
 func handleBatchFileLookupError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, errBatchFileNotFound):
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 	case errors.Is(err, errBatchFileForbidden):
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 	default:
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 	}
 }
 
 func purgeMyRecycleBin(c *gin.Context, files *service.FileService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	count, err := files.PurgeRecycleBin(uuid.MustParse(result.Account.GetId()))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	publishFileAction(c.Request.Context(), bus, dispatcher, eventbus.FileActionEvent{Action: "purge", AccountID: result.Account.GetId()})
@@ -2014,7 +2034,7 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 	startedAt := time.Now()
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -2038,26 +2058,26 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 		ContentType     string  `json:"content_type"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	parseDuration := time.Since(startedAt)
 	if req.FileSize <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file_size must be greater than zero"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file_size must be greater than zero", http.StatusBadRequest))
 		return
 	}
 	if req.OverwriteID != nil {
 		target, err := files.GetFileInWorkspace(strings.TrimSpace(*req.OverwriteID), optionalStringPtr(deref(req.WorkspaceID)))
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 			return
 		}
 		if target.IsFolder {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "cannot overwrite folder"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "cannot overwrite folder", http.StatusBadRequest))
 			return
 		}
 		if !hasFilePermission(c, files, target, service.PermWrite) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 		trimmedID := strings.TrimSpace(*req.OverwriteID)
@@ -2075,7 +2095,7 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 		req.ApplicationType = target.ApplicationType
 		req.Index = target.Indexed
 		if req.WorkspaceID != nil && target.WorkspaceID != nil && strings.TrimSpace(*req.WorkspaceID) != strings.TrimSpace(*target.WorkspaceID) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "workspace_id must match the overwritten file"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "workspace_id must match the overwritten file", http.StatusBadRequest))
 			return
 		}
 		req.WorkspaceID = target.WorkspaceID
@@ -2098,7 +2118,7 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 	}
 	expiredAt, err := parseRFC3339Ptr(req.ExpiredAt)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	ctx := service.AccessContext{Account: result.Account, Session: result.Session}
@@ -2124,11 +2144,11 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 		if errors.Is(quotaErr, service.ErrQuotaExceeded) {
 			status = http.StatusForbidden
 		}
-		c.JSON(status, gin.H{"error": quotaErr.Error()})
+		httpx.Fail(c, errs.New(errsCode(status), quotaErr.Error(), status))
 		return
 	}
 	if err := files.ValidatePoolUsage(ctx, req.PoolID, req.FileSize, req.ContentType); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	quotaDuration := time.Since(quotaStart)
@@ -2137,29 +2157,18 @@ func createUploadTask(c *gin.Context, cfg *config.Config, files *service.FileSer
 	payload := &database.PersistentTask{Description: req.Description, Hash: req.Hash, ExpiredAt: expiredAt, Usage: req.Usage, ParentID: req.ParentID, OverwriteID: req.OverwriteID, FastMode: req.FastMode, ApplicationType: req.ApplicationType, Indexed: req.Index, WorkspaceID: req.WorkspaceID}
 	task, err := tasks.CreateUploadTask(uuid.MustParse(result.Account.GetId()), name, payload, req.FileSize, resolvedPoolID, name, req.ContentType, req.ChunkSize, chunks)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	dbDuration := time.Since(dbStart)
 	_ = cfg
-	logging.Log.Info().
-		Str("accountId", result.Account.GetId()).
-		Str("name", name).
-		Int64("fileSize", req.FileSize).
-		Int64("chunkSize", req.ChunkSize).
-		Int("chunks", chunks).
-		Str("contentType", req.ContentType).
-		Dur("parseDuration", parseDuration).
-		Dur("quotaDuration", quotaDuration).
-		Dur("dbDuration", dbDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("upload task created")
+	logging.Log.Info("upload task created", "accountId", result.Account.GetId(), "name", name, "fileSize", req.FileSize, "chunkSize", req.ChunkSize, "chunks", chunks, "contentType", req.ContentType, "parseDuration", parseDuration, "quotaDuration", quotaDuration, "dbDuration", dbDuration, "totalDuration", time.Since(startedAt))
 	c.JSON(http.StatusOK, gin.H{"task_id": task.TaskID, "chunk_size": task.ChunkSize, "chunks_count": task.ChunksCount})
 }
 
 func requireUploadPermission(c *gin.Context, files *service.FileService, result *auth.AuthResult) bool {
 	if result == nil || result.Account == nil {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return false
 	}
 	if result.Account.GetIsSuperuser() {
@@ -2167,9 +2176,9 @@ func requireUploadPermission(c *gin.Context, files *service.FileService, result 
 	}
 	if err := files.RequireAccountPermission(c.Request.Context(), result.Account.GetId(), service.PermissionFilesUpload); err != nil {
 		if errors.Is(err, service.ErrPermissionDenied) {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		} else {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		}
 		return false
 	}
@@ -2278,7 +2287,7 @@ func addClientDerivativeURLs(ctx context.Context, direct storage.DirectUploadBac
 func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *service.TaskService, quota *service.QuotaService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -2307,7 +2316,7 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 		CompressionMimeType string `json:"compression_mime_type"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if strings.TrimSpace(req.FileName) == "" {
@@ -2323,31 +2332,31 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 	}
 	compressionMimeType := strings.TrimSpace(req.CompressionMimeType)
 	if compressionMimeType != "" && !strings.HasPrefix(compressionMimeType, "image/") {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "compression_mime_type must be an image MIME type"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "compression_mime_type must be an image MIME type", http.StatusBadRequest))
 		return
 	}
 	clientParamsJSON, err := encodeClientUploadParameters(req.ClientAnalysis, req.WantThumbnail, req.WantCompression, compressionMimeType)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	expiredAt, err := parseRFC3339Ptr(req.ExpiredAt)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if req.OverwriteID != nil {
 		target, targetErr := files.GetFileInWorkspace(strings.TrimSpace(*req.OverwriteID), req.WorkspaceID)
 		if targetErr != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": targetErr.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", targetErr.Error(), http.StatusNotFound))
 			return
 		}
 		if target.IsFolder {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "cannot overwrite folder"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "cannot overwrite folder", http.StatusBadRequest))
 			return
 		}
 		if !hasFilePermission(c, files, target, service.PermWrite) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 		req.FileName, req.Description, req.ParentID = target.Name, target.Description, target.ParentID
@@ -2364,25 +2373,29 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 	}
 	if req.WorkspaceID != nil {
 		if err := quota.CheckWorkspaceUploadQuota(c.Request.Context(), *req.WorkspaceID, result.Account.GetId(), req.FileSize); err != nil {
-			c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 			return
 		}
 	} else if err := quota.CheckUploadQuota(result.Account, req.FileSize, 1.0); err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 		return
 	}
 	if err := files.ValidatePoolUsage(service.AccessContext{Account: result.Account, Session: result.Session}, req.PoolID, req.FileSize, req.ContentType); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	direct, err := files.DirectUploadBackend(req.PoolID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "use_proxied_upload": true})
+		apiErr := errs.BadRequest("BAD_REQUEST", err.Error())
+		apiErr.Meta = gin.H{"use_proxied_upload": true}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	multipartBackend, multipartSupported := direct.(storage.MultipartDirectUploadBackend)
 	if req.Multipart && !multipartSupported {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "storage pool does not support multipart direct uploads; use proxied upload", "use_proxied_upload": true})
+		apiErr := errs.BadRequest("BAD_REQUEST", "storage pool does not support multipart direct uploads; use proxied upload")
+		apiErr.Meta = gin.H{"use_proxied_upload": true}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	poolID := files.ResolvedPoolID(req.PoolID)
@@ -2436,7 +2449,7 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 					"expires_in":     900, "content_type": req.ContentType,
 				}
 				if err := addClientDerivativeURLs(c.Request.Context(), direct, resumeKey, existingParams, response); err != nil {
-					c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+					httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 					return
 				}
 				c.JSON(http.StatusOK, response)
@@ -2444,12 +2457,12 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 			}
 			url, urlErr := direct.PresignedPutURL(c.Request.Context(), resumeKey, 15*time.Minute, req.ContentType)
 			if urlErr != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": urlErr.Error()})
+				httpx.Fail(c, errs.New("INTERNAL_ERROR", urlErr.Error(), http.StatusInternalServerError))
 				return
 			}
 			response := gin.H{"task_id": existing.TaskID, "status": database.UploadStatusUploading, "resumed": true, "object_key": resumeKey, "upload_url": url, "expires_in": 900, "content_type": req.ContentType}
 			if err := addClientDerivativeURLs(c.Request.Context(), direct, resumeKey, existingParams, response); err != nil {
-				c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+				httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 				return
 			}
 			c.JSON(http.StatusOK, response)
@@ -2462,22 +2475,22 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 		Indexed: req.Index, WorkspaceID: req.WorkspaceID, Parameters: clientParamsJSON,
 	}, req.FileSize, poolID, req.FileName, req.ContentType, 0, 0)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	sourceKey := "uploads/" + task.TaskID + "/source"
 	if err := tasks.DB().Model(&database.PersistentTask{}).Where("task_id = ?", task.TaskID).Updates(map[string]any{"source_key": sourceKey}).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	if req.Multipart {
 		uploadID, mpErr := multipartBackend.CreateMultipartUpload(c.Request.Context(), sourceKey, req.ContentType)
 		if mpErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": mpErr.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", mpErr.Error(), http.StatusInternalServerError))
 			return
 		}
 		if mpErr := tasks.DB().Model(&database.PersistentTask{}).Where("task_id = ?", task.TaskID).Update("upload_id", uploadID).Error; mpErr != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": mpErr.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", mpErr.Error(), http.StatusInternalServerError))
 			return
 		}
 		partSize, partCount := multipartPlan(req.FileSize)
@@ -2489,7 +2502,7 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 			"expires_in":     900, "content_type": req.ContentType,
 		}
 		if err := addClientDerivativeURLs(c.Request.Context(), direct, sourceKey, decodeClientUploadParameters(clientParamsJSON), response); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		c.JSON(http.StatusOK, response)
@@ -2497,12 +2510,12 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 	}
 	url, err := direct.PresignedPutURL(c.Request.Context(), sourceKey, 15*time.Minute, req.ContentType)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	response := gin.H{"task_id": task.TaskID, "status": database.UploadStatusUploading, "object_key": sourceKey, "upload_url": url, "expires_in": 900, "content_type": req.ContentType}
 	if err := addClientDerivativeURLs(c.Request.Context(), direct, sourceKey, decodeClientUploadParameters(clientParamsJSON), response); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, response)
@@ -2515,7 +2528,7 @@ func prepareDirectUpload(c *gin.Context, files *service.FileService, tasks *serv
 func presignUploadPart(c *gin.Context, files *service.FileService, tasks *service.TaskService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -2525,20 +2538,22 @@ func presignUploadPart(c *gin.Context, files *service.FileService, tasks *servic
 		PartNumber int `json:"part_number"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	task, err := tasks.GetUploadTask(c.Param("taskId"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if task.AccountID.String() != result.Account.GetId() {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if task.UploadStatus != database.UploadStatusUploading || task.UploadID == nil || strings.TrimSpace(*task.UploadID) == "" || task.SourceKey == nil || strings.TrimSpace(*task.SourceKey) == "" {
-		c.JSON(http.StatusConflict, gin.H{"error": "upload is not awaiting part upload", "status": task.UploadStatus})
+		apiErr := errs.New("CONFLICT", "upload is not awaiting part upload", http.StatusConflict)
+		apiErr.Meta = gin.H{"status": task.UploadStatus}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	fileSize := int64(0)
@@ -2547,22 +2562,26 @@ func presignUploadPart(c *gin.Context, files *service.FileService, tasks *servic
 	}
 	_, partCount := multipartPlan(fileSize)
 	if req.PartNumber <= 0 || int64(req.PartNumber) > partCount {
-		c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("part_number out of range: expected 1..%d", partCount)})
+		httpx.Fail(c, errs.New("BAD_REQUEST", fmt.Sprintf("part_number out of range: expected 1..%d", partCount), http.StatusBadRequest))
 		return
 	}
 	direct, err := files.DirectUploadBackend(task.PoolID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "use_proxied_upload": true})
+		apiErr := errs.BadRequest("BAD_REQUEST", err.Error())
+		apiErr.Meta = gin.H{"use_proxied_upload": true}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	multipartBackend, ok := direct.(storage.MultipartDirectUploadBackend)
 	if !ok {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "storage pool does not support multipart direct uploads; use proxied upload", "use_proxied_upload": true})
+		apiErr := errs.BadRequest("BAD_REQUEST", "storage pool does not support multipart direct uploads; use proxied upload")
+		apiErr.Meta = gin.H{"use_proxied_upload": true}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	url, err := multipartBackend.PresignPartUpload(c.Request.Context(), *task.SourceKey, *task.UploadID, req.PartNumber, 15*time.Minute)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	// Refresh task activity so the hourly expiry sweep never expires a
@@ -2574,7 +2593,7 @@ func presignUploadPart(c *gin.Context, files *service.FileService, tasks *servic
 func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *service.TaskService, bus *eventbus.Bus, dispatcher dispatch.Dispatcher, analyzer *core.AnalysisRegistry) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -2582,11 +2601,11 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 	}
 	task, err := tasks.GetUploadTask(c.Param("taskId"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if task.AccountID.String() != result.Account.GetId() {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if task.UploadStatus == database.UploadStatusProcessing || task.UploadStatus == database.UploadStatusCompleted {
@@ -2601,23 +2620,29 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 	clientParams := decodeClientUploadParameters(task.Parameters)
 	clientHasAnalysis := len(clientParams.ClientAnalysis) > 0
 	if task.UploadStatus != database.UploadStatusUploading || task.SourceKey == nil || strings.TrimSpace(*task.SourceKey) == "" {
-		c.JSON(http.StatusConflict, gin.H{"error": "upload is not awaiting completion", "status": task.UploadStatus})
+		apiErr := errs.New("CONFLICT", "upload is not awaiting completion", http.StatusConflict)
+		apiErr.Meta = gin.H{"status": task.UploadStatus}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	backend, err := files.BackendForPoolID(task.PoolID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error(), "use_proxied_upload": true})
+		apiErr := errs.BadRequest("BAD_REQUEST", err.Error())
+		apiErr.Meta = gin.H{"use_proxied_upload": true}
+		httpx.Fail(c, apiErr)
 		return
 	}
 	if task.UploadID != nil && strings.TrimSpace(*task.UploadID) != "" {
 		multipartBackend, ok := backend.(storage.MultipartDirectUploadBackend)
 		if !ok {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "storage pool does not support multipart direct uploads; use proxied upload", "use_proxied_upload": true})
+			apiErr := errs.BadRequest("BAD_REQUEST", "storage pool does not support multipart direct uploads; use proxied upload")
+			apiErr.Meta = gin.H{"use_proxied_upload": true}
+			httpx.Fail(c, apiErr)
 			return
 		}
 		parts, listErr := multipartBackend.ListParts(c.Request.Context(), *task.SourceKey, *task.UploadID)
 		if listErr != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded parts are unavailable"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "uploaded parts are unavailable", http.StatusBadRequest))
 			return
 		}
 		fileSize := int64(0)
@@ -2626,37 +2651,37 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 		}
 		_, partCount := multipartPlan(fileSize)
 		if int64(len(parts)) != partCount {
-			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("uploaded parts are incomplete: got %d, want %d", len(parts), partCount)})
+			httpx.Fail(c, errs.New("BAD_REQUEST", fmt.Sprintf("uploaded parts are incomplete: got %d, want %d", len(parts), partCount), http.StatusBadRequest))
 			return
 		}
 		var totalSize int64
 		for idx, part := range parts {
 			if part.PartNumber != idx+1 {
-				c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded parts are out of order or missing"})
+				httpx.Fail(c, errs.New("BAD_REQUEST", "uploaded parts are out of order or missing", http.StatusBadRequest))
 				return
 			}
 			totalSize += part.Size
 		}
 		if totalSize != fileSize {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded parts size does not match file_size"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "uploaded parts size does not match file_size", http.StatusBadRequest))
 			return
 		}
 		if err := multipartBackend.CompleteMultipartUpload(c.Request.Context(), *task.SourceKey, *task.UploadID, parts); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 	}
 	info, err := backend.Stat(c.Request.Context(), *task.SourceKey)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded object is unavailable"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "uploaded object is unavailable", http.StatusBadRequest))
 		return
 	}
 	if task.FileSize == nil || info.Size != *task.FileSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "uploaded object size does not match file_size"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "uploaded object size does not match file_size", http.StatusBadRequest))
 		return
 	}
 	if err := tasks.MarkProcessing(task.TaskID, *task.SourceKey); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	contentType := stringValue(task.ContentType)
@@ -2671,7 +2696,7 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 	object, err := files.CreateStoredObject(*task.SourceKey, &service.StagedFileInfo{Size: info.Size, ContentType: contentType})
 	if err != nil {
 		_ = tasks.MarkFailed(task.TaskID, err.Error())
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	var file *database.CloudFile
@@ -2682,12 +2707,12 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 	}
 	if err != nil {
 		_ = tasks.MarkFailed(task.TaskID, err.Error())
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	file.Object = object
 	if err := tasks.DB().Model(&database.PersistentTask{}).Where("task_id = ?", task.TaskID).Update("created_file_id", file.ID).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	fileSize := int64(0)
@@ -2699,7 +2724,7 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 		refreshed, metadataErr := files.StoreClientSourceMetadata(file.ID, clientParams.ClientAnalysis)
 		if metadataErr != nil {
 			_ = tasks.MarkFailed(task.TaskID, metadataErr.Error())
-			c.JSON(http.StatusBadRequest, gin.H{"error": metadataErr.Error()})
+			httpx.Fail(c, errs.New("BAD_REQUEST", metadataErr.Error(), http.StatusBadRequest))
 			return
 		}
 		file = refreshed
@@ -2708,7 +2733,7 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 		thumbKey := clientThumbnailKey(*task.SourceKey)
 		if _, thumbnailErr := files.CreateStoredDerivedFile(c.Request.Context(), backend, file.ID, thumbKey, "system.thumbnail", "image/jpeg"); thumbnailErr != nil {
 			_ = tasks.MarkFailed(task.TaskID, thumbnailErr.Error())
-			c.JSON(http.StatusBadRequest, gin.H{"error": thumbnailErr.Error()})
+			httpx.Fail(c, errs.New("BAD_REQUEST", thumbnailErr.Error(), http.StatusBadRequest))
 			return
 		}
 	}
@@ -2720,14 +2745,14 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 		}
 		if _, compressionErr := files.CreateStoredDerivedFile(c.Request.Context(), backend, file.ID, compressionKey, "system.compression.low", compressionMime); compressionErr != nil {
 			_ = tasks.MarkFailed(task.TaskID, compressionErr.Error())
-			c.JSON(http.StatusBadRequest, gin.H{"error": compressionErr.Error()})
+			httpx.Fail(c, errs.New("BAD_REQUEST", compressionErr.Error(), http.StatusBadRequest))
 			return
 		}
 	}
 	if clientParams.Thumbnail || clientParams.Compression {
 		if derivativeErr := files.TouchCompatibilityFlags(file.ID); derivativeErr != nil {
 			_ = tasks.MarkFailed(task.TaskID, derivativeErr.Error())
-			c.JSON(http.StatusInternalServerError, gin.H{"error": derivativeErr.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", derivativeErr.Error(), http.StatusInternalServerError))
 			return
 		}
 	}
@@ -2750,16 +2775,16 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 			FileID: file.ID, TaskID: task.TaskID, ContentType: contentType, StorageKey: *object.StorageKey,
 		}); err != nil {
 			_ = tasks.MarkFailed(task.TaskID, err.Error())
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 	} else {
 		if err := tasks.MarkCompleted(task.TaskID); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		if err := tasks.DB().Model(&database.CloudFile{}).Where("id = ?", file.ID).Update("upload_status", database.UploadStatusCompleted).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 	}
@@ -2772,24 +2797,24 @@ func completeDirectUpload(c *gin.Context, files *service.FileService, tasks *ser
 		// gigabytes only to refresh fields the client derived is not worth it.
 		if !clientHasAnalysis || fileSize <= maxClientReanalysisBytes {
 			if err := analyzer.ScheduleReanalysis(file.ID); err != nil {
-				logging.Log.Warn().Err(err).Str("fileId", file.ID).Msg("failed to schedule source reanalysis")
+				logging.Log.Warn("failed to schedule source reanalysis", "error", err, "fileId", file.ID)
 			}
 		}
 	default:
 		// Non-media sources have no analyzer; the rehash queue computes the
 		// canonical SHA-256 and MIME type in the background.
 		if err := files.MarkObjectNeedsRehash(object.ID); err != nil {
-			logging.Log.Warn().Err(err).Str("fileId", file.ID).Msg("failed to queue object rehash")
+			logging.Log.Warn("failed to queue object rehash", "error", err, "fileId", file.ID)
 		}
 	}
 
 	file, err = files.GetFileInWorkspace(file.ID, task.WorkspaceID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	if err := publishFileMetadataUpdated(c.Request.Context(), bus, dispatcher, file, task.TaskID); err != nil {
-		logging.Log.Error().Err(err).Str("fileId", file.ID).Msg("failed to publish direct upload state")
+		logging.Log.Error("failed to publish direct upload state", "error", err, "fileId", file.ID)
 	}
 	c.JSON(http.StatusOK, file)
 }
@@ -2832,7 +2857,7 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 	startedAt := time.Now()
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -2840,7 +2865,7 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 	}
 	fileHeader, err := c.FormFile("file")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "file is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "file is required", http.StatusBadRequest))
 		return
 	}
 	if strings.TrimSpace(fileHeader.Filename) == "" {
@@ -2857,22 +2882,22 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 	indexed := optionalBool(c.PostForm("index"))
 	expiredAt, err := parseRFC3339Ptr(optionalStringPtr(c.PostForm("expired_at")))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	var overwriteTarget *database.CloudFile
 	if overwriteID != nil {
 		overwriteTarget, err = files.GetFileInWorkspace(strings.TrimSpace(*overwriteID), workspaceID)
 		if err != nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 			return
 		}
 		if overwriteTarget.IsFolder {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "cannot overwrite folder"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "cannot overwrite folder", http.StatusBadRequest))
 			return
 		}
 		if !hasFilePermission(c, files, overwriteTarget, service.PermWrite) {
-			c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+			httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 			return
 		}
 		fileHeader.Filename = overwriteTarget.Name
@@ -2883,7 +2908,7 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 		indexed = overwriteTarget.Indexed
 		expiredAt = overwriteTarget.ExpiredAt
 		if workspaceID != nil && overwriteTarget.WorkspaceID != nil && *workspaceID != *overwriteTarget.WorkspaceID {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "workspace_id must match the overwritten file"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "workspace_id must match the overwritten file", http.StatusBadRequest))
 			return
 		}
 		workspaceID = overwriteTarget.WorkspaceID
@@ -2905,46 +2930,38 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 		if errors.Is(quotaErr, service.ErrQuotaExceeded) {
 			status = http.StatusForbidden
 		}
-		c.JSON(status, gin.H{"error": quotaErr.Error()})
+		httpx.Fail(c, errs.New(errsCode(status), quotaErr.Error(), status))
 		return
 	}
 	reader, err := fileHeader.Open()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	defer reader.Close()
 	tempDir := cfg.Storage.TempDir
 	if err := os.MkdirAll(tempDir, 0o755); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
-	logging.Log.Info().
-		Str("accountId", result.Account.GetId()).
-		Str("fileName", fileHeader.Filename).
-		Int64("size", fileHeader.Size).
-		Msg("starting direct upload")
+	logging.Log.Info("starting direct upload", "accountId", result.Account.GetId(), "fileName", fileHeader.Filename, "size", fileHeader.Size)
 	tempPath := filepath.Join(tempDir, database.NewID()+".upload")
 	out, err := os.Create(tempPath)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	hasher := sha256.New()
 	written, err := io.Copy(out, io.TeeReader(reader, hasher))
 	if err != nil {
 		_ = out.Close()
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	_ = out.Close()
 	stagedInfo := service.NewStagedFileInfo(tempPath, fileHeader.Header.Get("Content-Type"), written, hex.EncodeToString(hasher.Sum(nil)))
 	stagedDuration := time.Since(startedAt)
-	logging.Log.Info().
-		Str("accountId", result.Account.GetId()).
-		Str("tempPath", tempPath).
-		Dur("stageDuration", stagedDuration).
-		Msg("direct upload staged to disk")
+	logging.Log.Info("direct upload staged to disk", "accountId", result.Account.GetId(), "tempPath", tempPath, "stageDuration", stagedDuration)
 	cleanupTempPath := true
 	defer func() {
 		if cleanupTempPath {
@@ -2959,7 +2976,7 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 	if overwriteTarget != nil && fastMode {
 		analysis, analysisErr = analyzer.AnalyzeSource(c.Request.Context(), tempPath, fileHeader.Header.Get("Content-Type"))
 		if updated, applied, err := files.FastOverwriteFile(overwriteTarget.ID, tempPath, analysis); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		} else if applied {
 			createdFile = updated
@@ -2977,7 +2994,7 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 		}
 		object, analysis, analysisErr, err = storeUploadedSource(c.Request.Context(), files, analyzer, uploadPoolID, tempPath, stagedInfo)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		uploadDuration := time.Since(uploadStartedAt)
@@ -2989,44 +3006,29 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 			createdFile, err = files.CreateWorkspaceUploadedFile(uuid.MustParse(result.Account.GetId()), workspaceID, fileHeader.Filename, description, hash, expiredAt, usage, parentID, object.ID, nil, appType, storageKey, indexed)
 		}
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		if analysisErr != nil {
-			logging.Log.Warn().Err(analysisErr).Str("fileId", createdFile.ID).Msg("failed to analyze source file")
+			logging.Log.Warn("failed to analyze source file", "error", analysisErr, "fileId", createdFile.ID)
 		}
-		logging.Log.Info().
-			Str("accountId", result.Account.GetId()).
-			Str("fileId", createdFile.ID).
-			Str("objectId", object.ID).
-			Str("contentType", object.MimeType).
-			Int64("size", object.Size).
-			Dur("analysisDuration", analysisDuration).
-			Dur("uploadDuration", uploadDuration).
-			Dur("totalDuration", time.Since(startedAt)).
-			Msg("direct upload persisted")
+		logging.Log.Info("direct upload persisted", "accountId", result.Account.GetId(), "fileId", createdFile.ID, "objectId", object.ID, "contentType", object.MimeType, "size", object.Size, "analysisDuration", analysisDuration, "uploadDuration", uploadDuration, "totalDuration", time.Since(startedAt))
 	} else if object == nil {
 		object = createdFile.Object
 	}
 	analysisDuration := time.Since(analysisStartedAt)
 	if createdFile == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "overwrite failed"})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", "overwrite failed", http.StatusInternalServerError))
 		return
 	}
 	if createdFile.Object == nil {
 		createdFile, err = files.GetFileInWorkspace(createdFile.ID, workspaceID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 	}
-	logging.Log.Info().
-		Str("accountId", result.Account.GetId()).
-		Str("fileId", createdFile.ID).
-		Str("objectId", deref(createdFile.ObjectID)).
-		Dur("analysisDuration", analysisDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("direct upload stored")
+	logging.Log.Info("direct upload stored", "accountId", result.Account.GetId(), "fileId", createdFile.ID, "objectId", deref(createdFile.ObjectID), "analysisDuration", analysisDuration, "totalDuration", time.Since(startedAt))
 	_ = tasks
 	contentType := fileHeader.Header.Get("Content-Type")
 	if object != nil && strings.TrimSpace(object.MimeType) != "" {
@@ -3040,16 +3042,12 @@ func directUpload(c *gin.Context, cfg *config.Config, files *service.FileService
 	}
 	eventStart := time.Now()
 	if err := publishFileUploaded(c.Request.Context(), bus, dispatcher, eventbus.FileUploadedEvent{FileID: createdFile.ID, ContentType: contentType, StorageKey: storageKey, ProcessingFilePath: tempPath, IsTempFile: true}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	eventDuration := time.Since(eventStart)
 	cleanupTempPath = false
-	logging.Log.Info().
-		Str("fileId", createdFile.ID).
-		Dur("eventDuration", eventDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("direct upload complete")
+	logging.Log.Info("direct upload complete", "fileId", createdFile.ID, "eventDuration", eventDuration, "totalDuration", time.Since(startedAt))
 	c.JSON(http.StatusOK, createdFile)
 }
 
@@ -3057,7 +3055,7 @@ func uploadChunk(c *gin.Context, cfg *config.Config, files *service.FileService,
 	startedAt := time.Now()
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -3066,57 +3064,50 @@ func uploadChunk(c *gin.Context, cfg *config.Config, files *service.FileService,
 	taskID := c.Param("taskId")
 	idx, err := strconv.Atoi(c.Param("idx"))
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid chunk index"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "invalid chunk index", http.StatusBadRequest))
 		return
 	}
 	if idx < 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid chunk index"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "invalid chunk index", http.StatusBadRequest))
 		return
 	}
 	task, err := tasks.GetUploadTask(taskID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if task.AccountID != uuid.MustParse(result.Account.GetId()) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if idx >= task.ChunksCount || task.FileSize == nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "chunk index out of range"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "chunk index out of range", http.StatusBadRequest))
 		return
 	}
 	fileHeader, err := c.FormFile("chunk")
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "chunk is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "chunk is required", http.StatusBadRequest))
 		return
 	}
 	reader, err := fileHeader.Open()
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	defer reader.Close()
 	copyStart := time.Now()
 	if _, err := service.WriteUploadChunk(cfg.Storage.TempDir, taskID, idx, task.ChunkSize, *task.FileSize, reader); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	copyDuration := time.Since(copyStart)
 	dbStart := time.Now()
 	if err := tasks.UpdateUploadedChunk(taskID, idx); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	dbDuration := time.Since(dbStart)
-	logging.Log.Debug().
-		Str("taskId", taskID).
-		Int("chunkIndex", idx).
-		Int64("chunkSize", fileHeader.Size).
-		Dur("copyDuration", copyDuration).
-		Dur("dbDuration", dbDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("upload chunk staged")
+	logging.Log.Debug("upload chunk staged", "taskId", taskID, "chunkIndex", idx, "chunkSize", fileHeader.Size, "copyDuration", copyDuration, "dbDuration", dbDuration, "totalDuration", time.Since(startedAt))
 	c.JSON(http.StatusOK, gin.H{"ok": true})
 }
 
@@ -3130,7 +3121,7 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 	startedAt := time.Now()
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	if !requireUploadPermission(c, files, result) {
@@ -3139,15 +3130,15 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 	taskID := c.Param("taskId")
 	task, err := tasks.GetUploadTaskWithChunks(taskID)
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if task.AccountID != uuid.MustParse(result.Account.GetId()) {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	if task.ChunksCount <= 0 {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "task has no chunks"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "task has no chunks", http.StatusBadRequest))
 		return
 	}
 	lookupDuration := time.Since(startedAt)
@@ -3159,7 +3150,7 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 		}
 	}()
 	if task.FileSize == nil || task.ChunksUploaded != task.ChunksCount {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "upload is incomplete"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "upload is incomplete", http.StatusBadRequest))
 		return
 	}
 	if task.WorkspaceID != nil {
@@ -3168,7 +3159,7 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 			if errors.Is(err, service.ErrQuotaExceeded) {
 				status = http.StatusForbidden
 			}
-			c.JSON(status, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New(errsCode(status), err.Error(), status))
 			return
 		}
 	}
@@ -3177,34 +3168,28 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 	if err != nil {
 		legacyChunkDir := filepath.Join(cfg.Storage.TempDir, taskID)
 		if !os.IsNotExist(err) {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "upload source is unavailable"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "upload source is unavailable", http.StatusBadRequest))
 			return
 		}
 		mergeStart := time.Now()
 		if err := files.MergeChunks(taskID, legacyChunkDir, mergedPath, task.ChunksCount, nil); err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "upload source is unavailable"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "upload source is unavailable", http.StatusBadRequest))
 			return
 		}
 		mergeDuration = time.Since(mergeStart)
-		logging.Log.Info().Str("taskId", taskID).Dur("legacyMergeDuration", mergeDuration).Msg("legacy upload chunks merged")
+		logging.Log.Info("legacy upload chunks merged", "taskId", taskID, "legacyMergeDuration", mergeDuration)
 		defer os.RemoveAll(legacyChunkDir)
 		stat, err = os.Stat(mergedPath)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "upload source is unavailable"})
+			httpx.Fail(c, errs.New("BAD_REQUEST", "upload source is unavailable", http.StatusBadRequest))
 			return
 		}
 	}
 	if stat.Size() != *task.FileSize {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "upload size is incomplete"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "upload size is incomplete", http.StatusBadRequest))
 		return
 	}
-	logging.Log.Info().
-		Str("taskId", taskID).
-		Int("chunks", task.ChunksCount).
-		Str("stagedPath", mergedPath).
-		Dur("lookupDuration", lookupDuration).
-		Dur("mergeDuration", mergeDuration).
-		Msg("upload chunks merged")
+	logging.Log.Info("upload chunks merged", "taskId", taskID, "chunks", task.ChunksCount, "stagedPath", mergedPath, "lookupDuration", lookupDuration, "mergeDuration", mergeDuration)
 	ctx := service.AccessContext{Account: result.Account, Session: result.Session}
 	_ = ctx
 	var created *database.CloudFile
@@ -3215,7 +3200,7 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 	if task.FastMode && task.OverwriteID != nil && strings.TrimSpace(*task.OverwriteID) != "" {
 		analysis, analysisErr = analyzer.AnalyzeSource(c.Request.Context(), mergedPath, "")
 		if updated, applied, err := files.FastOverwriteFile(strings.TrimSpace(*task.OverwriteID), mergedPath, analysis); err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		} else if applied {
 			created = updated
@@ -3226,7 +3211,7 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 		uploadStartedAt := time.Now()
 		object, analysis, analysisErr, err = storeUploadedSource(c.Request.Context(), files, analyzer, task.PoolID, mergedPath, nil)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		uploadDuration := time.Since(uploadStartedAt)
@@ -3238,44 +3223,29 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 			created, err = files.CreateWorkspaceUploadedFile(task.AccountID, task.WorkspaceID, deref(task.FileName), task.Description, task.Hash, task.ExpiredAt, task.Usage, task.ParentID, object.ID, task.PoolID, task.ApplicationType, storageKey, task.Indexed)
 		}
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 		if analysisErr != nil {
-			logging.Log.Warn().Err(analysisErr).Str("fileId", created.ID).Msg("failed to analyze source file")
+			logging.Log.Warn("failed to analyze source file", "error", analysisErr, "fileId", created.ID)
 		}
-		logging.Log.Info().
-			Str("taskId", taskID).
-			Str("fileId", created.ID).
-			Str("objectId", object.ID).
-			Str("contentType", object.MimeType).
-			Int64("size", object.Size).
-			Dur("analysisDuration", analysisDuration).
-			Dur("uploadDuration", uploadDuration).
-			Dur("totalDuration", time.Since(startedAt)).
-			Msg("chunked upload persisted")
+		logging.Log.Info("chunked upload persisted", "taskId", taskID, "fileId", created.ID, "objectId", object.ID, "contentType", object.MimeType, "size", object.Size, "analysisDuration", analysisDuration, "uploadDuration", uploadDuration, "totalDuration", time.Since(startedAt))
 	} else if object == nil {
 		object = created.Object
 	}
 	analysisDuration := time.Since(analysisStartedAt)
 	if created == nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "overwrite failed"})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", "overwrite failed", http.StatusInternalServerError))
 		return
 	}
 	if created.Object == nil {
 		created, err = files.GetFileInWorkspace(created.ID, task.WorkspaceID)
 		if err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 			return
 		}
 	}
-	logging.Log.Info().
-		Str("taskId", taskID).
-		Str("fileId", created.ID).
-		Str("objectId", deref(created.ObjectID)).
-		Dur("analysisDuration", analysisDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("upload stored")
+	logging.Log.Info("upload stored", "taskId", taskID, "fileId", created.ID, "objectId", deref(created.ObjectID), "analysisDuration", analysisDuration, "totalDuration", time.Since(startedAt))
 	storageKey := deref(created.ObjectID)
 	if created.Object != nil && created.Object.StorageKey != nil && strings.TrimSpace(*created.Object.StorageKey) != "" {
 		storageKey = strings.TrimSpace(*created.Object.StorageKey)
@@ -3288,25 +3258,20 @@ func completeUpload(c *gin.Context, cfg *config.Config, files *service.FileServi
 	}
 	eventStart := time.Now()
 	if err := publishFileUploaded(c.Request.Context(), bus, dispatcher, eventbus.FileUploadedEvent{FileID: created.ID, TaskID: task.TaskID, ContentType: contentType, StorageKey: storageKey, ProcessingFilePath: mergedPath, IsTempFile: true}); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	eventDuration := time.Since(eventStart)
 	cleanupMergedPath = false
 	_ = tasks.MarkCompleted(task.TaskID)
-	logging.Log.Info().
-		Str("taskId", taskID).
-		Str("fileId", created.ID).
-		Dur("eventDuration", eventDuration).
-		Dur("totalDuration", time.Since(startedAt)).
-		Msg("chunked upload complete")
+	logging.Log.Info("chunked upload complete", "taskId", taskID, "fileId", created.ID, "eventDuration", eventDuration, "totalDuration", time.Since(startedAt))
 	c.JSON(http.StatusOK, created)
 }
 
 func createWebDAVToken(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
@@ -3314,11 +3279,11 @@ func createWebDAVToken(c *gin.Context, files *service.FileService) {
 		Label string `json:"label"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	if strings.TrimSpace(req.Label) == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "label is required"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "label is required", http.StatusBadRequest))
 		return
 	}
 
@@ -3326,13 +3291,13 @@ func createWebDAVToken(c *gin.Context, files *service.FileService) {
 
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte(rawToken), bcrypt.DefaultCost)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": "failed to hash token"})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", "failed to hash token", http.StatusInternalServerError))
 		return
 	}
 
 	accountUUID, err := uuid.Parse(result.Account.GetId())
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid account ID in session"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "invalid account ID in session", http.StatusBadRequest))
 		return
 	}
 	token := database.WebDAVToken{
@@ -3342,7 +3307,7 @@ func createWebDAVToken(c *gin.Context, files *service.FileService) {
 		Label:     strings.TrimSpace(req.Label),
 	}
 	if err := files.DB().Create(&token).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -3357,13 +3322,13 @@ func createWebDAVToken(c *gin.Context, files *service.FileService) {
 func listWebDAVTokens(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	var tokens []database.WebDAVToken
 	if err := files.DB().Where("account_id = ?", result.Account.GetId()).Order("created_at desc").Find(&tokens).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -3373,19 +3338,19 @@ func listWebDAVTokens(c *gin.Context, files *service.FileService) {
 func deleteWebDAVToken(c *gin.Context, files *service.FileService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 
 	tokenID := c.Param("id")
 	var token database.WebDAVToken
 	if err := files.DB().Where("id = ? AND account_id = ?", tokenID, result.Account.GetId()).First(&token).Error; err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": "token not found"})
+		httpx.Fail(c, errs.New("NOT_FOUND", "token not found", http.StatusNotFound))
 		return
 	}
 
 	if err := files.DB().Delete(&token).Error; err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 
@@ -3463,12 +3428,12 @@ func publishFileAction(ctx context.Context, bus *eventbus.Bus, dispatcher dispat
 func listUploadTasks(c *gin.Context, tasks *service.TaskService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	items, err := tasks.ListTasks(uuid.MustParse(result.Account.GetId()))
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.Header("X-Total", strconv.Itoa(len(items)))
@@ -3478,7 +3443,7 @@ func listUploadTasks(c *gin.Context, tasks *service.TaskService) {
 func uploadProgress(c *gin.Context, tasks *service.TaskService) {
 	task, err := tasks.GetUploadTaskWithChunks(c.Param("taskId"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"task_id": task.TaskID, "progress": task.Progress})
@@ -3487,16 +3452,16 @@ func uploadProgress(c *gin.Context, tasks *service.TaskService) {
 func uploadStatus(c *gin.Context, tasks *service.TaskService) {
 	result, _, ok := auth.GetAuth(c)
 	if !ok {
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "unauthorized"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "unauthorized", http.StatusUnauthorized))
 		return
 	}
 	task, err := tasks.GetUploadTask(c.Param("taskId"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	if task.AccountID.String() != result.Account.GetId() {
-		c.JSON(http.StatusForbidden, gin.H{"error": "forbidden"})
+		httpx.Fail(c, errs.New("FORBIDDEN", "forbidden", http.StatusForbidden))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"task_id": task.TaskID, "status": task.UploadStatus, "progress": task.Progress, "file_id": task.CreatedFileID, "error": task.ProcessingError})
@@ -3505,7 +3470,7 @@ func uploadStatus(c *gin.Context, tasks *service.TaskService) {
 func uploadResume(c *gin.Context, tasks *service.TaskService) {
 	task, err := tasks.GetUploadTask(c.Param("taskId"))
 	if err != nil {
-		c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		return
 	}
 	c.JSON(http.StatusOK, task)
@@ -3526,7 +3491,7 @@ func cancelUpload(c *gin.Context, files *service.FileService, tasks *service.Tas
 		}
 	}
 	if err := tasks.FailTask(taskID, "cancelled"); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("INTERNAL_ERROR", err.Error(), http.StatusInternalServerError))
 		return
 	}
 	c.JSON(http.StatusOK, gin.H{"ok": true})
@@ -3552,28 +3517,23 @@ func logQuotaCheck(account *gen.DyAccount, fileSize int64, costMultiplier float6
 	if account == nil {
 		return
 	}
-	entry := quotaLogEvent(logging.Log.Info(), account).
-		Str("source", source).
-		Int64("fileSize", fileSize).
-		Float64("costMultiplier", costMultiplier)
-	if refused && err != nil {
-		entry = entry.Err(err)
-	}
+	attrs := quotaLogAttrs(account)
+	attrs = append(attrs,
+		"source", source,
+		"fileSize", fileSize,
+		"costMultiplier", costMultiplier,
+	)
 	if refused {
-		quotaLogEvent(logging.Log.Warn(), account).
-			Str("source", source).
-			Int64("fileSize", fileSize).
-			Float64("costMultiplier", costMultiplier).
-			Err(err).
-			Msg("upload quota check")
+		attrs = append(attrs, "error", err)
+		logging.Log.Warn("upload quota check", attrs...)
 		return
 	}
-	entry.Msg("upload quota check")
+	logging.Log.Info("upload quota check", attrs...)
 }
 
-func quotaLogEvent(event *zerolog.Event, account *gen.DyAccount) *zerolog.Event {
-	if event == nil || account == nil {
-		return event
+func quotaLogAttrs(account *gen.DyAccount) []any {
+	if account == nil {
+		return nil
 	}
 	perkLevel := account.GetPerkLevel()
 	perkSubscriptionLevel := int32(0)
@@ -3590,15 +3550,16 @@ func quotaLogEvent(event *zerolog.Event, account *gen.DyAccount) *zerolog.Event 
 		experience = profile.GetExperience()
 		levelingProgress = profile.GetLevelingProgress()
 	}
-	return event.
-		Str("accountId", account.GetId()).
-		Bool("isSuperuser", account.GetIsSuperuser()).
-		Int32("level", level).
-		Int32("experience", experience).
-		Float64("levelingProgress", levelingProgress).
-		Int32("perkLevel", perkLevel).
-		Bool("hasPerkSubscription", hasPerkSubscription).
-		Int32("perkSubscriptionLevel", perkSubscriptionLevel)
+	return []any{
+		"accountId", account.GetId(),
+		"isSuperuser", account.GetIsSuperuser(),
+		"level", level,
+		"experience", experience,
+		"levelingProgress", levelingProgress,
+		"perkLevel", perkLevel,
+		"hasPerkSubscription", hasPerkSubscription,
+		"perkSubscriptionLevel", perkSubscriptionLevel,
+	}
 }
 
 func deref(v *string) string {

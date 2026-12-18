@@ -4,7 +4,7 @@
 package standard
 
 import (
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/modules/analysis"
 	"src.solsynth.dev/sosys/filesystem/modules/auth"
 	"src.solsynth.dev/sosys/filesystem/modules/derivatives"
@@ -12,11 +12,12 @@ import (
 	"src.solsynth.dev/sosys/filesystem/modules/storage"
 	"src.solsynth.dev/sosys/filesystem/modules/surfaces"
 	"src.solsynth.dev/sosys/filesystem/modules/worker"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Modules returns every compiled-in factory.
-func Modules() []module.Factory {
-	out := []module.Factory{
+func Modules() []module.Factory[core.Services] {
+	out := []module.Factory[core.Services]{
 		auth.Factory(),
 		surfaces.Core(),
 		surfaces.Files(),

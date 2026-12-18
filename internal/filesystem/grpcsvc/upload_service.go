@@ -551,7 +551,7 @@ func (s *fileServiceServer) persistStagedUpload(ctx context.Context, options *no
 		}
 	}
 	if analysisErr != nil {
-		logging.Log.Warn().Err(analysisErr).Str("fileId", created.ID).Msg("failed to analyze gRPC upload")
+		logging.Log.Warn("failed to analyze gRPC upload", "error", analysisErr, "fileId", created.ID)
 	}
 	if created.Object == nil {
 		created, err = s.files.GetFileInWorkspace(created.ID, options.workspaceID)

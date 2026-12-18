@@ -176,7 +176,8 @@ func Capabilities[C any](factories []Factory[C]) []string {
 	seen := map[string]bool{}
 	out := make([]string, 0)
 	for _, factory := range factories {
-		for _, capability := range factory.Capabilities {
+		for _, raw := range factory.Capabilities {
+			capability := strings.TrimSpace(raw)
 			if capability == "" || seen[capability] {
 				continue
 			}

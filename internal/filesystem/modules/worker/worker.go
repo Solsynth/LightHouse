@@ -5,20 +5,21 @@ package worker
 import (
 	"context"
 
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/filesystem/core"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // ModuleID is the worker module's registry ID.
 const ModuleID = "app.solian.files.worker"
 
 // Factory returns the worker module descriptor.
-func Factory() module.Factory {
-	return module.Factory{
+func Factory() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             ModuleID,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"files.worker", "files.maintenance", "files.pool-migration"},
-		New:            func() module.Instance { return &instance{} },
+		New:            func() module.Instance[core.Services] { return &instance{} },
 	}
 }
 
@@ -26,7 +27,7 @@ type instance struct{}
 
 // Configure starts the loop. The master dispatches uploads over NATS and does
 // not start a worker; a worker process runs this module alone.
-func (i *instance) Configure(ctx context.Context, host *module.Host) error {
+func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
 	w := host.Core.Worker
 	if w == nil {
 		return nil
@@ -37,12 +38,12 @@ func (i *instance) Configure(ctx context.Context, host *module.Host) error {
 	switch host.Core.Mode {
 	case "worker", "bundled":
 	default:
-		host.Log.Info().Str("mode", host.Core.Mode).Msg("worker module idle in this mode")
+		host.Log.Info("worker module idle in this mode", "mode", host.Core.Mode)
 		return nil
 	}
 	if loop, ok := w.(interface{ Start(context.Context) error }); ok {
 		go func() { _ = loop.Start(ctx) }()
-		host.Log.Info().Msg("worker loop started")
+		host.Log.Info("worker loop started")
 	}
 	return nil
 }

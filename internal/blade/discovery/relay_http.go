@@ -10,6 +10,8 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"net/url"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 	"srv.solsynth.dev/sosys/blade/logging"
 )
@@ -108,14 +110,14 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "relay id is required"})
+		httpx.BadRequest(c, "BAD_REQUEST", "relay id is required")
 		return
 	}
 
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxRelayRegistrationBody)
 	var body relayRegistration
 	if err := c.ShouldBindJSON(&body); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid relay registration payload"})
+		httpx.BadRequest(c, "BAD_REQUEST", "invalid relay registration payload")
 		return
 	}
 
@@ -123,15 +125,15 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 	if apiEnabled {
 		host := strings.TrimSpace(body.Endpoint)
 		if host == "" {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "relay endpoint is required"})
+			httpx.BadRequest(c, "BAD_REQUEST", "relay endpoint is required")
 			return
 		}
 		if body.Port < 1 || body.Port > 65535 {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "relay port must be between 1 and 65535"})
+			httpx.BadRequest(c, "BAD_REQUEST", "relay port must be between 1 and 65535")
 			return
 		}
 	} else if body.Files == nil || !body.Files.Enabled {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "a file-only relay must enable files"})
+		httpx.BadRequest(c, "BAD_REQUEST", "a file-only relay must enable files")
 		return
 	}
 	weight := body.Weight
@@ -157,7 +159,7 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 	if body.Files != nil && body.Files.Enabled {
 		baseURL, ok := normalizeRelayFilesBaseURL(body.Files.BaseURL)
 		if !ok {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "relay files base_url must be an absolute http(s) URL without a query or fragment"})
+			httpx.BadRequest(c, "BAD_REQUEST", "relay files base_url must be an absolute http(s) URL without a query or fragment")
 			return
 		}
 		if instance.Endpoints == nil {
@@ -172,7 +174,7 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 	if body.Metrics != nil {
 		encoded, err := json.Marshal(body.Metrics)
 		if err != nil {
-			c.JSON(http.StatusBadRequest, gin.H{"error": "invalid relay metrics"})
+			httpx.BadRequest(c, "BAD_REQUEST", "invalid relay metrics")
 			return
 		}
 		metadata[metadataMetrics] = string(encoded)
@@ -188,18 +190,12 @@ func (a *RelayAPI) upsert(c *gin.Context) {
 		body.Healthy,
 	)
 	if err != nil {
-		logging.Log.Warn().Err(err).Str("relay", id).Msg("Relay registration failed")
-		c.JSON(http.StatusBadGateway, gin.H{"error": "unable to register relay"})
+		logging.Log.Warn("Relay registration failed", "error", err, "relay", id)
+		httpx.Fail(c, errs.New("BAD_GATEWAY", "unable to register relay", http.StatusBadGateway))
 		return
 	}
 
-	logging.Log.Info().
-		Str("relay", id).
-		Str("tcp", instance.GetEndpoints()["tcp"]).
-		Str("region", instance.GetMetadata()["region"]).
-		Bool("healthy", body.Healthy).
-		Time("expiresAt", expiresAt).
-		Msg("Relay registered")
+	logging.Log.Info("Relay registered", "relay", id, "tcp", instance.GetEndpoints()["tcp"], "region", instance.GetMetadata()["region"], "healthy", body.Healthy, "expiresAt", expiresAt)
 	c.JSON(http.StatusOK, gin.H{
 		"id":                       id,
 		"lease_expires_at_unix_ms": expiresAt.UnixMilli(),
@@ -213,28 +209,28 @@ func (a *RelayAPI) deregister(c *gin.Context) {
 	}
 	id := strings.TrimSpace(c.Param("id"))
 	if id == "" {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "relay id is required"})
+		httpx.BadRequest(c, "BAD_REQUEST", "relay id is required")
 		return
 	}
 
 	if err := a.registry.Deregister(c.Request.Context(), a.service, id); err != nil {
-		logging.Log.Warn().Err(err).Str("relay", id).Msg("Relay deregistration failed")
-		c.JSON(http.StatusBadGateway, gin.H{"error": "unable to deregister relay"})
+		logging.Log.Warn("Relay deregistration failed", "error", err, "relay", id)
+		httpx.Fail(c, errs.New("BAD_GATEWAY", "unable to deregister relay", http.StatusBadGateway))
 		return
 	}
 
-	logging.Log.Info().Str("relay", id).Msg("Relay deregistered")
+	logging.Log.Info("Relay deregistered", "relay", id)
 	c.Status(http.StatusNoContent)
 }
 
 func (a *RelayAPI) authorize(c *gin.Context) bool {
 	if a.token == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{"error": "relay registration is not configured"})
+		httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "relay registration is not configured", http.StatusServiceUnavailable))
 		return false
 	}
 	if !BearerMatches(c.GetHeader("Authorization"), a.token) {
 		c.Header("WWW-Authenticate", "Bearer")
-		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid relay credential"})
+		httpx.Fail(c, errs.New("UNAUTHORIZED", "invalid relay credential", http.StatusUnauthorized))
 		return false
 	}
 	return true

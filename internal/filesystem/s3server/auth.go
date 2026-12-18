@@ -79,7 +79,7 @@ func authenticateRequest(r *http.Request, fixedAccessKey, fixedSecretKey string,
 		if len(sk) > 8 {
 			sk = sk[:4] + "..." + sk[len(sk)-4:]
 		}
-		logging.Log.Info().Str("secretKeyPreview", sk).Int("secretKeyLen", len(secretKey)).Msg("s3: resolved secret key from DB")
+		logging.Log.Info("s3: resolved secret key from DB", "secretKeyPreview", sk, "secretKeyLen", len(secretKey))
 	} else if fixedAccessKey != "" && fixedSecretKey != "" {
 		if cred.AccessKey != fixedAccessKey {
 			return nil, false
@@ -94,23 +94,7 @@ func authenticateRequest(r *http.Request, fixedAccessKey, fixedSecretKey string,
 		cr := buildCanonicalRequest(r, signedHeaders)
 		credScope := dateStr[:8] + "/" + cred.Region + "/" + cred.Service + "/aws4_request"
 		sts := "AWS4-HMAC-SHA256\n" + dateStr + "\n" + credScope + "\n" + hexSHA256(cr)
-		logging.Log.Warn().
-			Str("got", signature).
-			Str("expected", expected).
-			Str("method", r.Method).
-			Str("path", r.URL.Path).
-			Str("rawPath", r.URL.RawPath).
-			Str("rawQuery", r.URL.RawQuery).
-			Str("host", r.Host).
-			Str("dateStr", dateStr).
-			Str("signedHeaders", strings.Join(signedHeaders, ";")).
-			Str("accessKey", cred.AccessKey).
-			Str("region", cred.Region).
-			Str("service", cred.Service).
-			Str("payloadHash", r.Header.Get(amzContentSHA256)).
-			Str("canonicalRequest", cr).
-			Str("stringToSign", sts).
-			Msg("s3: signature mismatch")
+		logging.Log.Warn("s3: signature mismatch", "got", signature, "expected", expected, "method", r.Method, "path", r.URL.Path, "rawPath", r.URL.RawPath, "rawQuery", r.URL.RawQuery, "host", r.Host, "dateStr", dateStr, "signedHeaders", strings.Join(signedHeaders, ";"), "accessKey", cred.AccessKey, "region", cred.Region, "service", cred.Service, "payloadHash", r.Header.Get(amzContentSHA256), "canonicalRequest", cr, "stringToSign", sts)
 		return nil, false
 	}
 

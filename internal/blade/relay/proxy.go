@@ -300,7 +300,7 @@ func (f *FileServer) storeProxyObject(w http.ResponseWriter, r *http.Request, re
 		return
 	}
 	if err := f.cache.put(key, meta, tempPath); err != nil {
-		logging.Log.Debug().Err(err).Str("key", key).Msg("Relay proxy cache store failed")
+		logging.Log.Debug("Relay proxy cache store failed", "error", err, "key", key)
 		f.stats.ProxyErrors.Add(1)
 		if hasStale && f.serveStale(w, r, stale) {
 			return

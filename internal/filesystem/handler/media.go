@@ -15,6 +15,8 @@ import (
 	"src.solsynth.dev/sosys/filesystem/logging"
 	"src.solsynth.dev/sosys/filesystem/media"
 	"src.solsynth.dev/sosys/filesystem/service"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 
 	"github.com/gin-gonic/gin"
 )
@@ -35,32 +37,32 @@ func hasTransformParams(c *gin.Context) bool {
 func serveMediaTransform(c *gin.Context, cfg *config.Config, files *service.FileService, file *database.CloudFile, download bool) {
 	med := files.Media()
 	if med == nil || !med.Enabled() {
-		c.JSON(http.StatusBadRequest, gin.H{"error": "media transform is disabled"})
+		httpx.Fail(c, errs.New("BAD_REQUEST", "media transform is disabled", http.StatusBadRequest))
 		return
 	}
 	if file.Object == nil || !strings.HasPrefix(file.Object.MimeType, "image/") {
-		c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": "unsupported media type"})
+		httpx.Fail(c, errs.New("UNSUPPORTED_MEDIA_TYPE", "unsupported media type", http.StatusUnsupportedMediaType))
 		return
 	}
 	p, err := media.ParseParams(cfg.Media, c.Request.URL.Query())
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		httpx.Fail(c, errs.New("BAD_REQUEST", err.Error(), http.StatusBadRequest))
 		return
 	}
 	res, err := med.Render(c.Request.Context(), files, file, p)
 	if err != nil {
 		switch {
 		case errors.Is(err, media.ErrSourceUnavailable):
-			c.JSON(http.StatusNotFound, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("NOT_FOUND", err.Error(), http.StatusNotFound))
 		case errors.Is(err, media.ErrAnimatedUnsupported):
-			c.JSON(http.StatusUnsupportedMediaType, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("UNSUPPORTED_MEDIA_TYPE", err.Error(), http.StatusUnsupportedMediaType))
 		case errors.Is(err, media.ErrSourceTooLarge), errors.Is(err, media.ErrOutputTooLarge):
-			c.JSON(http.StatusRequestEntityTooLarge, gin.H{"error": err.Error()})
+			httpx.Fail(c, errs.New("PAYLOAD_TOO_LARGE", err.Error(), http.StatusRequestEntityTooLarge))
 		case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
 			c.Status(http.StatusServiceUnavailable)
 		default:
-			logging.Log.Error().Err(err).Str("fileId", file.ID).Msg("media transform failed")
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "transform failed"})
+			logging.Log.Error("media transform failed", "error", err, "fileId", file.ID)
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", "transform failed", http.StatusInternalServerError))
 		}
 		return
 	}
@@ -69,8 +71,8 @@ func serveMediaTransform(c *gin.Context, cfg *config.Config, files *service.File
 		// client to a presigned URL instead of proxying the bytes.
 		u, err := med.SignedCacheURL(c.Request.Context(), res.ETag, transformedName(file, res.Ext), download, 15*time.Minute)
 		if err != nil || u == "" {
-			logging.Log.Error().Err(err).Str("fileId", file.ID).Msg("media cache signed url failed")
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "transform failed"})
+			logging.Log.Error("media cache signed url failed", "error", err, "fileId", file.ID)
+			httpx.Fail(c, errs.New("INTERNAL_ERROR", "transform failed", http.StatusInternalServerError))
 			return
 		}
 		c.Header("Cache-Control", "no-store") // the redirect embeds an expiring signature

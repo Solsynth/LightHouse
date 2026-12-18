@@ -367,14 +367,7 @@ func (s *Service) startSessionMonitor(ctx context.Context, entry *wsConnection) 
 
 			if err := s.reauthenticateConnection(ctx, entry); err != nil {
 				reason := fmt.Sprintf("reauthentication failed: %v", err)
-				logging.Log.Warn().
-					Err(err).
-					Str("accountId", entry.getAccountID()).
-					Str("deviceId", entry.deviceID).
-					Str("sessionId", entry.getSessionID()).
-					Str("type", string(entry.tokenInfo.Type)).
-					Str("disconnectReason", reason).
-					Msg("Disconnecting websocket connection after session reauthentication failure")
+				logging.Log.Warn("Disconnecting websocket connection after session reauthentication failure", "error", err, "accountId", entry.getAccountID(), "deviceId", entry.deviceID, "sessionId", entry.getSessionID(), "type", string(entry.tokenInfo.Type), "disconnectReason", reason)
 				s.Disconnect(entry.namespace, entry.getAccountID(), entry.deviceID, reason)
 				return
 			}
@@ -400,7 +393,7 @@ func (s *Service) startPresenceMonitor(ctx context.Context, entry *wsConnection)
 				return
 			case <-ticker.C:
 				if err := s.presence.Refresh(ctx, entry.namespace, entry.getAccountID(), entry.deviceID, entry.connectionID); err != nil {
-					logging.Log.Warn().Err(err).Str("namespace", entry.namespace).Str("accountId", entry.getAccountID()).Str("deviceId", entry.deviceID).Msg("Failed to refresh websocket presence")
+					logging.Log.Warn("Failed to refresh websocket presence", "error", err, "namespace", entry.namespace, "accountId", entry.getAccountID(), "deviceId", entry.deviceID)
 				}
 			}
 		}
@@ -448,13 +441,7 @@ func (s *Service) reauthenticateConnection(ctx context.Context, entry *wsConnect
 	newExpiry := timestampToTime(result.Session.GetExpiredAt())
 	if !newExpiry.IsZero() && !newExpiry.After(time.Now().UTC()) {
 		if entry.tokenInfo.Type == dyauth.TokenTypeApiKey || result.Session.Type == gen.DySessionType_DY_API_KEY {
-			logging.Log.Debug().
-				Str("accountId", entry.getAccountID()).
-				Str("deviceId", entry.deviceID).
-				Str("sessionId", entry.getSessionID()).
-				Str("tokenType", string(entry.tokenInfo.Type)).
-				Int32("sessionType", int32(result.Session.Type.Number())).
-				Msg("Skip reauth session expiry validation due to it's API key")
+			logging.Log.Debug("Skip reauth session expiry validation due to it's API key", "accountId", entry.getAccountID(), "deviceId", entry.deviceID, "sessionId", entry.getSessionID(), "tokenType", string(entry.tokenInfo.Type), "sessionType", int32(result.Session.Type.Number()))
 		} else {
 			return errors.New("reauthenticated session is already expired")
 		}
@@ -465,12 +452,7 @@ func (s *Service) reauthenticateConnection(ctx context.Context, entry *wsConnect
 	// Hydrate profile and touch last-seen after reauthentication
 	_ = dyauth.HydrateAndTouch(ctx, s.cache, s.profiles, result)
 
-	logging.Log.Debug().
-		Str("accountId", result.Account.GetId()).
-		Str("deviceId", entry.deviceID).
-		Str("sessionId", result.Session.GetId()).
-		Time("expiredAt", newExpiry).
-		Msg("Reauthenticated websocket session")
+	logging.Log.Debug("Reauthenticated websocket session", "accountId", result.Account.GetId(), "deviceId", entry.deviceID, "sessionId", result.Session.GetId(), "expiredAt", newExpiry)
 	return nil
 }
 
@@ -815,23 +797,12 @@ func (s *Service) SendPacketToAccountsExcept(namespace string, accountIDs []stri
 	}
 	s.mu.RUnlock()
 
-	logging.Log.Debug().
-		Str("namespace", namespace).
-		Str("packetType", packet.GetType()).
-		Strs("accountIds", uniqueTrimmedStrings(accountIDs)).
-		Strs("excludedDeviceIds", excludedDeviceIDs).
-		Int("targetCount", len(entries)).
-		Msg("Selected websocket account push targets")
+	logging.Log.Debug("Selected websocket account push targets", "namespace", namespace, "packetType", packet.GetType(), "accountIds", uniqueTrimmedStrings(accountIDs), "excludedDeviceIds", excludedDeviceIDs, "targetCount", len(entries))
 
 	for _, entry := range entries {
-		logging.Log.Debug().
-			Str("namespace", namespace).
-			Str("accountId", entry.getAccountID()).
-			Str("deviceId", entry.deviceID).
-			Str("packetType", packet.GetType()).
-			Msg("Sending websocket packet to account connection")
+		logging.Log.Debug("Sending websocket packet to account connection", "namespace", namespace, "accountId", entry.getAccountID(), "deviceId", entry.deviceID, "packetType", packet.GetType())
 		if err := s.enqueueTracked(entry, packet, false); err != nil {
-			logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", entry.getAccountID()).Str("deviceId", entry.deviceID).Msg("Failed to send packet to account connection")
+			logging.Log.Warn("Failed to send packet to account connection", "error", err, "namespace", namespace, "accountId", entry.getAccountID(), "deviceId", entry.deviceID)
 		}
 	}
 }
@@ -855,22 +826,12 @@ func (s *Service) SendPacketToDevice(namespace, deviceID string, packet *gen.DyW
 	}
 	entries := s.getDeviceConnections(namespace, deviceID)
 
-	logging.Log.Debug().
-		Str("namespace", namespace).
-		Str("deviceId", deviceID).
-		Str("packetType", packet.GetType()).
-		Int("targetCount", len(entries)).
-		Msg("Selected websocket device push targets")
+	logging.Log.Debug("Selected websocket device push targets", "namespace", namespace, "deviceId", deviceID, "packetType", packet.GetType(), "targetCount", len(entries))
 
 	for _, entry := range entries {
-		logging.Log.Debug().
-			Str("namespace", namespace).
-			Str("accountId", entry.getAccountID()).
-			Str("deviceId", deviceID).
-			Str("packetType", packet.GetType()).
-			Msg("Sending websocket packet to device connection")
+		logging.Log.Debug("Sending websocket packet to device connection", "namespace", namespace, "accountId", entry.getAccountID(), "deviceId", deviceID, "packetType", packet.GetType())
 		if err := s.enqueueTracked(entry, packet, true); err != nil {
-			logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", entry.getAccountID()).Str("deviceId", deviceID).Msg("Failed to send packet to device")
+			logging.Log.Warn("Failed to send packet to device", "error", err, "namespace", namespace, "accountId", entry.getAccountID(), "deviceId", deviceID)
 		}
 	}
 }
@@ -930,28 +891,19 @@ func (s *Service) HandleConnection(ctx context.Context, auth SessionAuthContext,
 	deviceID = s.normalizeDeviceID(deviceID)
 	connCtx, cancel := context.WithCancel(ctx)
 
-	logging.Log.Info().
-		Str("namespace", namespace).
-		Str("accountId", account.GetId()).
-		Str("deviceId", deviceID).
-		Str("sessionId", auth.Session.GetId()).
-		Msg("Handling websocket connection")
+	logging.Log.Info("Handling websocket connection", "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID, "sessionId", auth.Session.GetId())
 
 	entry, old := s.TryAdd(auth, namespace, deviceID, conn, cancel)
 	entry.startWriter()
 	if s.presence != nil {
 		if err := s.presence.Register(connCtx, namespace, account.GetId(), deviceID, entry.connectionID); err != nil {
-			logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", account.GetId()).Str("deviceId", deviceID).Msg("Failed to register websocket presence")
+			logging.Log.Warn("Failed to register websocket presence", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 		} else {
 			s.startPresenceMonitor(connCtx, entry)
 		}
 	}
 	if old != nil {
-		logging.Log.Info().
-			Str("namespace", namespace).
-			Str("accountId", account.GetId()).
-			Str("deviceId", deviceID).
-			Msg("Disconnecting previous websocket connection due to duplicated device id")
+		logging.Log.Info("Disconnecting previous websocket connection due to duplicated device id", "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 		old.close("connection replaced by new client")
 	}
 
@@ -959,7 +911,7 @@ func (s *Service) HandleConnection(ctx context.Context, auth SessionAuthContext,
 
 	if s.events != nil {
 		if err := s.events.PublishConnected(connCtx, account.GetId(), deviceID); err != nil {
-			logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", account.GetId()).Str("deviceId", deviceID).Msg("Failed to publish websocket connect event")
+			logging.Log.Warn("Failed to publish websocket connect event", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 		}
 	}
 
@@ -968,23 +920,17 @@ func (s *Service) HandleConnection(ctx context.Context, auth SessionAuthContext,
 		s.remove(namespace, account.GetId(), deviceID, entry)
 		if s.presence != nil {
 			if err := s.presence.Remove(context.Background(), namespace, account.GetId(), deviceID, entry.connectionID); err != nil {
-				logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", account.GetId()).Str("deviceId", deviceID).Msg("Failed to remove websocket presence")
+				logging.Log.Warn("Failed to remove websocket presence", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			}
 		}
 		isOffline := !s.GetAccountIsConnected(namespace, account.GetId())
 		if s.events != nil {
 			if err := s.events.PublishDisconnected(connCtx, account.GetId(), deviceID, isOffline); err != nil {
-				logging.Log.Warn().Err(err).Str("namespace", namespace).Str("accountId", account.GetId()).Str("deviceId", deviceID).Msg("Failed to publish websocket disconnect event")
+				logging.Log.Warn("Failed to publish websocket disconnect event", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			}
 		}
 		entry.close("")
-		logging.Log.Info().
-			Str("namespace", namespace).
-			Str("accountId", account.GetId()).
-			Str("deviceId", deviceID).
-			Str("sessionId", entry.getSessionID()).
-			Bool("isOffline", isOffline).
-			Msg("Websocket connection closed")
+		logging.Log.Info("Websocket connection closed", "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID, "sessionId", entry.getSessionID(), "isOffline", isOffline)
 	}()
 
 	nsCfg := s.resolveNamespaceConfig(namespace)
@@ -998,54 +944,29 @@ func (s *Service) HandleConnection(ctx context.Context, auth SessionAuthContext,
 	for {
 		_, reader, err := conn.Reader(connCtx)
 		if err != nil {
-			logging.Log.Debug().
-				Err(err).
-				Str("namespace", namespace).
-				Str("accountId", account.GetId()).
-				Str("deviceId", deviceID).
-				Msg("Stopped websocket receive loop")
+			logging.Log.Debug("Stopped websocket receive loop", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			return
 		}
 
 		raw, err := io.ReadAll(io.LimitReader(reader, nsCfg.MaxMessageBytes+1))
 		if err != nil {
-			logging.Log.Debug().
-				Err(err).
-				Str("namespace", namespace).
-				Str("accountId", account.GetId()).
-				Str("deviceId", deviceID).
-				Msg("Stopped websocket receive loop")
+			logging.Log.Debug("Stopped websocket receive loop", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			return
 		}
 		if int64(len(raw)) > nsCfg.MaxMessageBytes {
 			// Drain the rest so the next Reader call starts on a frame boundary.
 			if _, err := io.Copy(io.Discard, reader); err != nil {
-				logging.Log.Debug().
-					Err(err).
-					Str("namespace", namespace).
-					Str("accountId", account.GetId()).
-					Str("deviceId", deviceID).
-					Msg("Stopped websocket receive loop")
+				logging.Log.Debug("Stopped websocket receive loop", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 				return
 			}
-			logging.Log.Warn().
-				Int64("maxMessageBytes", nsCfg.MaxMessageBytes).
-				Str("namespace", namespace).
-				Str("accountId", account.GetId()).
-				Str("deviceId", deviceID).
-				Msg("Rejected websocket packet due to size limit")
+			logging.Log.Warn("Rejected websocket packet due to size limit", "maxMessageBytes", nsCfg.MaxMessageBytes, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			_ = entry.sendJSON(Packet{Type: PacketTypeError, ErrorMessage: "message too large"})
 			continue
 		}
 
 		var packet Packet
 		if err := json.Unmarshal(raw, &packet); err != nil {
-			logging.Log.Warn().
-				Err(err).
-				Str("namespace", namespace).
-				Str("accountId", account.GetId()).
-				Str("deviceId", deviceID).
-				Msg("Rejected websocket packet due to invalid JSON")
+			logging.Log.Warn("Rejected websocket packet due to invalid JSON", "error", err, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			_ = entry.sendJSON(Packet{Type: PacketTypeError, ErrorMessage: "unprocessable packet: invalid json"})
 			continue
 		}
@@ -1059,14 +980,7 @@ func (s *Service) HandleConnection(ctx context.Context, auth SessionAuthContext,
 		}
 
 		if err := s.HandlePacket(connCtx, account, namespace, deviceID, packet); err != nil {
-			logging.Log.Warn().
-				Err(err).
-				Str("packetType", packet.Type).
-				Str("endpoint", packet.Endpoint).
-				Str("namespace", namespace).
-				Str("accountId", account.GetId()).
-				Str("deviceId", deviceID).
-				Msg("Failed to handle websocket packet")
+			logging.Log.Warn("Failed to handle websocket packet", "error", err, "packetType", packet.Type, "endpoint", packet.Endpoint, "namespace", namespace, "accountId", account.GetId(), "deviceId", deviceID)
 			_ = entry.sendJSON(Packet{Type: PacketTypeError, ErrorMessage: err.Error()})
 		}
 	}
@@ -1079,7 +993,7 @@ func (s *Service) normalizeDeviceID(deviceID string) string {
 	}
 
 	generated := uuid.NewString()
-	logging.Log.Warn().Str("deviceId", generated).Msg("Missing websocket client_id; generated UUID fallback")
+	logging.Log.Warn("Missing websocket client_id; generated UUID fallback", "deviceId", generated)
 	return generated
 }
 
@@ -1192,11 +1106,7 @@ func (c *wsConnection) startWriter() {
 
 func (c *wsConnection) writeQueuedPacket(packet Packet) bool {
 	if err := c.writeJSON(packet); err != nil {
-		logging.Log.Warn().
-			Err(err).
-			Str("accountId", c.getAccountID()).
-			Str("deviceId", c.deviceID).
-			Msg("Closing websocket connection after write failure")
+		logging.Log.Warn("Closing websocket connection after write failure", "error", err, "accountId", c.getAccountID(), "deviceId", c.deviceID)
 		c.close("")
 		return false
 	}

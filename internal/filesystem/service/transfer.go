@@ -310,7 +310,7 @@ func (s *FileService) ExpireStaleUploadTasks(ctx context.Context) (int, error) {
 	for i := range tasks {
 		task := &tasks[i]
 		if err := s.expireStaleUploadTask(ctx, task, cutoff); err != nil {
-			logging.Log.Error().Err(err).Str("taskId", task.TaskID).Msg("failed to expire stale upload task")
+			logging.Log.Error("failed to expire stale upload task", "error", err, "taskId", task.TaskID)
 			continue
 		}
 		expired++
@@ -348,7 +348,7 @@ func (s *FileService) expireStaleUploadTask(ctx context.Context, task *database.
 	if task.UploadID != nil && strings.TrimSpace(*task.UploadID) != "" {
 		if multipartBackend, ok := backend.(storage.MultipartDirectUploadBackend); ok {
 			if abortErr := multipartBackend.AbortMultipartUpload(ctx, *task.SourceKey, *task.UploadID); abortErr != nil {
-				logging.Log.Warn().Err(abortErr).Str("taskId", task.TaskID).Str("uploadId", *task.UploadID).Msg("failed to abort expired multipart upload")
+				logging.Log.Warn("failed to abort expired multipart upload", "error", abortErr, "taskId", task.TaskID, "uploadId", *task.UploadID)
 			}
 		}
 	}
@@ -356,15 +356,15 @@ func (s *FileService) expireStaleUploadTask(ctx context.Context, task *database.
 	// it here; for multipart sessions the key does not exist until complete
 	// and Delete is a no-op.
 	if deleteErr := backend.Delete(ctx, *task.SourceKey); deleteErr != nil {
-		logging.Log.Warn().Err(deleteErr).Str("taskId", task.TaskID).Str("sourceKey", *task.SourceKey).Msg("failed to delete expired upload object")
+		logging.Log.Warn("failed to delete expired upload object", "error", deleteErr, "taskId", task.TaskID, "sourceKey", *task.SourceKey)
 	}
 	if deleteErr := backend.Delete(ctx, *task.SourceKey+".thumbnail"); deleteErr != nil {
-		logging.Log.Warn().Err(deleteErr).Str("taskId", task.TaskID).Str("sourceKey", *task.SourceKey+".thumbnail").Msg("failed to delete expired upload thumbnail")
+		logging.Log.Warn("failed to delete expired upload thumbnail", "error", deleteErr, "taskId", task.TaskID, "sourceKey", *task.SourceKey+".thumbnail")
 	}
 	if deleteErr := backend.Delete(ctx, *task.SourceKey+".compressed"); deleteErr != nil {
-		logging.Log.Warn().Err(deleteErr).Str("taskId", task.TaskID).Str("sourceKey", *task.SourceKey+".compressed").Msg("failed to delete expired upload compression")
+		logging.Log.Warn("failed to delete expired upload compression", "error", deleteErr, "taskId", task.TaskID, "sourceKey", *task.SourceKey+".compressed")
 	}
-	logging.Log.Info().Str("taskId", task.TaskID).Msg("expired stale upload task")
+	logging.Log.Info("expired stale upload task", "taskId", task.TaskID)
 	return nil
 }
 

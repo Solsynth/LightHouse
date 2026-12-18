@@ -1721,11 +1721,11 @@ func (s *FileService) purgeObjectIfDereferenced(tx *gorm.DB, file *database.Clou
 		backend, err := s.backendForStorageTargetTx(tx, file.PoolID)
 		if err != nil {
 			// Metadata purge should still succeed if the storage target is gone.
-			logging.Log.Warn().Err(err).Str("objectId", objectID).Msg("storage backend unavailable during purge")
+			logging.Log.Warn("storage backend unavailable during purge", "error", err, "objectId", objectID)
 		} else if err := backend.Delete(context.Background(), *storageKey); err != nil && !errors.Is(err, os.ErrNotExist) {
 			// Keep going: leave a dangling blob rather than fail the whole
 			// user-facing delete when remote storage is flaky.
-			logging.Log.Warn().Err(err).Str("objectId", objectID).Str("storageKey", *storageKey).Msg("failed to delete remote object during purge")
+			logging.Log.Warn("failed to delete remote object during purge", "error", err, "objectId", objectID, "storageKey", *storageKey)
 		}
 	}
 
@@ -3895,8 +3895,7 @@ func (s *QuotaService) ChargedWorkspaceBytes(ctx context.Context, workspaceID st
 
 	workspace, err := s.workspaceClient.GetWorkspace(ctx, &gen.DyGetWorkspaceRequest{Query: &gen.DyGetWorkspaceRequest_Id{Id: workspaceID}})
 	if err != nil {
-		logging.Log.Warn().Err(err).Str("workspace_id", workspaceID).
-			Msg("failed to resolve workspace type for shared quota; reporting its own files only")
+		logging.Log.Warn("failed to resolve workspace type for shared quota; reporting its own files only", "error", err, "workspace_id", workspaceID)
 		_, _, usedBytes, err := s.workspacePoolStats(workspaceID)
 		return usedBytes, err
 	}
@@ -3975,10 +3974,10 @@ func (s *QuotaService) workspaceUsage(ctx context.Context, workspaceID, accountI
 			if total, ok := storageBytesFromPlanQuota(planQuota); ok {
 				totalBytes = total
 			} else {
-				logging.Log.Warn().Err(err).Str("workspace_id", workspaceID).Msg("Valve returned no storage quota for individual workspace; falling back to local leveling+perk quota")
+				logging.Log.Warn("Valve returned no storage quota for individual workspace; falling back to local leveling+perk quota", "error", err, "workspace_id", workspaceID)
 			}
 		} else {
-			logging.Log.Warn().Err(err).Str("workspace_id", workspaceID).Msg("Valve unavailable; falling back to local leveling+perk quota for individual workspace")
+			logging.Log.Warn("Valve unavailable; falling back to local leveling+perk quota for individual workspace", "error", err, "workspace_id", workspaceID)
 		}
 
 		if totalBytes <= 0 {
@@ -4372,8 +4371,7 @@ func (s *QuotaService) accountUsageRows(ctx context.Context, accountID string) (
 		case err != nil && status.Code(err) == codes.NotFound:
 			// No individual workspace provisioned: there is no extra workspace pool.
 		case err != nil:
-			logging.Log.Warn().Err(err).Str("account_id", accountID).
-				Msg("failed to resolve the individual workspace; shared quota may under-count its files")
+			logging.Log.Warn("failed to resolve the individual workspace; shared quota may under-count its files", "error", err, "account_id", accountID)
 		case strings.TrimSpace(individual.GetId()) != "":
 			// The account's own rows above already cover its files in that
 			// workspace, so only the other members' rows are added.

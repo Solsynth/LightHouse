@@ -183,6 +183,30 @@ func RequireInteractive() gin.HandlerFunc {
 	}
 }
 
+// HasPermission reports whether an account holds a permission node.
+func (s *Service) HasPermission(ctx context.Context, accountID, key string) bool {
+	if strings.TrimSpace(accountID) == "" || s == nil || s.permissions == nil {
+		return false
+	}
+	resp, err := s.permissions.HasPermission(ctx, &gen.DyHasPermissionRequest{
+		Actor: accountID,
+		Key:   key,
+	})
+	return err == nil && resp.GetHasPermission()
+}
+
+// HasPermissionForUser reports whether the authenticated account holds a
+// permission node. Superusers always pass.
+func (s *Service) HasPermissionForUser(ctx context.Context, user *gen.DyAccount, key string) bool {
+	if user == nil {
+		return false
+	}
+	if user.GetIsSuperuser() {
+		return true
+	}
+	return s.HasPermission(ctx, user.GetId(), key)
+}
+
 // RequirePermission gates a route on a permission node, mirroring
 // [AskPermission]. Superusers bypass the check, like the C# middleware.
 func (s *Service) RequirePermission(key string) gin.HandlerFunc {

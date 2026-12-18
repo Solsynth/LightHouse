@@ -9,10 +9,11 @@ import (
 
 	"github.com/gin-gonic/gin"
 
+	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/database"
 	"src.solsynth.dev/sosys/filesystem/handler"
-	"src.solsynth.dev/sosys/filesystem/module"
 	"src.solsynth.dev/sosys/filesystem/s3server"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Module IDs.
@@ -23,19 +24,19 @@ const (
 
 // MasterS3 returns the master S3 gateway module. It is off by default and also
 // honours the legacy masterS3.enabled switch.
-func MasterS3() module.Factory {
-	return module.Factory{
+func MasterS3() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDMasterS3,
 		Kind:           module.KindFeature,
 		DefaultEnabled: false,
 		Requires:       []string{"app.solian.files.core"},
 		Capabilities:   []string{"files.s3", "files.s3.gateway"},
 		Models:         []any{&database.S3Token{}},
-		New: func() module.Instance {
-			return &instance{configure: func(host *module.Host) error {
+		New: func() module.Instance[core.Services] {
+			return &instance{configure: func(host *module.Host[core.Services]) error {
 				cfg := host.Core.Config
 				if !cfg.MasterS3.Enabled {
-					host.Log.Info().Msg("s3 gateway module compiled in but masterS3.enabled is false; not started")
+					host.Log.Info("s3 gateway module compiled in but masterS3.enabled is false; not started")
 					return nil
 				}
 				backend := s3server.NewMasterBackend(host.Core.Files, cfg.Storage.TempDir)
@@ -52,9 +53,9 @@ func MasterS3() module.Factory {
 				}
 				host.Core.Servers = append(host.Core.Servers, server)
 				go func() {
-					host.Log.Info().Str("addr", server.Addr).Msg("master S3 API listening")
+					host.Log.Info("master S3 API listening", "addr", server.Addr)
 					if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-						host.Log.Error().Err(err).Msg("master S3 server failed")
+						host.Log.Error("master S3 server failed", "error", err)
 					}
 				}()
 				return nil
@@ -65,14 +66,14 @@ func MasterS3() module.Factory {
 
 // NodeS3 returns the standalone storage-node module: the /_dfs control surface
 // plus the S3 data plane on its own port. It only runs in storage mode.
-func NodeS3() module.Factory {
-	return module.Factory{
+func NodeS3() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDNodeS3,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"files.storage-node", "files.s3.node"},
-		New: func() module.Instance {
-			return &instance{configure: func(host *module.Host) error {
+		New: func() module.Instance[core.Services] {
+			return &instance{configure: func(host *module.Host[core.Services]) error {
 				cfg := host.Core.Config
 				if host.Core.Mode != "storage" {
 					return nil
@@ -90,9 +91,9 @@ func NodeS3() module.Factory {
 				server := &http.Server{Addr: addr, Handler: r, ReadTimeout: 120 * time.Second, WriteTimeout: 120 * time.Second}
 				host.Core.Servers = append(host.Core.Servers, server)
 				go func() {
-					host.Log.Info().Str("addr", addr).Msg("storage node HTTP server listening")
+					host.Log.Info("storage node HTTP server listening", "addr", addr)
 					if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-						host.Log.Error().Err(err).Msg("storage node HTTP server failed")
+						host.Log.Error("storage node HTTP server failed", "error", err)
 					}
 				}()
 				return nil
@@ -101,9 +102,11 @@ func NodeS3() module.Factory {
 	}
 }
 
-type instance struct{ configure func(*module.Host) error }
+type instance struct {
+	configure func(*module.Host[core.Services]) error
+}
 
-func (i *instance) Configure(_ context.Context, host *module.Host) error {
+func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]) error {
 	if i.configure != nil {
 		return i.configure(host)
 	}

@@ -10,8 +10,9 @@ import (
 
 	"github.com/davidbyttow/govips/v2/vips"
 
+	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/media"
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // ModuleID is the media transform module's registry ID.
@@ -19,14 +20,14 @@ const ModuleID = "app.solian.files.media"
 
 // Factory returns the media transform module. It is off by default and also
 // honours the legacy media.enable switch.
-func Factory() module.Factory {
-	return module.Factory{
+func Factory() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             ModuleID,
 		Kind:           module.KindFeature,
 		DefaultEnabled: false,
 		Requires:       []string{"app.solian.files.core"},
 		Capabilities:   []string{"files.media", "files.media.transform", "files.media.cache"},
-		New:            func() module.Instance { return &instance{} },
+		New:            func() module.Instance[core.Services] { return &instance{} },
 	}
 }
 
@@ -34,10 +35,10 @@ type instance struct {
 	srv *media.Service
 }
 
-func (i *instance) Configure(ctx context.Context, host *module.Host) error {
+func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
 	cfg := host.Core.Config
 	if !cfg.Media.Enable {
-		host.Log.Info().Msg("media module compiled in but media.enable is false; transforms disabled")
+		host.Log.Info("media module compiled in but media.enable is false; transforms disabled")
 		return nil
 	}
 
@@ -66,7 +67,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host) error {
 	i.srv = med
 
 	go med.Start(ctx)
-	host.Log.Info().Str("cache", cfg.Media.Cache.Kind).Msg("media transforms enabled")
+	host.Log.Info("media transforms enabled", "cache", cfg.Media.Cache.Kind)
 	return nil
 }
 

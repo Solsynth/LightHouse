@@ -107,7 +107,7 @@ func keyDigest(key string) string {
 func (c *diskCache) scan() {
 	subdirs, err := os.ReadDir(c.dir)
 	if err != nil {
-		logging.Log.Warn().Err(err).Str("dir", c.dir).Msg("Relay cache scan failed")
+		logging.Log.Warn("Relay cache scan failed", "error", err, "dir", c.dir)
 		return
 	}
 

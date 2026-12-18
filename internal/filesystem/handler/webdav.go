@@ -8,19 +8,21 @@ import (
 	"net/http"
 	"os"
 	"path"
+	"src.solsynth.dev/sosys/filesystem/logging"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/net/webdav"
 	"src.solsynth.dev/sosys/filesystem/database"
 	"src.solsynth.dev/sosys/filesystem/dispatch"
 	"src.solsynth.dev/sosys/filesystem/eventbus"
 	"src.solsynth.dev/sosys/filesystem/service"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/auth"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
@@ -31,11 +33,11 @@ func handleWebDAV(c *gin.Context, files *service.FileService, quota *service.Quo
 
 	if id, ok := c.Get(WebDAVAccountIDKey); ok {
 		accountID = id.(string)
-		log.Debug().Str("accountId", accountID).Msg("webdav auth via token")
+		logging.Log.Debug("webdav auth via token", "accountId", accountID)
 	} else {
 		result, _, ok := auth.GetAuth(c)
 		if !ok {
-			log.Debug().Str("path", c.Request.URL.Path).Msg("webdav auth failed, sending 401")
+			logging.Log.Debug("webdav auth failed, sending 401", "path", c.Request.URL.Path)
 			c.Header("WWW-Authenticate", `Basic realm="DysonFS"`)
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
@@ -43,15 +45,15 @@ func handleWebDAV(c *gin.Context, files *service.FileService, quota *service.Quo
 		var err error
 		accountID, err = parseAccountID(result)
 		if err != nil {
-			log.Warn().Err(err).Msg("webdav auth result has no account")
+			logging.Log.Warn("webdav auth result has no account", "error", err)
 			c.AbortWithStatus(http.StatusUnauthorized)
 			return
 		}
-		log.Debug().Str("accountId", accountID).Msg("webdav auth via dyauth")
+		logging.Log.Debug("webdav auth via dyauth", "accountId", accountID)
 	}
 
 	if accountID == "" || accountID == "00000000-0000-0000-0000-000000000000" {
-		log.Warn().Str("accountId", accountID).Msg("webdav: invalid account ID after auth")
+		logging.Log.Warn("webdav: invalid account ID after auth", "accountId", accountID)
 		c.Header("WWW-Authenticate", `Basic realm="DysonFS"`)
 		c.AbortWithStatus(http.StatusUnauthorized)
 		return
@@ -59,11 +61,11 @@ func handleWebDAV(c *gin.Context, files *service.FileService, quota *service.Quo
 	workspaceID := optionalStringPtr(c.Query("workspace_id"))
 	if workspaceID != nil {
 		if quota == nil {
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{"error": "workspace quota service is unavailable"})
+			httpx.Abort(c, errs.New("SERVICE_UNAVAILABLE", "workspace quota service is unavailable", http.StatusServiceUnavailable))
 			return
 		}
 		if _, err := quota.GetWorkspaceUsage(c.Request.Context(), *workspaceID, accountID); err != nil {
-			c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"error": err.Error()})
+			httpx.Abort(c, errs.New("FORBIDDEN", err.Error(), http.StatusForbidden))
 			return
 		}
 	}
@@ -74,17 +76,9 @@ func handleWebDAV(c *gin.Context, files *service.FileService, quota *service.Quo
 		LockSystem: &webdavLockSystem{files: files, accountID: accountID},
 		Logger: func(r *http.Request, err error) {
 			if err != nil && !errors.Is(err, os.ErrNotExist) {
-				log.Error().Err(err).
-					Str("method", r.Method).
-					Str("path", r.URL.Path).
-					Str("accountId", accountID).
-					Msg("webdav error")
+				logging.Log.Error("webdav error", "error", err, "method", r.Method, "path", r.URL.Path, "accountId", accountID)
 			} else {
-				log.Debug().
-					Str("method", r.Method).
-					Str("path", r.URL.Path).
-					Str("accountId", accountID).
-					Msg("webdav request")
+				logging.Log.Debug("webdav request", "method", r.Method, "path", r.URL.Path, "accountId", accountID)
 			}
 		},
 	}
@@ -129,7 +123,7 @@ func (fs *webdavFS) readableFiles(ctx context.Context, files []database.CloudFil
 	}
 	evals, err := fs.files.EvaluateFiles(ctx, fs.caller(), files)
 	if err != nil {
-		log.Error().Err(err).Str("accountId", fs.accountID).Msg("webdav: ACL evaluation failed")
+		logging.Log.Error("webdav: ACL evaluation failed", "error", err, "accountId", fs.accountID)
 		return nil
 	}
 	out := make([]database.CloudFile, 0, len(files))
@@ -156,11 +150,11 @@ func (fs *webdavFS) ReadDir(ctx context.Context, name string, _ int) ([]os.FileI
 	if isWebDAVRoot(name) {
 		rootFiles, err := fs.listRootFiles()
 		if err != nil {
-			log.Error().Err(err).Str("accountId", fs.accountID).Msg("webdav: ListRoot failed")
+			logging.Log.Error("webdav: ListRoot failed", "error", err, "accountId", fs.accountID)
 			return nil, err
 		}
 		rootFiles = fs.readableFiles(ctx, rootFiles)
-		log.Debug().Str("accountId", fs.accountID).Int("count", len(rootFiles)).Msg("webdav: ListRoot returned")
+		logging.Log.Debug("webdav: ListRoot returned", "accountId", fs.accountID, "count", len(rootFiles))
 		infos := make([]os.FileInfo, 0, len(rootFiles))
 		for i := range rootFiles {
 			info, err := fs.fileToInfo(&rootFiles[i])

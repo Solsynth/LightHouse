@@ -5,10 +5,12 @@ package server
 
 import (
 	"net/http"
+	"src.solsynth.dev/sosys/filesystem/logging"
 	"strings"
 
 	"github.com/gin-gonic/gin"
-	"github.com/rs/zerolog/log"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 
 	"src.solsynth.dev/sosys/filesystem/config"
 	docs "src.solsynth.dev/sosys/filesystem/docs"
@@ -58,7 +60,7 @@ func New(cfg *config.Config, mode string, files *service.FileService, middleware
 				// Module routes own every API path; the console only serves
 				// non-API GETs so an unknown API path keeps returning JSON.
 				if isAPIPath(c.Request.URL.Path) {
-					c.JSON(http.StatusNotFound, gin.H{"error": "not found"})
+					httpx.Fail(c, errs.New("NOT_FOUND", "not found", http.StatusNotFound))
 					return
 				}
 				console.ServeHTTP(c.Writer, c.Request)
@@ -74,7 +76,7 @@ func New(cfg *config.Config, mode string, files *service.FileService, middleware
 
 	s.api = engine.Group("/api")
 
-	log.Info().Str("mode", mode).Msg("http host ready")
+	logging.Log.Info("http host ready", "mode", mode)
 	return s
 }
 

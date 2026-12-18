@@ -250,30 +250,21 @@ func (s *Server) handle(client net.Conn) {
 	// Reject over-capacity connections before reading a single byte.
 	if max := s.cfg.Relay.MaxConnections; max > 0 && s.stats.Active.Load() > max {
 		s.stats.Rejected.Add(1)
-		logging.Log.Debug().
-			Str("remote", client.RemoteAddr().String()).
-			Int64("maxConnections", max).
-			Msg("Relay closed an over-capacity connection")
+		logging.Log.Debug("Relay closed an over-capacity connection", "remote", client.RemoteAddr().String(), "maxConnections", max)
 		return
 	}
 
 	prefix, sni, err := ReadClientHello(client, s.cfg.Relay.MaxClientHelloBytes, s.cfg.Relay.SNITimeout)
 	if err != nil {
 		s.stats.SNIRejects.Add(1)
-		logging.Log.Debug().
-			Err(err).
-			Str("remote", client.RemoteAddr().String()).
-			Msg("Relay closed a connection without a usable client hello")
+		logging.Log.Debug("Relay closed a connection without a usable client hello", "error", err, "remote", client.RemoteAddr().String())
 		return
 	}
 
 	target, ok := s.route(sni)
 	if !ok {
 		s.stats.SNIRejects.Add(1)
-		logging.Log.Info().
-			Str("sni", sni).
-			Str("remote", client.RemoteAddr().String()).
-			Msg("Relay has no upstream for the requested SNI")
+		logging.Log.Info("Relay has no upstream for the requested SNI", "sni", sni, "remote", client.RemoteAddr().String())
 		return
 	}
 
@@ -281,11 +272,7 @@ func (s *Server) handle(client net.Conn) {
 	upstream, err := dialer.Dial("tcp", target)
 	if err != nil {
 		s.stats.DialErrors.Add(1)
-		logging.Log.Warn().
-			Err(err).
-			Str("sni", sni).
-			Str("target", target).
-			Msg("Relay could not dial the upstream")
+		logging.Log.Warn("Relay could not dial the upstream", "error", err, "sni", sni, "target", target)
 		return
 	}
 	defer upstream.Close()
@@ -293,11 +280,7 @@ func (s *Server) handle(client net.Conn) {
 	// Replay the peeked bytes verbatim: the origin sees the untouched
 	// ClientHello, and TLS continues end-to-end between client and origin.
 	if _, err := upstream.Write(prefix); err != nil {
-		logging.Log.Debug().
-			Err(err).
-			Str("sni", sni).
-			Str("target", target).
-			Msg("Relay could not replay the client hello upstream")
+		logging.Log.Debug("Relay could not replay the client hello upstream", "error", err, "sni", sni, "target", target)
 		return
 	}
 
@@ -339,10 +322,7 @@ func (s *Server) pipe(client, upstream net.Conn) {
 func (s *Server) copyDirection(dst, src net.Conn, counter *atomic.Int64) {
 	reader := &streamReader{conn: src, src: src, idle: s.cfg.Relay.IdleTimeout, counter: counter}
 	if _, err := io.Copy(dst, reader); err != nil {
-		logging.Log.Debug().
-			Err(err).
-			Str("remote", dst.RemoteAddr().String()).
-			Msg("Relay copy ended with an error")
+		logging.Log.Debug("Relay copy ended with an error", "error", err, "remote", dst.RemoteAddr().String())
 	}
 	closeWrite(dst)
 }

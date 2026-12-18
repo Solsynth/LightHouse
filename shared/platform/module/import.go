@@ -10,6 +10,21 @@ import (
 type ImportOptions struct {
 	DryRun    bool
 	BatchSize int
+	// Session is shared by every module in one run. A dry run needs it so a
+	// child module can see the parent rows an earlier module would have
+	// written; a real run leaves it nil because the target holds them.
+	Session *ImportSession
+}
+
+// ImportSession is the cross-module state of one import run.
+type ImportSession struct {
+	// Planned holds the "<table>\x00<id>" keys a dry run would have written.
+	Planned map[string]bool
+}
+
+// NewImportSession creates the shared state for a dry run.
+func NewImportSession() *ImportSession {
+	return &ImportSession{Planned: map[string]bool{}}
 }
 
 // ImportStats reports one module import run. Table names the primary table;
@@ -72,13 +87,19 @@ const importStateTable = "module_import_state"
 // table when it is missing. Re-running an import overwrites the counters
 // rather than appending, so the table always describes the latest run.
 func RecordImport(ctx context.Context, target *gorm.DB, stats ImportStats) error {
+	// The timestamp column type and its default differ per dialect: Postgres
+	// has timestamptz and now(), SQLite has neither.
+	timestampType, timestampDefault := "timestamptz", "now()"
+	if target.Dialector != nil && target.Dialector.Name() == "sqlite" {
+		timestampType, timestampDefault = "datetime", "CURRENT_TIMESTAMP"
+	}
 	if err := target.WithContext(ctx).Exec(`
 		CREATE TABLE IF NOT EXISTS ` + importStateTable + ` (
 			module text NOT NULL,
 			table_name text NOT NULL,
 			rows_read bigint NOT NULL,
 			rows_written bigint NOT NULL,
-			completed_at timestamptz NOT NULL DEFAULT now(),
+			completed_at ` + timestampType + ` NOT NULL DEFAULT ` + timestampDefault + `,
 			PRIMARY KEY (module, table_name)
 		)`).Error; err != nil {
 		return err
@@ -89,6 +110,18 @@ func RecordImport(ctx context.Context, target *gorm.DB, stats ImportStats) error
 		ON CONFLICT (module, table_name) DO UPDATE SET
 			rows_read = EXCLUDED.rows_read,
 			rows_written = EXCLUDED.rows_written,
-			completed_at = now()`,
+			completed_at = `+timestampDefault,
 		stats.Module, stats.Table, stats.Read, stats.Written).Error
+}
+
+// ImportOrder returns the module IDs that declare an importer, in dependency
+// order, so a caller can import a whole deployment in one pass.
+func ImportOrder[C any](factories []Factory[C]) []string {
+	ids := make([]string, 0, len(factories))
+	for _, factory := range factories {
+		if factory.Importer != nil {
+			ids = append(ids, factory.ID)
+		}
+	}
+	return ids
 }

@@ -49,11 +49,12 @@ func main() {
 
 	cfg, err := config.Load(*configPath)
 	if err != nil {
-		logging.Log.Fatal().Err(err).Msg("failed to load config")
+		logging.Log.Error("failed to load config", "error", err)
+		os.Exit(1)
 	}
 
 	if err := sentryutil.Init(cfg.Sentry); err != nil {
-		logging.Log.Warn().Err(err).Msg("sentry init failed")
+		logging.Log.Warn("sentry init failed", "error", err)
 	}
 	defer sentryutil.Flush(2 * time.Second)
 	defer sentryutil.Recover()
@@ -74,11 +75,13 @@ func main() {
 			ContinueOnError: *continueOnError,
 		})
 		if err != nil {
-			logging.Log.Fatal().Err(err).Msg("failed to create migrator")
+			logging.Log.Error("failed to create migrator", "error", err)
+			os.Exit(1)
 		}
 		summary, err := migrator.Run(context.Background())
 		if err != nil {
-			logging.Log.Fatal().Err(err).Msg("legacy migration failed")
+			logging.Log.Error("legacy migration failed", "error", err)
+			os.Exit(1)
 		}
 		fmt.Printf("migration complete: pools=%d objects=%d files=%d perms=%d derived_files=%d derived_objects=%d skipped=%d failed=%d\n", summary.Pools, summary.FileObjects, summary.Files, summary.FilePerms, summary.DerivedFiles, summary.DerivedObjects, summary.Skipped, summary.Failed)
 		return
@@ -86,21 +89,24 @@ func main() {
 
 	if mode == "reanalyze-missing" {
 		if err := runReanalysisCLI(context.Background(), cfg, *reanalyzeLimit, *previewCount, *yes, splitCSV(*reanalyzeFileIDs)); err != nil {
-			logging.Log.Fatal().Err(err).Msg("reanalysis failed")
+			logging.Log.Error("reanalysis failed", "error", err)
+			os.Exit(1)
 		}
 		return
 	}
 
 	if mode == "repair-legacy-storage" {
 		if err := runLegacyStorageRepairCLI(context.Background(), cfg, *legacyDSN, *dryRun, *batchSize, *previewCount, *repairLimit, *continueOnError, *onlyDerived, *onlyOriginal, *yes); err != nil {
-			logging.Log.Fatal().Err(err).Msg("legacy storage repair failed")
+			logging.Log.Error("legacy storage repair failed", "error", err)
+			os.Exit(1)
 		}
 		return
 	}
 
 	if mode == "validate-storage" {
 		if err := runStorageValidationCLI(context.Background(), cfg, *validateSnapshot, *validatePrefix, *validateBatch, *yes); err != nil {
-			logging.Log.Fatal().Err(err).Msg("storage validation failed")
+			logging.Log.Error("storage validation failed", "error", err)
+			os.Exit(1)
 		}
 		return
 	}
@@ -110,16 +116,18 @@ func main() {
 
 	runner, err := app.New(ctx, cfg, mode, standard.Modules())
 	if err != nil {
-		logging.Log.Fatal().Err(err).Str("mode", mode).Msg("failed to create runtime")
+		logging.Log.Error("failed to create runtime", "error", err, "mode", mode)
+		os.Exit(1)
 	}
 	defer func() {
 		if err := runner.Stop(context.Background()); err != nil {
-			logging.Log.Error().Err(err).Msg("shutdown error")
+			logging.Log.Error("shutdown error", "error", err)
 		}
 	}()
 
 	if err := runner.Run(ctx); err != nil {
-		logging.Log.Fatal().Err(err).Str("mode", mode).Msg("runtime failed")
+		logging.Log.Error("runtime failed", "error", err, "mode", mode)
+		os.Exit(1)
 	}
 
 	fmt.Println("shutdown complete")

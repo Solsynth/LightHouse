@@ -32,13 +32,7 @@ func (s *GRPCService) Register(ctx context.Context, req *gen.DyRegisterServiceIn
 	if err != nil {
 		return nil, status.Error(codes.InvalidArgument, err.Error())
 	}
-	logging.Log.Info().
-		Str("service", instance.GetService()).
-		Str("instance", instance.GetInstanceId()).
-		Str("http_endpoint", Endpoint(instance, "http")).
-		Str("grpc_endpoint", Endpoint(instance, "grpc")).
-		Time("lease_expires_at", expiresAt).
-		Msg("Service instance registered")
+	logging.Log.Info("Service instance registered", "service", instance.GetService(), "instance", instance.GetInstanceId(), "http_endpoint", Endpoint(instance, "http"), "grpc_endpoint", Endpoint(instance, "grpc"), "lease_expires_at", expiresAt)
 	return &gen.DyRegisterServiceInstanceResponse{Instance: instance, LeaseExpiresAtUnixMs: expiresAt.UnixMilli()}, nil
 }
 

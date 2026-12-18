@@ -1,8 +1,10 @@
-package main
+package app
 
 import (
 	"bytes"
 	"encoding/json"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -151,7 +153,7 @@ func TestRelaysEndpointServesCatalogAnonymously(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	registerRelaysRoute(router, newRelayTestCatalog(t))
+	registerRelaysRoute(router, newRelayTestCatalog(t), testLogger())
 
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/relays", nil))
@@ -198,7 +200,7 @@ func TestRelayFilesEndpointPublishesFileOnlyNodes(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	router := gin.New()
-	registerRelaysRoute(router, newRelayTestCatalog(t))
+	registerRelaysRoute(router, newRelayTestCatalog(t), testLogger())
 
 	recorder := httptest.NewRecorder()
 	router.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/relays/files", nil))
@@ -238,4 +240,8 @@ func TestRelayFilesEndpointPublishesFileOnlyNodes(t *testing.T) {
 	if strings.Contains(apiRecorder.Body.String(), `"id":"cdn-01"`) {
 		t.Fatalf("/relays body = %s, must not include a file-only relay", apiRecorder.Body.String())
 	}
+}
+
+func testLogger() *slog.Logger {
+	return slog.New(slog.NewTextHandler(io.Discard, nil))
 }

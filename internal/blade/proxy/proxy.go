@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"srv.solsynth.dev/sosys/blade/config"
 	discovery "srv.solsynth.dev/sosys/blade/discovery"
 	"srv.solsynth.dev/sosys/blade/logging"
@@ -126,10 +128,7 @@ func (p *Proxy) Handler() gin.HandlerFunc {
 			}
 		}
 
-		c.JSON(http.StatusNotFound, gin.H{
-			"error": "route not found",
-			"code":  "ROUTE_NOT_FOUND",
-		})
+		httpx.Fail(c, errs.NotFound("route not found"))
 	}
 }
 
@@ -180,29 +179,23 @@ func (p *Proxy) isServiceBlocked(serviceName string) bool {
 }
 
 func (p *Proxy) respondMaintenanceBlocked(c *gin.Context, serviceName string) {
-	logEvent := logging.Log.Warn().Str("path", c.Request.URL.Path).Str("mode", p.maintenance.Mode)
+	args := []any{"path", c.Request.URL.Path, "mode", p.maintenance.Mode}
 	if serviceName != "" {
-		logEvent = logEvent.Str("service", serviceName)
+		args = append(args, "service", serviceName)
 	}
-	logEvent.Msg("Request blocked by maintenance mode")
+	logging.Log.Warn("Request blocked by maintenance mode", args...)
 
-	resp := gin.H{
-		"error": "service under maintenance",
-		"code":  "MAINTENANCE_MODE",
-	}
+	apiErr := errs.New("SERVICE_UNAVAILABLE", "service under maintenance", http.StatusServiceUnavailable)
 	if serviceName != "" {
-		resp["service"] = serviceName
+		apiErr.Meta = gin.H{"service": serviceName}
 	}
-	c.JSON(http.StatusServiceUnavailable, resp)
+	httpx.Fail(c, apiErr)
 }
 
 func (p *Proxy) handleSpecialRoute(c *gin.Context, route config.RouteRule) {
 	baseURL := p.serviceURL(c, route.Service)
 	if baseURL == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"error": "service not available",
-			"code":  "SERVICE_UNAVAILABLE",
-		})
+		httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "service not available", http.StatusServiceUnavailable))
 		return
 	}
 
@@ -220,10 +213,7 @@ func (p *Proxy) handleSpecialRoute(c *gin.Context, route config.RouteRule) {
 func (p *Proxy) handleProxyWithPath(c *gin.Context, serviceName string, newPath string) {
 	baseURL := p.serviceURL(c, serviceName)
 	if baseURL == "" {
-		c.JSON(http.StatusServiceUnavailable, gin.H{
-			"error": "service not available",
-			"code":  "SERVICE_UNAVAILABLE",
-		})
+		httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "service not available", http.StatusServiceUnavailable))
 		return
 	}
 
@@ -252,14 +242,8 @@ func (p *Proxy) serviceURL(c *gin.Context, serviceName string) string {
 func (p *Proxy) proxyRequest(c *gin.Context, target string) {
 	targetURL, err := url.Parse(target)
 	if err != nil || targetURL.Host == "" {
-		logging.Log.Error().
-			Err(err).
-			Str("target", target).
-			Msg("Invalid proxy target URL")
-		c.JSON(http.StatusBadGateway, gin.H{
-			"error": "invalid upstream target",
-			"code":  "UPSTREAM_TARGET_INVALID",
-		})
+		logging.Log.Error("Invalid proxy target URL", "error", err, "target", target)
+		httpx.Fail(c, errs.New("BAD_GATEWAY", "invalid upstream target", http.StatusBadGateway))
 		return
 	}
 
@@ -302,12 +286,7 @@ func (p *Proxy) proxyRequest(c *gin.Context, target string) {
 		req.Header.Set("X-Forwarded-Proto", scheme)
 		req.Header.Set("X-Forwarded-Host", host)
 
-		logging.Log.Debug().
-			Str("original", originalPath).
-			Str("target", req.URL.Path).
-			Str("query", req.URL.RawQuery).
-			Str("host", req.URL.Host).
-			Msg("Proxying request")
+		logging.Log.Debug("Proxying request", "original", originalPath, "target", req.URL.Path, "query", req.URL.RawQuery, "host", req.URL.Host)
 	}
 
 	transport := p.transport

@@ -164,12 +164,7 @@ func (r *Registration) Run(ctx context.Context) {
 		}
 
 		r.setRegistered(false)
-		logging.Log.Warn().
-			Err(err).
-			Str("instance", r.cfg.Relay.ID).
-			Str("endpoint", r.endpoint).
-			Dur("retryIn", retryDelay).
-			Msg("Relay registration failed")
+		logging.Log.Warn("Relay registration failed", "error", err, "instance", r.cfg.Relay.ID, "endpoint", r.endpoint, "retryIn", retryDelay)
 
 		select {
 		case <-ctx.Done():
@@ -244,13 +239,7 @@ func (r *Registration) publish(ctx context.Context) (time.Duration, error) {
 		return 0, fmt.Errorf("registration response: %w", err)
 	}
 
-	logging.Log.Info().
-		Str("instance", r.cfg.Relay.ID).
-		Str("tcp", r.cfg.Relay.PublicAddress()).
-		Str("region", r.cfg.Relay.Region).
-		Bool("healthy", report.Healthy).
-		Time("expiresAt", time.UnixMilli(decoded.LeaseExpiresAtUnixMs)).
-		Msg("Relay registered with the catalog")
+	logging.Log.Info("Relay registered with the catalog", "instance", r.cfg.Relay.ID, "tcp", r.cfg.Relay.PublicAddress(), "region", r.cfg.Relay.Region, "healthy", report.Healthy, "expiresAt", time.UnixMilli(decoded.LeaseExpiresAtUnixMs))
 	return RenewalInterval(decoded.LeaseExpiresAtUnixMs, time.Now()), nil
 }
 
@@ -269,10 +258,7 @@ func (r *Registration) renewLoop(ctx context.Context, interval time.Duration) ti
 			if ctx.Err() != nil {
 				return interval
 			}
-			logging.Log.Warn().
-				Err(err).
-				Str("instance", r.cfg.Relay.ID).
-				Msg("Relay lease renewal failed; re-registering")
+			logging.Log.Warn("Relay lease renewal failed; re-registering", "error", err, "instance", r.cfg.Relay.ID)
 			return interval
 		}
 		interval = next
@@ -304,13 +290,10 @@ func (r *Registration) logHealthChange(failures map[string]string) {
 		return
 	}
 	if healthy {
-		logging.Log.Info().Str("instance", r.cfg.Relay.ID).Msg("Relay upstreams reachable")
+		logging.Log.Info("Relay upstreams reachable", "instance", r.cfg.Relay.ID)
 		return
 	}
-	logging.Log.Warn().
-		Str("instance", r.cfg.Relay.ID).
-		Interface("failures", failures).
-		Msg("Relay upstreams unreachable")
+	logging.Log.Warn("Relay upstreams unreachable", "instance", r.cfg.Relay.ID, "failures", failures)
 }
 
 // Deregister withdraws this relay so it leaves the catalog before its lease
@@ -325,24 +308,21 @@ func (r *Registration) Deregister(ctx context.Context) {
 
 	request, err := http.NewRequestWithContext(callCtx, http.MethodDelete, r.endpoint, nil)
 	if err != nil {
-		logging.Log.Warn().Err(err).Str("instance", r.cfg.Relay.ID).Msg("Relay deregistration failed")
+		logging.Log.Warn("Relay deregistration failed", "error", err, "instance", r.cfg.Relay.ID)
 		return
 	}
 	request.Header.Set("Authorization", "Bearer "+strings.TrimSpace(r.cfg.Discovery.RegistrationToken))
 
 	response, err := r.client.Do(request)
 	if err != nil {
-		logging.Log.Warn().Err(err).Str("instance", r.cfg.Relay.ID).Msg("Relay deregistration failed")
+		logging.Log.Warn("Relay deregistration failed", "error", err, "instance", r.cfg.Relay.ID)
 		return
 	}
 	defer response.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(response.Body, maxRegistrationBody))
 
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		logging.Log.Warn().
-			Int("status", response.StatusCode).
-			Str("instance", r.cfg.Relay.ID).
-			Msg("Relay deregistration rejected")
+		logging.Log.Warn("Relay deregistration rejected", "status", response.StatusCode, "instance", r.cfg.Relay.ID)
 		return
 	}
 	r.setRegistered(false)
@@ -413,13 +393,10 @@ func (r *Registration) logFilesHealthChange(healthy bool) {
 		return
 	}
 	if healthy {
-		logging.Log.Info().Str("instance", r.cfg.Relay.ID).Msg("Relay file origin reachable")
+		logging.Log.Info("Relay file origin reachable", "instance", r.cfg.Relay.ID)
 		return
 	}
-	logging.Log.Warn().
-		Str("instance", r.cfg.Relay.ID).
-		Str("healthUrl", r.filesHealthURL).
-		Msg("Relay file origin unreachable")
+	logging.Log.Warn("Relay file origin unreachable", "instance", r.cfg.Relay.ID, "healthUrl", r.filesHealthURL)
 }
 
 // joinURL appends a path suffix to an absolute base URL without doubling the

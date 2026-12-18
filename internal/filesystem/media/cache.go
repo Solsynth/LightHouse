@@ -132,7 +132,7 @@ func (c *diskCache) Get(ctx context.Context, key string) ([]byte, bool, error) {
 		if os.IsNotExist(err) {
 			return nil, false, nil
 		}
-		logging.Log.Error().Err(err).Str("key", key).Msg("media cache read failed")
+		logging.Log.Error("media cache read failed", "error", err, "key", key)
 		return nil, false, nil
 	}
 	if int64(len(data)) > c.maxBytes {
@@ -220,7 +220,7 @@ func (c *diskCache) sweepOnce() {
 	}
 
 	if deleted > 0 {
-		logging.Log.Info().Int("deleted", deleted).Str("dir", c.dir).Msg("media cache sweep evicted entries")
+		logging.Log.Info("media cache sweep evicted entries", "deleted", deleted, "dir", c.dir)
 	}
 }
 
@@ -247,7 +247,7 @@ func (c *s3Cache) Get(ctx context.Context, key string) ([]byte, bool, error) {
 	}
 	out, err := io.ReadAll(io.LimitReader(rc, c.maxBytes+1))
 	if err != nil {
-		logging.Log.Error().Err(err).Str("key", key).Msg("media s3 cache read failed")
+		logging.Log.Error("media s3 cache read failed", "error", err, "key", key)
 		return nil, false, nil
 	}
 	if int64(len(out)) > c.maxBytes {

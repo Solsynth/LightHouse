@@ -35,7 +35,7 @@ func (s *GRPCService) Resolve(ctx context.Context, req *gen.DyConfigResolveReque
 		if strings.Contains(err.Error(), "unknown entry") {
 			return nil, status.Error(codes.NotFound, err.Error())
 		}
-		logging.Log.Error().Err(err).Msg("Failed to resolve config hub entries")
+		logging.Log.Error("Failed to resolve config hub entries", "error", err)
 		return nil, status.Error(codes.Internal, "resolve failed")
 	}
 	response := &gen.DyConfigResolveResponse{

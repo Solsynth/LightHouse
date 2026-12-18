@@ -8,11 +8,11 @@ package core
 
 import (
 	"context"
+	"log/slog"
 	"sync/atomic"
 
 	"github.com/gin-gonic/gin"
 	"github.com/redis/go-redis/v9"
-	"github.com/rs/zerolog"
 
 	"src.solsynth.dev/sosys/filesystem/config"
 	"src.solsynth.dev/sosys/filesystem/database"
@@ -95,7 +95,7 @@ type Services struct {
 	// Servers are auxiliary listeners (S3 gateways, storage node) that the
 	// process shuts down with the main HTTP server.
 	Servers []Server
-	Log     zerolog.Logger
+	Log     *slog.Logger
 
 	authenticator atomic.Pointer[gin.HandlerFunc]
 }

@@ -8,7 +8,9 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	shareddiscovery "src.solsynth.dev/sosys/lighthouse/shared/platform/discovery"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"srv.solsynth.dev/sosys/blade/config"
 	discovery "srv.solsynth.dev/sosys/blade/discovery"
 	"srv.solsynth.dev/sosys/blade/logging"
@@ -65,7 +67,7 @@ func (a *Aggregator) Start(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
-			logging.Log.Info().Msg("Health aggregator stopping")
+			logging.Log.Info("Health aggregator stopping")
 			return
 		case <-ticker.C:
 			a.tick(ctx)
@@ -81,12 +83,12 @@ func (a *Aggregator) tick(ctx context.Context) {
 	services := a.effectiveServices(ctx)
 	leader, err := a.registry.RenewHealthLeadership(ctx, a.leaderID, a.leaderLease)
 	if err != nil {
-		logging.Log.Warn().Err(err).Msg("Unable to renew discovery health leadership")
+		logging.Log.Warn("Unable to renew discovery health leadership", "error", err)
 	}
 	if !leader {
 		leader, err = a.registry.AcquireHealthLeadership(ctx, a.leaderID, a.leaderLease)
 		if err != nil {
-			logging.Log.Warn().Err(err).Msg("Unable to acquire discovery health leadership")
+			logging.Log.Warn("Unable to acquire discovery health leadership", "error", err)
 		}
 	}
 	if leader {
@@ -117,7 +119,7 @@ func (a *Aggregator) effectiveServices(ctx context.Context) map[string]string {
 
 	registered, err := a.registry.ListServices(ctx)
 	if err != nil {
-		logging.Log.Warn().Err(err).Msg("Unable to list registered services")
+		logging.Log.Warn("Unable to list registered services", "error", err)
 		return services
 	}
 	for _, name := range registered {
@@ -141,7 +143,7 @@ func (a *Aggregator) checkRegisteredServices(ctx context.Context, services map[s
 		}
 		instances, err := a.registry.List(ctx, name)
 		if err != nil {
-			logging.Log.Warn().Str("service", name).Err(err).Msg("Unable to list registered instances")
+			logging.Log.Warn("Unable to list registered instances", "service", name, "error", err)
 			continue
 		}
 		if len(instances) == 0 {
@@ -159,7 +161,7 @@ func (a *Aggregator) checkRegisteredServices(ctx context.Context, services map[s
 			}
 			healthy := a.probe(ctx, name, httpEndpoint)
 			if err := a.registry.SetHealth(ctx, name, instance.GetInstanceId(), healthy); err != nil {
-				logging.Log.Warn().Str("service", name).Str("instance", instance.GetInstanceId()).Err(err).Msg("Unable to store instance health")
+				logging.Log.Warn("Unable to store instance health", "service", name, "instance", instance.GetInstanceId(), "error", err)
 			}
 		}
 	}
@@ -206,23 +208,23 @@ func (a *Aggregator) probe(ctx context.Context, name, baseURL string) bool {
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
-		logging.Log.Warn().Str("service", name).Err(err).Msg("Failed to create health check request")
+		logging.Log.Warn("Failed to create health check request", "service", name, "error", err)
 		return false
 	}
 
 	client := &http.Client{Timeout: a.checkTimeout}
 	resp, err := client.Do(req)
 	if err != nil {
-		logging.Log.Warn().Str("service", name).Str("url", url).Err(err).Msg("Health check failed")
+		logging.Log.Warn("Health check failed", "service", name, "url", url, "error", err)
 		return false
 	}
 	defer resp.Body.Close()
 
 	healthy := resp.StatusCode >= 200 && resp.StatusCode < 300
 	if healthy {
-		logging.Log.Debug().Str("service", name).Int("status", resp.StatusCode).Msg("Service healthy")
+		logging.Log.Debug("Service healthy", "service", name, "status", resp.StatusCode)
 	} else {
-		logging.Log.Warn().Str("service", name).Int("status", resp.StatusCode).Msg("Service unhealthy")
+		logging.Log.Warn("Service unhealthy", "service", name, "status", resp.StatusCode)
 	}
 	return healthy
 }
@@ -231,10 +233,7 @@ func ReadinessMiddleware(store *ReadinessStore) gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if !store.IsCoreServiceHealthy() {
 			c.Header("X-NotReady", "true")
-			c.AbortWithStatusJSON(http.StatusServiceUnavailable, gin.H{
-				"error": "service not ready",
-				"code":  "SERVICE_NOT_READY",
-			})
+			httpx.Abort(c, errs.New("SERVICE_UNAVAILABLE", "service not ready", http.StatusServiceUnavailable))
 			return
 		}
 		c.Next()

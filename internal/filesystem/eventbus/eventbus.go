@@ -114,7 +114,7 @@ func (b *Bus) SubscribeFileUploaded(handler func(FileUploadedEvent) error) (*nat
 			}
 			var evt FileUploadedEvent
 			if err := json.Unmarshal(msg.Data, &evt); err != nil {
-				logging.Log.Error().Err(err).Str("subject", msg.Subject).Msg("failed to decode file uploaded event")
+				logging.Log.Error("failed to decode file uploaded event", "error", err, "subject", msg.Subject)
 				_ = msg.Term()
 				continue
 			}
@@ -122,7 +122,7 @@ func (b *Bus) SubscribeFileUploaded(handler func(FileUploadedEvent) error) (*nat
 				_ = msg.Ack()
 				continue
 			}
-			logging.Log.Error().Str("subject", msg.Subject).Str("fileId", evt.FileID).Str("taskId", evt.TaskID).Msg("file uploaded handler failed")
+			logging.Log.Error("file uploaded handler failed", "subject", msg.Subject, "fileId", evt.FileID, "taskId", evt.TaskID)
 			_ = msg.Nak()
 		}
 	}()
@@ -136,12 +136,12 @@ func (b *Bus) SubscribeFileAction(handler func(FileActionEvent) error) (*nats.Su
 	return b.Conn.Subscribe("file_action", func(msg *nats.Msg) {
 		var evt FileActionEvent
 		if err := json.Unmarshal(msg.Data, &evt); err != nil {
-			logging.Log.Error().Err(err).Str("subject", msg.Subject).Msg("failed to decode file action event")
+			logging.Log.Error("failed to decode file action event", "error", err, "subject", msg.Subject)
 			return
 		}
 		if handler != nil {
 			if err := handler(evt); err != nil {
-				logging.Log.Error().Err(err).Str("subject", msg.Subject).Str("fileId", evt.FileID).Str("action", evt.Action).Msg("file action handler failed")
+				logging.Log.Error("file action handler failed", "error", err, "subject", msg.Subject, "fileId", evt.FileID, "action", evt.Action)
 			}
 		}
 	})

@@ -133,14 +133,18 @@ type Base struct {
 	// outbound clients also resolve their [services] targets through Blade;
 	// the configured address remains a fallback until a sibling registers.
 	Discovery struct {
-		Enabled      bool   `toml:"enabled"`
-		Target       string `toml:"target"`
-		Service      string `toml:"service"`
-		InstanceID   string `toml:"instanceId"`
-		HttpEndpoint string `toml:"httpEndpoint"`
-		GrpcEndpoint string `toml:"grpcEndpoint"`
-		LeaseSeconds int    `toml:"leaseSeconds"`
-		Weight       int    `toml:"weight"`
+		Enabled bool   `toml:"enabled"`
+		Target  string `toml:"target"`
+		// RegistrationToken authenticates the registration against Blade's
+		// claim-gated registration endpoint. Empty keeps the endpoint open (fleet
+		// deployments that gate registration another way).
+		RegistrationToken string `toml:"registrationToken"`
+		Service           string `toml:"service"`
+		InstanceID        string `toml:"instanceId"`
+		HttpEndpoint      string `toml:"httpEndpoint"`
+		GrpcEndpoint      string `toml:"grpcEndpoint"`
+		LeaseSeconds      int    `toml:"leaseSeconds"`
+		Weight            int    `toml:"weight"`
 	} `toml:"discovery"`
 
 	Security struct {
@@ -239,6 +243,15 @@ func SetBool(key string, dst *bool) {
 	}
 }
 
+// SetInt64 sets dst from the environment when the variable parses.
+func SetInt64(key string, dst *int64) {
+	if v := os.Getenv(key); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
+			*dst = n
+		}
+	}
+}
+
 // SetInt sets dst from the environment when the variable parses.
 func SetInt(key string, dst *int) {
 	if v := os.Getenv(key); v != "" {
@@ -268,9 +281,18 @@ func SetList(key string, dst *[]string) {
 // the CA bundle, client certificate and key every Blade-facing client
 // presents on the fleet's mTLS listeners.
 func (b *Base) GRPCFiles() grpctls.Files {
+	return b.ClientFiles()
+}
+
+// ClientFiles is the outbound fleet gRPC material from [grpc]: the CA bundle
+// verifies peers and the client certificate satisfies peers enforcing mTLS.
+func (b *Base) ClientFiles() grpctls.Files {
+	if b == nil {
+		return grpctls.Files{}
+	}
 	return grpctls.Files{
-		CAFile:   b.GRPC.CAFile,
-		CertFile: b.GRPC.ClientCertFile,
-		KeyFile:  b.GRPC.ClientKeyFile,
+		CAFile:   strings.TrimSpace(b.GRPC.CAFile),
+		CertFile: strings.TrimSpace(b.GRPC.ClientCertFile),
+		KeyFile:  strings.TrimSpace(b.GRPC.ClientKeyFile),
 	}
 }

@@ -27,22 +27,15 @@ func NewMasterBackend(files *service.FileService, tempDir string) *MasterBackend
 }
 
 func (b *MasterBackend) ResolveS3Credentials(ctx context.Context, accessKey string) (string, *TokenInfo, error) {
-	logging.Log.Debug().
-		Str("accessKeyPrefix", accessKey[:min(8, len(accessKey))]).
-		Int("accessKeyLen", len(accessKey)).
-		Msg("s3: resolving credentials")
+	logging.Log.Debug("s3: resolving credentials", "accessKeyPrefix", accessKey[:min(8, len(accessKey))], "accessKeyLen", len(accessKey))
 
 	var token database.S3Token
 	if err := b.files.DB().Where("access_key = ?", accessKey).First(&token).Error; err != nil {
-		logging.Log.Warn().Err(err).Msg("s3: access key not found in DB")
+		logging.Log.Warn("s3: access key not found in DB", "error", err)
 		return "", nil, fmt.Errorf("invalid access key")
 	}
 
-	logging.Log.Debug().
-		Str("tokenId", token.ID).
-		Str("accountId", token.AccountID.String()).
-		Int("secretKeyLen", len(token.SecretKey)).
-		Msg("s3: token found")
+	logging.Log.Debug("s3: token found", "tokenId", token.ID, "accountId", token.AccountID.String(), "secretKeyLen", len(token.SecretKey))
 
 	now := time.Now()
 	_ = b.files.DB().Model(&token).Update("last_used_at", &now)

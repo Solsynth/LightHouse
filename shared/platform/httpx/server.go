@@ -22,9 +22,20 @@ type Options struct {
 	// requests without a token pass through unauthenticated, handlers that
 	// require auth call RequireAuth.
 	Auth gin.HandlerFunc
+	// Middleware runs on every request after Auth and before /api is built.
+	// A service uses it to annotate the request context for the whole process,
+	// for example Persona's billing attribution.
+	Middleware []gin.HandlerFunc
 	// TrustedProxyHops is how many proxies in front of the service append to
 	// X-Forwarded-For. Used by ClientIP.
 	TrustedProxyHops int
+	// StaticSite serves built SPA files before the auth chain runs. Nil keeps
+	// the service API-only. A fingerprinted asset must not cost a session
+	// lookup, so this middleware is mounted ahead of Auth.
+	StaticSite gin.HandlerFunc
+	// NotFound answers unmatched routes. A service that serves an SPA supplies
+	// the client-side fallback, while API services keep the JSON 404.
+	NotFound gin.HandlerFunc
 }
 
 // Server hosts the HTTP API.
@@ -58,14 +69,23 @@ func New(opts Options) *Server {
 		c.JSON(http.StatusOK, gin.H{"status": "Healthy"})
 	})
 
-	// The auth middleware must be attached to the engine BEFORE the /api group
-	// is created: a gin group snapshots the engine's handler chain when it is
-	// built, so middleware added afterwards would not run for its routes.
+	// The auth and service middleware must be attached to the engine BEFORE the
+	// /api group is created: a gin group snapshots the engine's handler chain
+	// when it is built, so middleware added afterwards would not run for its
+	// routes.
+	if opts.StaticSite != nil {
+		engine.Use(opts.StaticSite)
+	}
 	if opts.Auth != nil {
 		engine.Use(opts.Auth)
 	}
+	engine.Use(opts.Middleware...)
 	api := engine.Group("/api")
 	engine.NoRoute(func(c *gin.Context) {
+		if opts.NotFound != nil {
+			opts.NotFound(c)
+			return
+		}
 		c.JSON(http.StatusNotFound, errs.NotFound("The requested resource was not found."))
 	})
 	return &Server{Engine: engine, api: api, opts: opts}

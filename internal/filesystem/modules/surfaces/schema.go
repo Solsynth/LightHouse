@@ -1,8 +1,9 @@
 package surfaces
 
 import (
+	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/database"
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // IDCore is the module that owns the file-domain tables. It is required: every
@@ -12,8 +13,8 @@ const IDCore = "app.solian.files.core"
 // Core returns the base schema module. Every file, pool, permission and lock
 // table lives here, so a service built without, for example, WebDAV never
 // creates the WebDAV token table.
-func Core() module.Factory {
-	return module.Factory{
+func Core() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDCore,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
@@ -27,6 +28,6 @@ func Core() module.Factory {
 		SQL: []module.SchemaHook{
 			database.MigrateACLAndTree,
 		},
-		New: func() module.Instance { return &instance{} },
+		New: func() module.Instance[core.Services] { return &instance{} },
 	}
 }

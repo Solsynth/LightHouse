@@ -23,14 +23,27 @@ import (
 // transport: http/grpc is plaintext (Blade's h2c gateway), https/grpcs is TLS
 // with CA validation skipped because fleet certificates are self-signed. A bare
 // host:port defaults to TLS, the fleet convention.
-func Dial(target string) (*grpc.ClientConn, error) {
+// Dial creates a client connection for a fleet target. A scheme decides the
+// transport: http/grpc is plaintext (Blade's h2c gateway), https/grpcs is TLS.
+// A bare host:port defaults to TLS, the fleet convention. Without files the
+// TLS path skips CA validation because fleet certificates are self-signed;
+// callers whose peers enforce mutual TLS pass this service's certificate
+// material (config.Base.ClientFiles).
+func Dial(target string, files ...grpctls.Files) (*grpc.ClientConn, error) {
 	address, useTLS := normalize(target, true)
 	if address == "" {
 		return nil, fmt.Errorf("empty gRPC target")
 	}
 	var creds credentials.TransportCredentials
 	if useTLS {
-		creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true})
+		if len(files) > 0 && (files[0].CAFile != "" || files[0].CertFile != "" || files[0].KeyFile != "") {
+			var err error
+			if creds, err = grpctls.Client(files[0]); err != nil {
+				return nil, err
+			}
+		} else {
+			creds = credentials.NewTLS(&tls.Config{MinVersion: tls.VersionTLS12, InsecureSkipVerify: true})
+		}
 	} else {
 		creds = insecure.NewCredentials()
 	}
@@ -89,14 +102,24 @@ type Clients struct {
 
 	// Persona answers stateless AI completions over gRPC.
 	Personality gen.DyPersonalityServiceClient
+	// Persona is an alias of Personality kept for the LightBeam services,
+	// which name the field after the service.
+	Persona gen.DyPersonalityServiceClient
 
-	Ring   gen.DyRingServiceClient
-	Drive  gen.DyFileServiceClient
-	Wallet gen.DyPaymentServiceClient
-	Subs   gen.DySubscriptionServiceClient
-	Merch  gen.DyMerchantServiceClient
-	Dev    gen.DyCustomAppServiceClient
-	Blade  gen.WebSocketServiceClient
+	Ring          gen.DyRingServiceClient
+	Drive         gen.DyFileServiceClient
+	Wallet        gen.DyPaymentServiceClient
+	WalletChecker gen.DyWalletServiceClient
+	Subs          gen.DySubscriptionServiceClient
+	Merch         gen.DyMerchantServiceClient
+	Dev           gen.DyCustomAppServiceClient
+	Blade         gen.WebSocketServiceClient
+
+	// Valve owns workspaces and quota; Flywheel owns blob quota. Only the
+	// LightBeam services consume these.
+	Workspace     gen.DyWorkspaceServiceClient
+	ValveQuota    gen.DyQuotaServiceClient
+	FlywheelQuota gen.DyQuotaServiceClient
 
 	// Sphere is only configured in the Messager service.
 	Posts        gen.DyPostServiceClient
@@ -139,6 +162,32 @@ type Targets struct {
 	TLS grpctls.Files
 }
 
+// FleetOptions switches the client wiring for deployments where some gRPC
+// contracts are served by a different host than the C# fleet assumed. The
+// zero value keeps the Lighthouse wiring.
+type FleetOptions struct {
+	// WalletFromStargate wires the payment/wallet clients from the Stargate
+	// connection instead of the [services.wallet] target: Stargate hosts the
+	// former Passport and Wallet surfaces.
+	WalletFromStargate bool
+	// PresenceFromStargate wires the presence client from the Stargate
+	// connection instead of the [services.pulsar] target.
+	PresenceFromStargate bool
+}
+
+// An Option mutates FleetOptions.
+type Option func(*FleetOptions)
+
+// WithWalletFromStargate wires the wallet clients from Stargate.
+func WithWalletFromStargate() Option {
+	return func(o *FleetOptions) { o.WalletFromStargate = true }
+}
+
+// WithPresenceFromStargate wires the presence client from Stargate.
+func WithPresenceFromStargate() Option {
+	return func(o *FleetOptions) { o.PresenceFromStargate = true }
+}
+
 // New creates clients only for configured targets. Empty targets leave the
 // corresponding client nil, which disables that integration. Use
 // NewWithResolver when Blade discovery is enabled.
@@ -151,7 +200,11 @@ func New(targets Targets) (*Clients, error) {
 // the static target becomes the fallback while a service has no registration.
 // A resolver therefore makes an empty [services] target usable: the service is
 // discovered at connect time instead of being disabled.
-func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, error) {
+func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Option) (*Clients, error) {
+	fleet := &FleetOptions{}
+	for _, apply := range opts {
+		apply(fleet)
+	}
 	clients := &Clients{}
 	if resolver != nil {
 		discovery.RegisterResolver(resolver)
@@ -203,6 +256,17 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 		clients.Profile = gen.NewDyProfileServiceClient(conn)
 		clients.Realm = gen.NewDyRealmServiceClient(conn)
 		clients.DomainBlock = gen.NewDyDomainBlockServiceClient(conn)
+		// Deployments where Stargate hosts the former Passport/Wallet and
+		// presence surfaces wire those clients from this connection.
+		if fleet.PresenceFromStargate {
+			clients.Presence = gen.NewDyPresenceServiceClient(conn)
+		}
+		if fleet.WalletFromStargate {
+			clients.Wallet = gen.NewDyPaymentServiceClient(conn)
+			clients.WalletChecker = gen.NewDyWalletServiceClient(conn)
+			clients.Subs = gen.NewDySubscriptionServiceClient(conn)
+			clients.Merch = gen.NewDyMerchantServiceClient(conn)
+		}
 	}
 	// Pulsar owns live presence activities. Its gRPC listener is h2c inside the
 	// fleet network, so the transport is explicit rather than the TLS default.
@@ -217,6 +281,7 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 		return nil, err
 	} else if conn != nil {
 		clients.Personality = gen.NewDyPersonalityServiceClient(conn)
+		clients.Persona = clients.Personality
 	}
 	if conn, err := dial("ring", targets.Ring, true); err != nil {
 		return nil, err
@@ -231,15 +296,26 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver) (*Clients, e
 		addr    string
 	}{
 		{"metoer", targets.Metoer},
-		{"valve", targets.Valve},
 		{"ideask", targets.Ideask},
-		{"flywheel", targets.Flywheel},
 		{"express", targets.Express},
 		{"elecpostal", targets.Elecpostal},
 	} {
 		if _, err := dial(target.service, target.addr, true); err != nil {
 			return nil, err
 		}
+	}
+	// Valve and Flywheel are dialed separately: besides the rewind client the
+	// LightBeam services consume the workspace and quota clients.
+	if conn, err := dial("valve", targets.Valve, true); err != nil {
+		return nil, err
+	} else if conn != nil {
+		clients.Workspace = gen.NewDyWorkspaceServiceClient(conn)
+		clients.ValveQuota = gen.NewDyQuotaServiceClient(conn)
+	}
+	if conn, err := dial("flywheel", targets.Flywheel, true); err != nil {
+		return nil, err
+	} else if conn != nil {
+		clients.FlywheelQuota = gen.NewDyQuotaServiceClient(conn)
 	}
 	if conn, err := dial("drive", targets.Drive, true); err != nil {
 		return nil, err

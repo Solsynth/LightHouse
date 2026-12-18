@@ -56,11 +56,7 @@ func (l *realtimeListener) offer(pkt Packet) bool {
 	case l.ch <- pkt:
 		return true
 	default:
-		logging.Log.Warn().
-			Str("namespace", l.namespace).
-			Str("appId", l.appID).
-			Str("packetType", pkt.Type).
-			Msg("Dropped realtime packet for a slow SSE listener")
+		logging.Log.Warn("Dropped realtime packet for a slow SSE listener", "namespace", l.namespace, "appId", l.appID, "packetType", pkt.Type)
 		return false
 	}
 }

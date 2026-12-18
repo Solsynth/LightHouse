@@ -49,28 +49,15 @@ func handleAuthSessionRevokedMessage(svc *Service, msg *nats.Msg) {
 
 	var event authSessionRevokedEvent
 	if err := json.Unmarshal(msg.Data, &event); err != nil {
-		logging.Log.Warn().Err(err).Str("subject", msg.Subject).Msg("Failed to decode auth session revoked event")
+		logging.Log.Warn("Failed to decode auth session revoked event", "error", err, "subject", msg.Subject)
 		return
 	}
 
 	disconnected := svc.DisconnectSession("", event.SessionID, event.AccountID, firstNonEmpty(event.DeviceID, event.ClientID), "session logged out; please reconnect")
 	if disconnected == 0 {
-		logging.Log.Debug().
-			Str("subject", msg.Subject).
-			Str("sessionId", strings.TrimSpace(event.SessionID)).
-			Str("accountId", strings.TrimSpace(event.AccountID)).
-			Str("deviceId", strings.TrimSpace(firstNonEmpty(event.DeviceID, event.ClientID))).
-			Msg("Ignored auth session revoked event because no websocket connection matched")
+		logging.Log.Debug("Ignored auth session revoked event because no websocket connection matched", "subject", msg.Subject, "sessionId", strings.TrimSpace(event.SessionID), "accountId", strings.TrimSpace(event.AccountID), "deviceId", strings.TrimSpace(firstNonEmpty(event.DeviceID, event.ClientID)))
 		return
 	}
 
-	logging.Log.Info().
-		Str("subject", msg.Subject).
-		Str("eventId", strings.TrimSpace(event.EventID)).
-		Str("eventType", strings.TrimSpace(event.EventType)).
-		Str("sessionId", strings.TrimSpace(event.SessionID)).
-		Str("accountId", strings.TrimSpace(event.AccountID)).
-		Str("deviceId", strings.TrimSpace(firstNonEmpty(event.DeviceID, event.ClientID))).
-		Int("disconnectCount", disconnected).
-		Msg("Disconnected websocket connections after auth session revocation")
+	logging.Log.Info("Disconnected websocket connections after auth session revocation", "subject", msg.Subject, "eventId", strings.TrimSpace(event.EventID), "eventType", strings.TrimSpace(event.EventType), "sessionId", strings.TrimSpace(event.SessionID), "accountId", strings.TrimSpace(event.AccountID), "deviceId", strings.TrimSpace(firstNonEmpty(event.DeviceID, event.ClientID)), "disconnectCount", disconnected)
 }

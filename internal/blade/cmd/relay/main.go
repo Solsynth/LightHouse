@@ -31,41 +31,38 @@ func main() {
 
 	cfg, err := relay.Load(configPath)
 	if err != nil {
-		logging.Log.Fatal().Err(err).Str("configPath", configPath).Msg("Failed to load relay config")
+		logging.Fatal("Failed to load relay config", "error", err, "configPath", configPath)
 	}
 
 	upstreams := make(map[string]string, len(cfg.Relay.Upstreams))
 	for _, rule := range cfg.Relay.Upstreams {
 		upstreams[rule.SNI] = rule.Target
 	}
-	startLog := logging.Log.Info().
-		Str("configPath", configPath).
-		Str("id", cfg.Relay.ID).
-		Bool("apiEnabled", cfg.Relay.APIOn())
+	args := []any{"configPath", configPath, "id", cfg.Relay.ID, "apiEnabled", cfg.Relay.APIOn()}
 	if cfg.Relay.APIOn() {
-		startLog = startLog.
-			Str("listen", cfg.Relay.Listen).
-			Str("publicAddress", cfg.Relay.PublicAddress()).
-			Interface("upstreams", upstreams).
-			Str("defaultUpstream", cfg.Relay.DefaultUpstream)
+		args = append(args,
+			"listen", cfg.Relay.Listen,
+			"publicAddress", cfg.Relay.PublicAddress(),
+			"upstreams", upstreams,
+			"defaultUpstream", cfg.Relay.DefaultUpstream)
 	}
-	startLog.Msg("Starting Blade relay node")
+	logging.Log.Info("Starting Blade relay node", args...)
 
 	stats := relay.NewStats()
 	var server *relay.Server
 	if cfg.Relay.APIOn() {
 		listener, err := net.Listen("tcp", cfg.Relay.Listen)
 		if err != nil {
-			logging.Log.Fatal().Err(err).Str("listen", cfg.Relay.Listen).Msg("Failed to listen for relay connections")
+			logging.Fatal("Failed to listen for relay connections", "error", err, "listen", cfg.Relay.Listen)
 		}
 		server, err = relay.NewServer(*cfg, stats)
 		if err != nil {
-			logging.Log.Fatal().Err(err).Msg("Failed to build relay server")
+			logging.Fatal("Failed to build relay server", "error", err)
 		}
 		go func() {
-			logging.Log.Info().Str("listen", cfg.Relay.Listen).Msg("Relay is accepting connections")
+			logging.Log.Info("Relay is accepting connections", "listen", cfg.Relay.Listen)
 			if err := server.Serve(listener); err != nil {
-				logging.Log.Fatal().Err(err).Msg("Relay server stopped")
+				logging.Fatal("Relay server stopped", "error", err)
 			}
 		}()
 	}
@@ -74,21 +71,16 @@ func main() {
 	if cfg.Relay.Files.Enabled {
 		fileServer, err = relay.NewFileServer(*cfg, stats)
 		if err != nil {
-			logging.Log.Fatal().Err(err).Msg("Failed to build relay file server")
+			logging.Fatal("Failed to build relay file server", "error", err)
 		}
 		filesListener, err = net.Listen("tcp", cfg.Relay.Files.Listen)
 		if err != nil {
-			logging.Log.Fatal().Err(err).Str("listen", cfg.Relay.Files.Listen).Msg("Failed to listen for file cache requests")
+			logging.Fatal("Failed to listen for file cache requests", "error", err, "listen", cfg.Relay.Files.Listen)
 		}
-		logging.Log.Info().
-			Str("filesListen", cfg.Relay.Files.Listen).
-			Str("filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL).
-			Str("filesOrigin", cfg.Relay.Files.Origin).
-			Str("filesCacheDir", cfg.Relay.Files.CacheDir).
-			Msg("Relay file cache is accepting requests")
+		logging.Log.Info("Relay file cache is accepting requests", "filesListen", cfg.Relay.Files.Listen, "filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL, "filesOrigin", cfg.Relay.Files.Origin, "filesCacheDir", cfg.Relay.Files.CacheDir)
 		go func() {
 			if err := fileServer.Serve(filesListener); err != nil {
-				logging.Log.Fatal().Err(err).Msg("Relay file server stopped")
+				logging.Fatal("Relay file server stopped", "error", err)
 			}
 		}()
 	}
@@ -108,7 +100,7 @@ func main() {
 		}
 		registration, err = relay.NewRegistration(*cfg, health)
 		if err != nil {
-			logging.Log.Fatal().Err(err).Str("url", cfg.Discovery.URL).Msg("Failed to build the discovery client")
+			logging.Fatal("Failed to build the discovery client", "error", err, "url", cfg.Discovery.URL)
 		}
 		registration.SetMetrics(func() relay.RelayMetrics {
 			metrics := relay.RelayMetrics{
@@ -122,19 +114,16 @@ func main() {
 			return metrics
 		})
 		go registration.Run(ctx)
-		logging.Log.Info().
-			Str("url", cfg.Discovery.URL).
-			Str("instance", cfg.Relay.ID).
-			Msg("Announcing this relay to the Blade catalog over the public entry")
+		logging.Log.Info("Announcing this relay to the Blade catalog over the public entry", "url", cfg.Discovery.URL, "instance", cfg.Relay.ID)
 	} else {
-		logging.Log.Warn().Msg("Relay discovery is disabled; this relay will not be listed by Blade")
+		logging.Log.Warn("Relay discovery is disabled; this relay will not be listed by Blade")
 	}
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
 
-	logging.Log.Info().Msg("Shutting down relay...")
+	logging.Log.Info("Shutting down relay...")
 
 	shutdownCtx, cancelShutdown := context.WithTimeout(context.Background(), shutdownTimeout)
 	defer cancelShutdown()
@@ -144,26 +133,21 @@ func main() {
 	cancel()
 	if server != nil {
 		if err := server.Shutdown(shutdownCtx); err != nil {
-			logging.Log.Warn().Err(err).Msg("Relay server shutdown was incomplete")
+			logging.Log.Warn("Relay server shutdown was incomplete", "error", err)
 		}
 	}
 	if fileServer != nil {
 		if err := fileServer.Shutdown(shutdownCtx); err != nil {
-			logging.Log.Warn().Err(err).Msg("Relay file server shutdown was incomplete")
+			logging.Log.Warn("Relay file server shutdown was incomplete", "error", err)
 		}
-		logging.Log.Info().
-			Str("filesListen", cfg.Relay.Files.Listen).
-			Str("filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL).
-			Str("filesOrigin", cfg.Relay.Files.Origin).
-			Str("filesCacheDir", cfg.Relay.Files.CacheDir).
-			Msg("Relay file cache stopped")
+		logging.Log.Info("Relay file cache stopped", "filesListen", cfg.Relay.Files.Listen, "filesPublicBaseUrl", cfg.Relay.Files.PublicBaseURL, "filesOrigin", cfg.Relay.Files.Origin, "filesCacheDir", cfg.Relay.Files.CacheDir)
 	}
 	if registration != nil {
 		registration.Deregister(shutdownCtx)
 	}
 
 	writeCounters(stats)
-	logging.Log.Info().Msg("Relay exited")
+	logging.Log.Info("Relay exited")
 }
 
 // logCounters writes one counter snapshot now and then one per statsLogInterval
@@ -186,25 +170,5 @@ func logCounters(ctx context.Context, stats *relay.Stats) {
 // writeCounters emits the current counters as one log line.
 func writeCounters(stats *relay.Stats) {
 	snapshot := stats.Snapshot()
-	logging.Log.Info().
-		Int64("active", snapshot.Active).
-		Int64("accepted", snapshot.Accepted).
-		Int64("rejected", snapshot.Rejected).
-		Int64("sniRejects", snapshot.SNIRejects).
-		Int64("dialErrors", snapshot.DialErrors).
-		Int64("bytesUp", snapshot.BytesUp).
-		Int64("bytesDown", snapshot.BytesDown).
-		Int64("fileHits", snapshot.FileHits).
-		Int64("fileMisses", snapshot.FileMisses).
-		Int64("fileStored", snapshot.FileStored).
-		Int64("fileBytes", snapshot.FileBytes).
-		Int64("fileErrors", snapshot.FileErrors).
-		Int64("proxyHits", snapshot.ProxyHits).
-		Int64("proxyMisses", snapshot.ProxyMisses).
-		Int64("proxyStored", snapshot.ProxyStored).
-		Int64("proxyBytes", snapshot.ProxyBytes).
-		Int64("proxyErrors", snapshot.ProxyErrors).
-		Int64("proxyRejects", snapshot.ProxyRejects).
-		Int64("uptimeSeconds", stats.UptimeSeconds()).
-		Msg("Relay counters")
+	logging.Log.Info("Relay counters", "active", snapshot.Active, "accepted", snapshot.Accepted, "rejected", snapshot.Rejected, "sniRejects", snapshot.SNIRejects, "dialErrors", snapshot.DialErrors, "bytesUp", snapshot.BytesUp, "bytesDown", snapshot.BytesDown, "fileHits", snapshot.FileHits, "fileMisses", snapshot.FileMisses, "fileStored", snapshot.FileStored, "fileBytes", snapshot.FileBytes, "fileErrors", snapshot.FileErrors, "proxyHits", snapshot.ProxyHits, "proxyMisses", snapshot.ProxyMisses, "proxyStored", snapshot.ProxyStored, "proxyBytes", snapshot.ProxyBytes, "proxyErrors", snapshot.ProxyErrors, "proxyRejects", snapshot.ProxyRejects, "uptimeSeconds", stats.UptimeSeconds())
 }

@@ -12,9 +12,9 @@ import (
 	"src.solsynth.dev/sosys/filesystem/config"
 	"src.solsynth.dev/sosys/filesystem/core"
 	"src.solsynth.dev/sosys/filesystem/logging"
-	"src.solsynth.dev/sosys/filesystem/module"
 	"src.solsynth.dev/sosys/filesystem/service"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // ModuleID is the auth module's registry ID.
@@ -23,8 +23,8 @@ const ModuleID = "app.solian.files.auth"
 // Factory returns the compiled module descriptor. It is Required: DysonFS is
 // useless without an identity, and the module always resolves one — either
 // from Stargate or synthesized from configuration.
-func Factory() module.Factory {
-	return module.Factory{
+func Factory() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             ModuleID,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
@@ -33,7 +33,7 @@ func Factory() module.Factory {
 			"auth", "auth.token", "auth.session", "auth.synthesized",
 			"auth.webdav-token", "auth.permissions",
 		},
-		New: func() module.Instance { return &instance{} },
+		New: func() module.Instance[core.Services] { return &instance{} },
 	}
 }
 
@@ -87,10 +87,7 @@ func (i *instance) Prepare(_ context.Context, services *core.Services) ([]gin.Ha
 		// No permission provider: every RequireAccountPermission call allows.
 		services.Files.SetPermissionChecker(nil)
 		services.SetAuthenticator(i.middleware.Handler())
-		logging.Log.Info().
-			Str("accountId", identity.ID).
-			Bool("superuser", identity.Superuser).
-			Msg("auth provider absent; every request resolves to the synthesized account")
+		logging.Log.Info("auth provider absent; every request resolves to the synthesized account", "accountId", identity.ID, "superuser", identity.Superuser)
 	} else {
 		authenticator, err := dyauth.NewGrpcTokenAuthenticator(dyauth.GrpcAuthDialConfig{
 			Target:        cfg.Auth.Target,
@@ -118,7 +115,7 @@ func (i *instance) Prepare(_ context.Context, services *core.Services) ([]gin.Ha
 			return nil, err
 		}
 		i.conns = conns
-		logging.Log.Info().Str("target", cfg.Auth.Target).Bool("useTLS", cfg.Auth.UseTLS).Msg("auth client enabled")
+		logging.Log.Info("auth client enabled", "target", cfg.Auth.Target, "useTLS", cfg.Auth.UseTLS)
 	}
 
 	chain := []gin.HandlerFunc{i.middleware.Handler()}
@@ -132,7 +129,7 @@ func (i *instance) Prepare(_ context.Context, services *core.Services) ([]gin.Ha
 
 // Configure has nothing left to do; Prepare owns provider construction so the
 // identity exists before any route is registered.
-func (i *instance) Configure(_ context.Context, _ *module.Host) error { return nil }
+func (i *instance) Configure(_ context.Context, _ *module.Host[core.Services]) error { return nil }
 
 func (i *instance) Stop(context.Context) error {
 	i.conns.close()

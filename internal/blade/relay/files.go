@@ -309,7 +309,7 @@ func (f *FileServer) fetchAndServe(w http.ResponseWriter, r *http.Request, strip
 	case response.StatusCode == http.StatusNotModified && hasStale:
 		expiresAt := f.expiresAt(response.Header, time.Now())
 		if err := f.cache.refresh(key, expiresAt); err != nil && !errors.Is(err, errCacheEntryNotFound) {
-			logging.Log.Debug().Err(err).Str("key", key).Msg("Relay cache refresh failed")
+			logging.Log.Debug("Relay cache refresh failed", "error", err, "key", key)
 		}
 		if refreshed, ok := f.cache.get(key); ok {
 			stale = refreshed
@@ -431,7 +431,7 @@ func (f *FileServer) storeOrStream(w http.ResponseWriter, response *http.Respons
 	}
 
 	if err := f.cache.put(key, meta, tempPath); err != nil {
-		logging.Log.Debug().Err(err).Str("key", key).Msg("Relay cache store failed")
+		logging.Log.Debug("Relay cache store failed", "error", err, "key", key)
 		f.stats.FileErrors.Add(1)
 		return
 	}

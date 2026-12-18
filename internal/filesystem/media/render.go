@@ -136,7 +136,7 @@ func (s *Service) Render(ctx context.Context, resolver SourceResolver, file *dat
 		if err := s.cache.Put(ctx, key, out, contentTypeFor(format)); err != nil {
 			// A failed put leaves the cache cold; the redirect still serves once
 			// the next request re-renders, so the error is not fatal.
-			logging.Log.Error().Err(err).Str("key", key).Msg("media s3 cache put failed")
+			logging.Log.Error("media s3 cache put failed", "error", err, "key", key)
 		}
 		return &Result{ContentType: contentTypeFor(format), Ext: extFor(format), ETag: key, FromCache: false, Redirect: true}, nil
 	}
@@ -159,7 +159,7 @@ func (s *Service) Render(ctx context.Context, resolver SourceResolver, file *dat
 
 	if err := s.cache.Put(ctx, key, out, contentTypeFor(format)); err != nil {
 		// Cache failures never fail the response; the derivative is still valid.
-		logging.Log.Error().Err(err).Str("key", key).Msg("media cache put failed")
+		logging.Log.Error("media cache put failed", "error", err, "key", key)
 	}
 
 	return &Result{

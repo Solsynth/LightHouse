@@ -94,12 +94,7 @@ func (f *NatsForwarder) Forward(_ context.Context, account *gen.DyAccount, devic
 		return fmt.Errorf("publish to nats subject %s: %w", subject, err)
 	}
 
-	logging.Log.Debug().
-		Str("subject", subject).
-		Str("endpoint", endpoint).
-		Str("accountId", account.GetId()).
-		Str("deviceId", deviceID).
-		Msg("Forwarded websocket packet")
+	logging.Log.Debug("Forwarded websocket packet", "subject", subject, "endpoint", endpoint, "accountId", account.GetId(), "deviceId", deviceID)
 
 	return nil
 }
@@ -140,14 +135,11 @@ func (f *NatsForwarder) publishConnectionEvent(_ context.Context, eventType stri
 		return fmt.Errorf("publish to nats subject %s: %w", subject, err)
 	}
 
-	log := logging.Log.Debug().
-		Str("subject", subject).
-		Str("accountId", accountID).
-		Str("deviceId", deviceID)
+	args := []any{"subject", subject, "accountId", accountID, "deviceId", deviceID}
 	if eventType == "disconnected" {
-		log = log.Bool("isOffline", isOffline)
+		args = append(args, "isOffline", isOffline)
 	}
-	log.Msg("Published websocket connection event")
+	logging.Log.Debug("Published websocket connection event", args...)
 
 	return nil
 }

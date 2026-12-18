@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/gin-gonic/gin"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 // RegisterRoutes mounts every HTTP surface for handler tests that exercise
@@ -26,5 +28,5 @@ func RegisterRoutes(r *gin.Engine, d Deps) {
 	if d.Wopi != nil {
 		RegisterWOPIRoutes(r, d)
 	}
-	r.NoRoute(func(c *gin.Context) { c.JSON(http.StatusNotFound, gin.H{"error": "not found"}) })
+	r.NoRoute(func(c *gin.Context) { httpx.Fail(c, errs.New("NOT_FOUND", "not found", http.StatusNotFound)) })
 }

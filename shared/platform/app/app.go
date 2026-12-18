@@ -75,6 +75,18 @@ type Options[C any] struct {
 	Build func(ctx context.Context, env *Env) (*C, error)
 	// RegisterCore wires the service's core gRPC services and extra routes.
 	RegisterCore func(ctx context.Context, host *module.Host[C]) error
+	// Middleware is installed on the HTTP engine before routes are registered.
+	// Services use it for request-scoped context every handler relies on.
+	Middleware []gin.HandlerFunc
+	// StaticSite serves a built SPA ahead of the auth chain.
+	StaticSite gin.HandlerFunc
+	// NotFound answers unmatched non-API paths for a service that hosts an SPA.
+	NotFound gin.HandlerFunc
+	// Fleet switches the outbound gRPC client wiring for deployments whose
+	// topology differs from the C# fleet's (see grpcclient.FleetOptions).
+	Fleet grpcclient.FleetOptions
+	// NATSClientName overrides the NATS connection name (default "lighthouse").
+	NATSClientName string
 }
 
 type modulesResponse struct {
@@ -132,7 +144,11 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 		rc, _ = redisclient.Connect(ctx, "", "", 0)
 	}
 
-	nc, err := eventbus.Connect(base.NATS.Target, base.NATS.WebsocketPushSubject, base.NATS.WebsocketPushStream, log)
+	natsOpts := []eventbus.ConnectOption(nil)
+	if name := strings.TrimSpace(opts.NATSClientName); name != "" {
+		natsOpts = []eventbus.ConnectOption{eventbus.WithClientName(name)}
+	}
+	nc, err := eventbus.Connect(base.NATS.Target, base.NATS.WebsocketPushSubject, base.NATS.WebsocketPushStream, log, natsOpts...)
 	if err != nil {
 		log.Warn("nats unavailable; events disabled", "error", err)
 		nc, _ = eventbus.Connect("", "", "", log)
@@ -160,6 +176,13 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 		}
 	}
 
+	var clientOpts []grpcclient.Option
+	if fleet := opts.Fleet; fleet.WalletFromStargate {
+		clientOpts = append(clientOpts, grpcclient.WithWalletFromStargate())
+	}
+	if fleet := opts.Fleet; fleet.PresenceFromStargate {
+		clientOpts = append(clientOpts, grpcclient.WithPresenceFromStargate())
+	}
 	clients, err := grpcclient.NewWithResolver(grpcclient.Targets{
 		Stargate:   base.Services.Stargate.GRPC,
 		Pulsar:     base.Services.Pulsar.GRPC,
@@ -178,7 +201,7 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 		Develop:    base.Services.Develop.GRPC,
 		Blade:      base.Services.Blade.GRPC,
 		TLS:        grpcTLS,
-	}, discoveryResolver)
+	}, discoveryResolver, clientOpts...)
 	if err != nil {
 		return err
 	}
@@ -219,7 +242,10 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 	srv := httpx.New(httpx.Options{
 		Log:              log,
 		Auth:             authenticator.Middleware(),
+		Middleware:       opts.Middleware,
 		TrustedProxyHops: base.Security.TrustedProxyHops,
+		StaticSite:       opts.StaticSite,
+		NotFound:         opts.NotFound,
 	})
 
 	grpcOpts := []grpc.ServerOption{
@@ -298,12 +324,13 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 	var discoveryReg *discovery.Registration
 	if base.Discovery.Enabled && strings.TrimSpace(base.Discovery.Target) != "" {
 		discoveryOpts := discovery.Options{
-			Service:      base.Discovery.Service,
-			InstanceID:   base.Discovery.InstanceID,
-			HttpEndpoint: base.Discovery.HttpEndpoint,
-			GrpcEndpoint: base.Discovery.GrpcEndpoint,
-			LeaseSeconds: base.Discovery.LeaseSeconds,
-			Weight:       base.Discovery.Weight,
+			Service:           base.Discovery.Service,
+			InstanceID:        base.Discovery.InstanceID,
+			HttpEndpoint:      base.Discovery.HttpEndpoint,
+			GrpcEndpoint:      base.Discovery.GrpcEndpoint,
+			RegistrationToken: base.Discovery.RegistrationToken,
+			LeaseSeconds:      base.Discovery.LeaseSeconds,
+			Weight:            base.Discovery.Weight,
 		}
 		if discoveryOpts.InstanceID == "" {
 			discoveryOpts.InstanceID = uuid.NewString()
@@ -395,6 +422,10 @@ func serviceFallbacks(base *config.Base) map[string]string {
 		"wallet":   base.Services.Wallet.GRPC,
 		"develop":  base.Services.Develop.GRPC,
 		"blade":    bladeTarget,
+		// LightBeam services also resolve these names through Blade.
+		"valve":    base.Services.Valve.GRPC,
+		"ideask":   base.Services.Ideask.GRPC,
+		"flywheel": base.Services.Flywheel.GRPC,
 	}
 }
 

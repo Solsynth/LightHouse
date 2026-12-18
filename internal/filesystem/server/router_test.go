@@ -70,8 +70,8 @@ func TestHostServesSPAAndKeepsAPI404(t *testing.T) {
 		{target: "/", wantStatus: http.StatusOK, wantBody: "console", wantContent: "text/html"},
 		{target: "/drive/folder/01ABC", wantStatus: http.StatusOK, wantBody: "console", wantContent: "text/html"},
 		{target: "/assets/index-abc.js", wantStatus: http.StatusOK, wantBody: "console.log", wantContent: "javascript"},
-		{target: "/api/unknown", wantStatus: http.StatusNotFound, wantBody: `"error":"not found"`, wantContent: "application/json"},
-		{target: "/wopi/unknown", wantStatus: http.StatusNotFound, wantBody: `"error":"not found"`, wantContent: "application/json"},
+		{target: "/api/unknown", wantStatus: http.StatusNotFound, wantBody: `"code":"NOT_FOUND"`, wantContent: "application/json"},
+		{target: "/wopi/unknown", wantStatus: http.StatusNotFound, wantBody: `"code":"NOT_FOUND"`, wantContent: "application/json"},
 		{target: "/assets/missing.js", wantStatus: http.StatusNotFound, wantContent: "text/plain"},
 	}
 	for _, tt := range tests {

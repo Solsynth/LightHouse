@@ -1908,14 +1908,21 @@ func TestPrepareDirectUploadMultipartFallsBackToProxied(t *testing.T) {
 		t.Fatalf("status = %d, want 400, body = %s", w.Code, w.Body.String())
 	}
 	var resp struct {
-		Error      string `json:"error"`
-		UseProxied bool   `json:"use_proxied_upload"`
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Status  int    `json:"status"`
+		Meta    struct {
+			UseProxied bool `json:"use_proxied_upload"`
+		} `json:"meta"`
 	}
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("decode prepare response: %v", err)
 	}
-	if !resp.UseProxied {
-		t.Fatalf("prepare response = %+v, want use_proxied_upload = true", resp)
+	if resp.Code != "BAD_REQUEST" || resp.Status != http.StatusBadRequest {
+		t.Fatalf("prepare response = %+v, want BAD_REQUEST/400", resp)
+	}
+	if !resp.Meta.UseProxied {
+		t.Fatalf("prepare response = %+v, want meta.use_proxied_upload = true", resp)
 	}
 }
 

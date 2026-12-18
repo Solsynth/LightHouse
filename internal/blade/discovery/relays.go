@@ -138,10 +138,7 @@ func projectRelay(instance *gen.DyServiceInstance) (Relay, bool) {
 	}
 	relay.API = hasTCP && instance.GetMetadata()[metadataAPIEnabled] != "false"
 	if !relay.API && relay.Files == nil {
-		logging.Log.Debug().
-			Str("instance", instance.GetInstanceId()).
-			Str("tcp", Endpoint(instance, "tcp")).
-			Msg("Skipping relay instance with neither an API nor a file endpoint")
+		logging.Log.Debug("Skipping relay instance with neither an API nor a file endpoint", "instance", instance.GetInstanceId(), "tcp", Endpoint(instance, "tcp"))
 		return Relay{}, false
 	}
 	return relay, true

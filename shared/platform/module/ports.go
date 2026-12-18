@@ -33,6 +33,9 @@ func NewPortRegistry() *PortRegistry {
 // port; Resolve applies [ports] selection and the feature-over-integration
 // default.
 func (r *PortRegistry) Provide(id PortID, provider Provider) {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.providers[id] = append(r.providers[id], provider)
@@ -40,6 +43,9 @@ func (r *PortRegistry) Provide(id PortID, provider Provider) {
 
 // Select applies explicit [ports] choices (port -> module ID).
 func (r *PortRegistry) Select(selection map[string]string) {
+	if r == nil {
+		return
+	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for rawPort, moduleID := range selection {
@@ -49,6 +55,9 @@ func (r *PortRegistry) Select(selection map[string]string) {
 
 // Has reports whether at least one provider exists for the port.
 func (r *PortRegistry) Has(id PortID) bool {
+	if r == nil {
+		return false
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	return len(r.providers[id]) > 0
@@ -56,6 +65,9 @@ func (r *PortRegistry) Has(id PortID) bool {
 
 // Resolve returns the active provider for a port.
 func (r *PortRegistry) Resolve(id PortID) (Provider, error) {
+	if r == nil {
+		return Provider{}, fmt.Errorf("no provider registered for port %q", id)
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	providers := r.providers[id]
@@ -119,4 +131,39 @@ func Get[T any](registry *PortRegistry, id PortID) (T, bool) {
 		return zero, false
 	}
 	return value, true
+}
+
+// Providers returns every implementation registered for a port, ordered by
+// module ID. Modules that must reach all providers of a port (a sync
+// dispatcher) use this instead of Resolve.
+func (r *PortRegistry) Providers(id PortID) []Provider {
+	if r == nil {
+		return nil
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	out := make([]Provider, len(r.providers[id]))
+	copy(out, r.providers[id])
+	sort.SliceStable(out, func(i, j int) bool { return out[i].ModuleID < out[j].ModuleID })
+	return out
+}
+
+// Select resolves a named provider for a port. A dispatcher uses it to reach
+// the adapter a connection names, bypassing [ports] selection.
+func Select[T any](registry *PortRegistry, id PortID, moduleID string) (T, bool) {
+	var zero T
+	if registry == nil {
+		return zero, false
+	}
+	for _, provider := range registry.Providers(id) {
+		if provider.ModuleID != moduleID {
+			continue
+		}
+		value, ok := provider.Impl.(T)
+		if !ok {
+			return zero, false
+		}
+		return value, true
+	}
+	return zero, false
 }

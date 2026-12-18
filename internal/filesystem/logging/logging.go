@@ -1,29 +1,32 @@
 package logging
 
 import (
+	"log/slog"
 	"os"
 	"strings"
-	"time"
-
-	"github.com/rs/zerolog"
 )
 
-var Log zerolog.Logger
+var Log = slog.New(slog.DiscardHandler)
 
 func Init(pretty bool) {
-	level := zerolog.InfoLevel
-	if envLevel := os.Getenv("LOG_LEVEL"); envLevel != "" {
-		if parsed, err := zerolog.ParseLevel(strings.ToLower(envLevel)); err == nil {
-			level = parsed
-		}
+	level := slog.LevelInfo
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("LOG_LEVEL"))) {
+	case "debug":
+		level = slog.LevelDebug
+	case "info":
+		level = slog.LevelInfo
+	case "warn":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
 	}
 
-	zerolog.SetGlobalLevel(level)
-
+	opts := &slog.HandlerOptions{AddSource: true, Level: level}
+	var handler slog.Handler
 	if pretty {
-		Log = zerolog.New(zerolog.ConsoleWriter{Out: os.Stdout, TimeFormat: time.RFC3339}).With().Timestamp().Caller().Logger()
-		return
+		handler = slog.NewTextHandler(os.Stdout, opts)
+	} else {
+		handler = slog.NewJSONHandler(os.Stdout, opts)
 	}
-
-	Log = zerolog.New(os.Stdout).With().Timestamp().Caller().Logger()
+	Log = slog.New(handler)
 }

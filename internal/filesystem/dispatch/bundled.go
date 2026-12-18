@@ -42,12 +42,12 @@ func (d *Bundled) PublishFileUploaded(ctx context.Context, evt eventbus.FileUplo
 	if len(d.workers) == 0 {
 		return fmt.Errorf("bundled dispatcher has no workers")
 	}
-	logging.Log.Info().Str("fileId", evt.FileID).Str("taskId", evt.TaskID).Int("workers", len(d.workers)).Msg("bundled upload processing dispatched")
+	logging.Log.Info("bundled upload processing dispatched", "fileId", evt.FileID, "taskId", evt.TaskID, "workers", len(d.workers))
 	_ = ctx
 	select {
 	case d.uploadQueue <- evt:
 	default:
-		logging.Log.Warn().Str("fileId", evt.FileID).Str("taskId", evt.TaskID).Int("queueSize", cap(d.uploadQueue)).Msg("bundled upload queue saturated, applying backpressure")
+		logging.Log.Warn("bundled upload queue saturated, applying backpressure", "fileId", evt.FileID, "taskId", evt.TaskID, "queueSize", cap(d.uploadQueue))
 		d.uploadQueue <- evt
 	}
 	return nil
@@ -60,7 +60,7 @@ func (d *Bundled) PublishFileAction(_ context.Context, evt eventbus.FileActionEv
 	select {
 	case d.actionQueue <- evt:
 	default:
-		logging.Log.Warn().Str("fileId", evt.FileID).Str("action", evt.Action).Int("queueSize", cap(d.actionQueue)).Msg("bundled action queue saturated, applying backpressure")
+		logging.Log.Warn("bundled action queue saturated, applying backpressure", "fileId", evt.FileID, "action", evt.Action, "queueSize", cap(d.actionQueue))
 		d.actionQueue <- evt
 	}
 	return nil
@@ -73,7 +73,7 @@ func (d *Bundled) PublishFileMetadataUpdated(_ context.Context, _ eventbus.FileM
 func (d *Bundled) runUploadWorker(w *worker.Worker) {
 	for evt := range d.uploadQueue {
 		if err := w.ProcessUploadedFile(context.Background(), evt); err != nil {
-			logging.Log.Error().Err(err).Str("fileId", evt.FileID).Str("taskId", evt.TaskID).Msg("bundled upload processing failed")
+			logging.Log.Error("bundled upload processing failed", "error", err, "fileId", evt.FileID, "taskId", evt.TaskID)
 		}
 	}
 }
@@ -81,7 +81,7 @@ func (d *Bundled) runUploadWorker(w *worker.Worker) {
 func (d *Bundled) runActionWorker(w *worker.Worker) {
 	for evt := range d.actionQueue {
 		if err := w.HandleFileAction(evt); err != nil {
-			logging.Log.Error().Err(err).Str("fileId", evt.FileID).Str("action", evt.Action).Msg("bundled file action failed")
+			logging.Log.Error("bundled file action failed", "error", err, "fileId", evt.FileID, "action", evt.Action)
 		}
 	}
 }

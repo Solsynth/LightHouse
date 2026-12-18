@@ -2,12 +2,12 @@ package auth
 
 import (
 	"net/http"
+	"src.solsynth.dev/sosys/filesystem/logging"
 	"strings"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/oklog/ulid/v2"
-	"github.com/rs/zerolog/log"
 	"golang.org/x/crypto/bcrypt"
 
 	"src.solsynth.dev/sosys/filesystem/database"
@@ -62,7 +62,7 @@ func AuthenticateWebDAV(r *http.Request, files *service.FileService) (string, bo
 		return accountID, true
 	}
 
-	log.Warn().Str("username", username).Msg("webdav: token authentication failed")
+	logging.Log.Warn("webdav: token authentication failed", "username", username)
 	return "", false
 }
 
@@ -100,10 +100,7 @@ func markTokenUsed(files *service.FileService, token *database.WebDAVToken) {
 	}
 	now := time.Now()
 	_ = files.DB().Model(token).Update("last_used_at", &now)
-	log.Info().
-		Str("accountId", token.AccountID.String()).
-		Str("tokenId", token.ID).
-		Msg("webdav: authenticated via token")
+	logging.Log.Info("webdav: authenticated via token", "accountId", token.AccountID.String(), "tokenId", token.ID)
 }
 
 func isLikelyWebDAVTokenID(value string) bool {

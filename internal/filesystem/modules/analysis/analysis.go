@@ -7,7 +7,8 @@ package analysis
 import (
 	"context"
 
-	"src.solsynth.dev/sosys/filesystem/module"
+	"src.solsynth.dev/sosys/filesystem/core"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // Module IDs.
@@ -25,48 +26,52 @@ type kindModule struct {
 }
 
 // Image returns the image analysis module.
-func Image() module.Factory { return factory(IDImage, "image", "Image dimensions, EXIF and blurhash") }
+func Image() module.Factory[core.Services] {
+	return factory(IDImage, "image", "Image dimensions, EXIF and blurhash")
+}
 
 // Video returns the video analysis module.
-func Video() module.Factory {
+func Video() module.Factory[core.Services] {
 	return factory(IDVideo, "video", "Video probe, dimensions and aspect ratio")
 }
 
 // Audio returns the audio analysis module.
-func Audio() module.Factory { return factory(IDAudio, "audio", "Audio probe and stream metadata") }
+func Audio() module.Factory[core.Services] {
+	return factory(IDAudio, "audio", "Audio probe and stream metadata")
+}
 
 // Reanalysis returns the background reanalysis module. It owns the queue that
 // re-derives metadata for client-assisted uploads; without it the queue never
 // runs, so client-supplied metadata stays as uploaded.
-func Reanalysis() module.Factory {
-	return module.Factory{
+func Reanalysis() module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             IDReanalyze,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"analysis.reanalysis", "analysis.queue"},
-		New: func() module.Instance {
+		New: func() module.Instance[core.Services] {
 			return &reanalysisInstance{}
 		},
 	}
 }
 
-func factory(id, kind, description string) module.Factory {
-	return module.Factory{
+func factory(id, kind, description string) module.Factory[core.Services] {
+	return module.Factory[core.Services]{
 		ID:             id,
 		Kind:           module.KindFeature,
 		DefaultEnabled: true,
 		Capabilities:   []string{"analysis", "analysis." + kind},
-		New: func() module.Instance {
+		New: func() module.Instance[core.Services] {
 			return &kindModule{id: id, kind: kind}
 		},
 	}
 }
 
-func (m *kindModule) Configure(_ context.Context, host *module.Host) error {
+func (m *kindModule) Configure(_ context.Context, host *module.Host[core.Services]) error {
 	// The app builds one registry and hands it to the worker as well; enabling
 	// a kind here mutates that same instance.
 	host.Core.Analysis.Enable(m.kind)
-	host.Log.Info().Str("module", m.id).Str("kind", m.kind).Msg("analysis kind enabled")
+	host.Log.Info("analysis kind enabled", "module", m.id, "kind", m.kind)
 	return nil
 }
 
@@ -74,8 +79,8 @@ func (m *kindModule) Stop(context.Context) error { return nil }
 
 type reanalysisInstance struct{}
 
-func (r *reanalysisInstance) Configure(_ context.Context, host *module.Host) error {
-	host.Log.Info().Msg("analysis reanalysis queue enabled")
+func (r *reanalysisInstance) Configure(_ context.Context, host *module.Host[core.Services]) error {
+	host.Log.Info("analysis reanalysis queue enabled")
 	return nil
 }
 
