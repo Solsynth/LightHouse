@@ -133,10 +133,10 @@ func (s *service) handleMarkUninterested(c *gin.Context) {
 	}
 	kind, ok := parseDiscoveryTargetKind(request.Kind)
 	if !ok {
-		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected publisher, realm, or account.")
+		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected post, publisher, realm, or account.")
 		return
 	}
-	referenceID, ok := parseBodyUUID(c, request.ReferenceID, "referenceId")
+	referenceID, ok := parseBodyUUID(c, request.referenceID(), "referenceId")
 	if !ok {
 		return
 	}
@@ -154,18 +154,40 @@ func (s *service) handleMarkUninterested(c *gin.Context) {
 }
 
 // handleRemoveUninterested serves DELETE /api/timeline/discovery/uninterested.
+// The original API takes query parameters while the Island client sends the
+// same discoveryPreferenceRequest body it used to mark the target, so both
+// shapes are accepted.
 func (s *service) handleRemoveUninterested(c *gin.Context) {
 	user := authn.CurrentUser(c)
 	if user == nil {
 		httpx.Unauthorized(c)
 		return
 	}
-	kind, ok := parseDiscoveryTargetKind(c.Query("kind"))
+	kindRaw := c.Query("kind")
+	referenceRaw := c.Query("referenceId")
+	if referenceRaw == "" {
+		referenceRaw = c.Query("reference_id")
+	}
+	fromQuery := kindRaw != "" || referenceRaw != ""
+	if !fromQuery && c.Request.Body != nil && c.Request.ContentLength != 0 {
+		var request discoveryPreferenceRequest
+		if !httpx.BindJSON(c, &request) {
+			return
+		}
+		kindRaw = request.Kind
+		referenceRaw = request.referenceID()
+	}
+	kind, ok := parseDiscoveryTargetKind(kindRaw)
 	if !ok {
-		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected publisher, realm, or account.")
+		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected post, publisher, realm, or account.")
 		return
 	}
-	referenceID, ok := parseQueryUUID(c, c.Query("referenceId"), "referenceId")
+	var referenceID uuid.UUID
+	if fromQuery {
+		referenceID, ok = parseQueryUUID(c, referenceRaw, "referenceId")
+	} else {
+		referenceID, ok = parseBodyUUID(c, referenceRaw, "referenceId")
+	}
 	if !ok {
 		return
 	}
@@ -203,10 +225,10 @@ func (s *service) handleFeedback(c *gin.Context) {
 		return
 	}
 	if !isSupportedFeedbackKind(request.Kind) {
-		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected post, publisher, collection, tag, or category.")
+		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected post, account, realm, publisher, collection, tag, or category.")
 		return
 	}
-	referenceID, ok := parseBodyUUID(c, request.ReferenceID, "referenceId")
+	referenceID, ok := parseBodyUUID(c, request.referenceID(), "referenceId")
 	if !ok {
 		return
 	}
@@ -246,7 +268,7 @@ func (s *service) handleAdjustWeight(c *gin.Context) {
 		httpx.BadRequest(c, "DISCOVERY_INVALID_KIND", "Invalid kind. Expected publisher, collection, tag, or category.")
 		return
 	}
-	referenceID, ok := parseBodyUUID(c, request.ReferenceID, "referenceId")
+	referenceID, ok := parseBodyUUID(c, request.referenceID(), "referenceId")
 	if !ok {
 		return
 	}
@@ -330,7 +352,7 @@ func parseQueryUUID(c *gin.Context, raw, field string) (uuid.UUID, bool) {
 // isSupportedFeedbackKind mirrors the controller helper.
 func isSupportedFeedbackKind(raw string) bool {
 	switch normalizeKind(raw) {
-	case "post", "publisher", "collection", "tag", "category":
+	case "post", "account", "realm", "publisher", "collection", "tag", "category":
 		return true
 	default:
 		return false

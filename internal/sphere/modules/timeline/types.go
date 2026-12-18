@@ -58,13 +58,15 @@ func parseTimelineMode(raw string) (timelineMode, bool) {
 	}
 }
 
-// discoveryTargetKind mirrors DiscoveryTargetKind.
+// discoveryTargetKind mirrors DiscoveryTargetKind, extended with post so the
+// client can mark an individual post as uninterested.
 type discoveryTargetKind int
 
 const (
 	discoveryTargetPublisher discoveryTargetKind = iota
 	discoveryTargetRealm
 	discoveryTargetAccount
+	discoveryTargetPost
 )
 
 func parseDiscoveryTargetKind(raw string) (discoveryTargetKind, bool) {
@@ -75,6 +77,8 @@ func parseDiscoveryTargetKind(raw string) (discoveryTargetKind, bool) {
 		return discoveryTargetRealm, true
 	case "account":
 		return discoveryTargetAccount, true
+	case "post":
+		return discoveryTargetPost, true
 	default:
 		return discoveryTargetPublisher, false
 	}
@@ -165,27 +169,53 @@ func (s timelineFeedScope) hasExplicitScope() bool {
 
 // discoveryPreferenceRequest mirrors DiscoveryPreferenceRequest.
 type discoveryPreferenceRequest struct {
-	Kind        string  `json:"kind"`
-	ReferenceID string  `json:"reference_id"`
-	Reason      *string `json:"reason"`
+	Kind             string  `json:"kind"`
+	ReferenceID      string  `json:"reference_id"`
+	ReferenceIDCamel string  `json:"referenceId"`
+	Reason           *string `json:"reason"`
+}
+
+// referenceID accepts both the snake_case wire field the Island client sends
+// and the camelCase field the original API documentation used.
+func (r discoveryPreferenceRequest) referenceID() string {
+	if strings.TrimSpace(r.ReferenceID) != "" {
+		return r.ReferenceID
+	}
+	return r.ReferenceIDCamel
 }
 
 // recommendationFeedbackRequest mirrors RecommendationFeedbackRequest.
 type recommendationFeedbackRequest struct {
-	Kind        string  `json:"kind"`
-	ReferenceID string  `json:"reference_id"`
-	Feedback    string  `json:"feedback"`
-	Reason      *string `json:"reason"`
-	Suppress    bool    `json:"suppress"`
+	Kind             string  `json:"kind"`
+	ReferenceID      string  `json:"reference_id"`
+	ReferenceIDCamel string  `json:"referenceId"`
+	Feedback         string  `json:"feedback"`
+	Reason           *string `json:"reason"`
+	Suppress         bool    `json:"suppress"`
+}
+
+func (r recommendationFeedbackRequest) referenceID() string {
+	if strings.TrimSpace(r.ReferenceID) != "" {
+		return r.ReferenceID
+	}
+	return r.ReferenceIDCamel
 }
 
 // recommendationWeightChangeRequest mirrors RecommendationWeightChangeRequest.
 type recommendationWeightChangeRequest struct {
 	Kind             string  `json:"kind"`
 	ReferenceID      string  `json:"reference_id"`
+	ReferenceIDCamel string  `json:"referenceId"`
 	ScoreDelta       float64 `json:"score_delta"`
 	InteractionCount int     `json:"interaction_count"`
 	SignalType       *string `json:"signal_type"`
+}
+
+func (r recommendationWeightChangeRequest) referenceID() string {
+	if strings.TrimSpace(r.ReferenceID) != "" {
+		return r.ReferenceID
+	}
+	return r.ReferenceIDCamel
 }
 
 // newTimelineEvent builds a model.TimelineEvent with the C# Meta default of an

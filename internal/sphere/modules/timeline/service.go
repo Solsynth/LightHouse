@@ -611,6 +611,7 @@ func (s *service) listEvents(
 	userRealmIDs := s.cachedUserRealms(ctx, accountID)
 	boostedIDs := s.boostedPostIDs(ctx, accountID, cursor)
 	visibleFediverse := s.visibleFediverseActorIDs(ctx, accountID, friends)
+	uninterestedPostIDs := s.uninterestedPostIDs(ctx, accountID)
 
 	query := s.buildPostsQuery(ctx, feedQuery{
 		cursor:               cursor,
@@ -625,6 +626,9 @@ func (s *service) listEvents(
 		query = query.Where("posts.fediverse_uri IS NULL")
 	}
 	query = query.Where("posts.drafted_at IS NULL")
+	if len(uninterestedPostIDs) > 0 {
+		query = query.Where("posts.id NOT IN ?", uninterestedPostIDs)
+	}
 
 	var timelinePublisherIDs []uuid.UUID
 	if trimSpace(filter) == "" {
@@ -674,6 +678,19 @@ func (s *service) listEvents(
 			continue
 		}
 		extraIDs = append(extraIDs, id)
+	}
+	if len(uninterestedPostIDs) > 0 && len(extraIDs) > 0 {
+		uninterested := make(map[uuid.UUID]struct{}, len(uninterestedPostIDs))
+		for _, id := range uninterestedPostIDs {
+			uninterested[id] = struct{}{}
+		}
+		filtered := extraIDs[:0]
+		for _, id := range extraIDs {
+			if _, hidden := uninterested[id]; !hidden {
+				filtered = append(filtered, id)
+			}
+		}
+		extraIDs = filtered
 	}
 	if len(extraIDs) > 0 {
 		boostedQuery := s.db.WithContext(ctx).Model(&store.PostEntity{}).

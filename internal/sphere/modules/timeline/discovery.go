@@ -729,12 +729,15 @@ func (s *service) buildSuppressedSuggestions(
 ) []model.DiscoverySuggestion {
 	publisherIDs := make([]uuid.UUID, 0)
 	accountIDs := make([]string, 0)
+	postIDs := make([]uuid.UUID, 0)
 	for i := range preferences {
 		switch discoveryTargetKind(preferences[i].Kind) {
 		case discoveryTargetPublisher:
 			publisherIDs = append(publisherIDs, preferences[i].ReferenceID)
 		case discoveryTargetAccount:
 			accountIDs = append(accountIDs, preferences[i].ReferenceID.String())
+		case discoveryTargetPost:
+			postIDs = append(postIDs, preferences[i].ReferenceID)
 		}
 	}
 	publishers := map[uuid.UUID]store.PublisherEntity{}
@@ -743,6 +746,15 @@ func (s *service) buildSuppressedSuggestions(
 		if err := s.db.WithContext(ctx).Where("id IN ?", publisherIDs).Find(&rows).Error; err == nil {
 			for i := range rows {
 				publishers[rows[i].ID] = rows[i]
+			}
+		}
+	}
+	posts := map[uuid.UUID]store.PostEntity{}
+	if len(postIDs) > 0 {
+		var rows []store.PostEntity
+		if err := s.db.WithContext(ctx).Where("id IN ?", postIDs).Find(&rows).Error; err == nil {
+			for i := range rows {
+				posts[rows[i].ID] = rows[i]
 			}
 		}
 	}
@@ -784,6 +796,21 @@ func (s *service) buildSuppressedSuggestions(
 			}
 			label = ref.Name
 			data = ref
+		case discoveryTargetPost:
+			label = preference.ReferenceID.String()
+			if row, ok := posts[preference.ReferenceID]; ok {
+				if row.Title != nil && trimSpace(*row.Title) != "" {
+					label = *row.Title
+				} else if row.Content != nil && trimSpace(*row.Content) != "" {
+					content := trimSpace(*row.Content)
+					runes := []rune(content)
+					if len(runes) > 80 {
+						content = string(runes[:80])
+					}
+					label = content
+				}
+				data = store.PostToModel(&row)
+			}
 		default:
 			continue
 		}
@@ -796,6 +823,20 @@ func (s *service) buildSuppressedSuggestions(
 		})
 	}
 	return out
+}
+
+// uninterestedPostIDs returns the individual posts a viewer explicitly marked
+// as uninterested so the timeline query can exclude them.
+func (s *service) uninterestedPostIDs(ctx context.Context, accountID uuid.UUID) []uuid.UUID {
+	var ids []uuid.UUID
+	if err := s.db.WithContext(ctx).
+		Model(&store.DiscoveryPreferenceEntity{}).
+		Where("account_id = ? AND kind = ? AND state = ?", accountID, int(discoveryTargetPost), discoveryPreferenceUninterested).
+		Pluck("reference_id", &ids).Error; err != nil {
+		s.log.Warn("timeline: uninterested posts", "error", err)
+		return nil
+	}
+	return ids
 }
 
 func discoveryPreferenceToModel(entity *store.DiscoveryPreferenceEntity) model.DiscoveryPreference {
@@ -1087,7 +1128,43 @@ func (s *service) applyRecommendationFeedback(
 			return nil, err
 		}
 		if len(built) == 0 {
+			// The Island client maps account and realm discovery cards onto the
+			// post feedback kind. If the id is not a post, resolve it as the
+			// account or realm it actually names instead of failing the action.
+			built, err = s.buildAccountFeedbackAdjustments(ctx, referenceID, baseScore)
+			if err != nil {
+				return nil, err
+			}
+		}
+		if len(built) == 0 {
+			exists, err := s.realmFeedbackTarget(ctx, referenceID)
+			if err != nil {
+				return nil, err
+			}
+			if exists {
+				built, err = s.buildRealmFeedbackAdjustments(ctx, referenceID, baseScore)
+				if err != nil {
+					return nil, err
+				}
+				if len(built) == 0 {
+					built = []interestAdjustment{}
+				}
+			}
+		}
+		if len(built) == 0 {
 			return nil, nil
+		}
+		adjustments = built
+	case "account":
+		built, err := s.buildAccountFeedbackAdjustments(ctx, referenceID, baseScore)
+		if err != nil {
+			return nil, err
+		}
+		adjustments = built
+	case "realm":
+		built, err := s.buildRealmFeedbackAdjustments(ctx, referenceID, baseScore)
+		if err != nil {
+			return nil, err
 		}
 		adjustments = built
 	case "publisher":
@@ -1119,6 +1196,122 @@ func (s *service) applyRecommendationFeedback(
 		result.Preference = &preference
 	}
 	return result, nil
+}
+
+// buildAccountFeedbackAdjustments maps an account recommendation onto the
+// individual publisher that owns it, which is the entity the interest profile
+// actually ranks.
+func (s *service) buildAccountFeedbackAdjustments(ctx context.Context, accountID uuid.UUID, baseScore float64) ([]interestAdjustment, error) {
+	if !s.db.Migrator().HasTable(&store.PublisherEntity{}) {
+		return nil, nil
+	}
+	var publisher store.PublisherEntity
+	err := s.db.WithContext(ctx).
+		Where("account_id = ? AND type = ?", accountID, int(model.PublisherIndividual)).
+		First(&publisher).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []interestAdjustment{{interestPublisher, publisher.ID, baseScore}}, nil
+}
+
+// realmFeedbackTarget reports whether the id names a realm the timeline can
+// resolve, so a missing post id is not silently treated as a realm.
+func (s *service) realmFeedbackTarget(ctx context.Context, realmID uuid.UUID) (bool, error) {
+	if s.realms != nil {
+		if _, err := s.realms.GetRealm(ctx, realmID.String()); err == nil {
+			return true, nil
+		}
+	}
+	if !s.db.Migrator().HasTable(&store.PostEntity{}) {
+		return false, nil
+	}
+	var count int64
+	if err := s.db.WithContext(ctx).
+		Model(&store.PostEntity{}).
+		Where("realm_id = ? AND drafted_at IS NULL", realmID).
+		Count(&count).Error; err != nil {
+		return false, err
+	}
+	return count > 0, nil
+}
+
+// buildRealmFeedbackAdjustments spreads feedback over the publishers, tags,
+// categories and collections of the realm's recent posts. The timeline scores
+// realm suggestions from those same entities, so this nudges the realm without
+// needing a dedicated realm interest kind.
+func (s *service) buildRealmFeedbackAdjustments(ctx context.Context, realmID uuid.UUID, baseScore float64) ([]interestAdjustment, error) {
+	if !s.db.Migrator().HasTable(&store.PostEntity{}) {
+		return nil, nil
+	}
+	var posts []store.PostEntity
+	if err := s.db.WithContext(ctx).
+		Where("realm_id = ? AND drafted_at IS NULL", realmID).
+		Order("published_at DESC").
+		Limit(20).
+		Find(&posts).Error; err != nil {
+		return nil, err
+	}
+	if len(posts) == 0 {
+		return nil, nil
+	}
+
+	postIDs := make([]uuid.UUID, 0, len(posts))
+	publisherIDs := make([]uuid.UUID, 0, len(posts))
+	publisherSeen := map[uuid.UUID]struct{}{}
+	for i := range posts {
+		postIDs = append(postIDs, posts[i].ID)
+		if posts[i].PublisherID == uuid.Nil {
+			continue
+		}
+		if _, ok := publisherSeen[posts[i].PublisherID]; ok {
+			continue
+		}
+		publisherSeen[posts[i].PublisherID] = struct{}{}
+		publisherIDs = append(publisherIDs, posts[i].PublisherID)
+	}
+
+	tagSeen := map[uuid.UUID]struct{}{}
+	categorySeen := map[uuid.UUID]struct{}{}
+	collectionSeen := map[uuid.UUID]struct{}{}
+	for _, ids := range s.tagIDsByPost(ctx, postIDs) {
+		for _, id := range ids {
+			tagSeen[id] = struct{}{}
+		}
+	}
+	for _, ids := range s.categoryIDsByPost(ctx, postIDs) {
+		for _, id := range ids {
+			categorySeen[id] = struct{}{}
+		}
+	}
+	for _, ids := range s.postCollectionMap(ctx, postIDs) {
+		for _, id := range ids {
+			collectionSeen[id] = struct{}{}
+		}
+	}
+
+	adjustments := make([]interestAdjustment, 0, len(publisherIDs)+len(tagSeen)+len(categorySeen)+len(collectionSeen))
+	appendShare := func(kind postInterestKind, ids map[uuid.UUID]struct{}, share float64) {
+		if len(ids) == 0 {
+			return
+		}
+		score := baseScore * share / float64(len(ids))
+		for id := range ids {
+			adjustments = append(adjustments, interestAdjustment{kind, id, score})
+		}
+	}
+	publisherSet := make(map[uuid.UUID]struct{}, len(publisherIDs))
+	for _, id := range publisherIDs {
+		publisherSet[id] = struct{}{}
+	}
+	appendShare(interestPublisher, publisherSet, 0.4)
+	appendShare(interestTag, tagSeen, 0.3)
+	appendShare(interestCategory, categorySeen, 0.2)
+	appendShare(interestCollection, collectionSeen, 0.1)
+	return adjustments, nil
 }
 
 // buildPostFeedbackAdjustments mirrors BuildPostFeedbackAdjustmentsAsync.
