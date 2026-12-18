@@ -58,7 +58,9 @@ func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCod
 		}
 		duplicate := false
 		for _, day := range days {
-			if day.Date.Time().Equal(globalDay.Date.Time()) && equalOptional(day.GlobalName, globalDay.GlobalName) {
+			if day.Date.Time().Equal(globalDay.Date.Time()) &&
+				(equalOptional(day.GlobalName, globalDay.GlobalName) ||
+					(day.LocalizableKey != nil && globalDay.LocalizableKey != nil && *day.LocalizableKey == *globalDay.LocalizableKey)) {
 				duplicate = true
 				break
 			}
@@ -289,6 +291,7 @@ func generateRecurringDay(entity *NotableDayEntity, year int) *NotableDay {
 		Tags:           tags,
 	}
 	filejson.Decode(entity.Meta, &day.Meta)
+	localizeGeneratedNotableDay(&day, year)
 	return &day
 }
 
@@ -328,6 +331,7 @@ func generatePeriodDays(entity *NotableDayEntity, year int) []NotableDay {
 		if isHoliday {
 			day.Holidays = []NotableHolidayType{HolidayPublic}
 		}
+		localizeGeneratedNotableDay(&day, year)
 		days = append(days, attachOccurrenceKey(day, entity.Region))
 	}
 	return days
@@ -428,23 +432,28 @@ func resolveLunarDate(year, lunarMonth, lunarDay int) (time.Time, bool) {
 // GetGlobalHolidays mirrors NotableDaysService.GetGlobalHolidays.
 func GetGlobalHolidays(year int, regionCode string) []NotableDay {
 	global := make([]NotableDay, 0, 3)
-	global = append(global, attachOccurrenceKey(NotableDay{
+
+	newYear := NotableDay{
 		Date:           modelTime(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)),
 		LocalName:      new("New Year's Day"),
 		GlobalName:     new("New Year's Day"),
 		LocalizableKey: new("NewYear"),
 		Holidays:       []NotableHolidayType{HolidayPublic},
 		Tags:           []NotableDayTag{NotableHoliday},
-	}, regionCode))
+	}
+	localizeGeneratedNotableDay(&newYear, year)
+	global = append(global, attachOccurrenceKey(newYear, regionCode))
 
-	global = append(global, attachOccurrenceKey(NotableDay{
+	christmas := NotableDay{
 		Date:           modelTime(time.Date(year, 12, 25, 0, 0, 0, 0, time.UTC)),
 		LocalName:      new("Christmas"),
 		GlobalName:     new("Christmas"),
 		LocalizableKey: new("Christmas"),
 		Holidays:       []NotableHolidayType{HolidayPublic},
 		Tags:           []NotableDayTag{NotableHoliday},
-	}, regionCode))
+	}
+	localizeGeneratedNotableDay(&christmas, year)
+	global = append(global, attachOccurrenceKey(christmas, regionCode))
 
 	anniversary := year - 2024
 	global = append(global, attachOccurrenceKey(NotableDay{
@@ -456,6 +465,51 @@ func GetGlobalHolidays(year int, regionCode string) []NotableDay {
 		Tags:           []NotableDayTag{NotableAnniversary},
 	}, regionCode))
 	return global
+}
+
+var chineseYearDigits = [10]rune{'零', '一', '二', '三', '四', '五', '六', '七', '八', '九'}
+
+// formatChineseYear renders a solar year using Chinese numeral digits (e.g. 2027 -> "二零二七").
+func formatChineseYear(year int) string {
+	if year <= 0 {
+		return strconv.Itoa(year)
+	}
+	raw := strconv.Itoa(year)
+	var b strings.Builder
+	b.Grow(len(raw) * 3)
+	for _, ch := range raw {
+		if ch >= '0' && ch <= '9' {
+			b.WriteRune(chineseYearDigits[ch-'0'])
+		} else {
+			b.WriteRune(ch)
+		}
+	}
+	return b.String()
+}
+
+func localizedHolidayNames(key string, year int) (localName, globalName string, ok bool) {
+	switch key {
+	case "NewYear":
+		return fmt.Sprintf("%d年元旦", year), fmt.Sprintf("%d New Year's Day", year), true
+	case "SpringFestival":
+		return fmt.Sprintf("%s农历新年", formatChineseYear(year)), fmt.Sprintf("%d Lunar New Year", year), true
+	case "Christmas":
+		return "圣诞节", "Christmas", true
+	default:
+		return "", "", false
+	}
+}
+
+// localizeGeneratedNotableDay overrides LocalName and GlobalName for generated
+// holidays that carry a localized or year-dynamic display name.
+func localizeGeneratedNotableDay(day *NotableDay, year int) {
+	if day == nil || day.LocalizableKey == nil {
+		return
+	}
+	if localName, globalName, ok := localizedHolidayNames(*day.LocalizableKey, year); ok {
+		day.LocalName = new(localName)
+		day.GlobalName = new(globalName)
+	}
 }
 
 func searchYears(startTime, endTime *time.Time) []int {

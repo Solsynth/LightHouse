@@ -343,13 +343,9 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 			})
 		}
 
+		chinese := account != nil && isChineseLanguage(account.Language)
 		for _, notable := range notableByDate[key] {
-			title := "Holiday"
-			if notable.GlobalName != nil {
-				title = *notable.GlobalName
-			} else if notable.LocalName != nil {
-				title = *notable.LocalName
-			}
+			title := notableDayTitle(notable, chinese)
 			holidays := make([]string, 0, len(notable.Holidays))
 			for _, holiday := range notable.Holidays {
 				holidays = append(holidays, holidayTypeName(holiday))
@@ -719,6 +715,7 @@ func (s *Service) Countdown(ctx context.Context, account *model.Account, viewerI
 	}
 
 	if includeNotableDays && strings.TrimSpace(regionCode) != "" && s.deps.Notable != nil {
+		chinese := account != nil && isChineseLanguage(account.Language)
 		currentYear := now.Year()
 		for _, year := range []int{currentYear - 1, currentYear, currentYear + 1, currentYear + 2} {
 			days, err := s.deps.Notable.GetNotableDays(ctx, year, regionCode, tag, layer)
@@ -726,7 +723,7 @@ func (s *Service) Countdown(ctx context.Context, account *model.Account, viewerI
 				return nil, 0, err
 			}
 			for _, day := range days {
-				items = append(items, countdownFromNotableDay(day, now))
+				items = append(items, countdownFromNotableDay(day, now, chinese))
 			}
 		}
 	}
@@ -769,7 +766,7 @@ func countdownFromEvent(event UserCalendarEvent, now time.Time) EventCountdownIt
 	}
 }
 
-func countdownFromNotableDay(day NotableDay, now time.Time) EventCountdownItem {
+func countdownFromNotableDay(day NotableDay, now time.Time, chinese bool) EventCountdownItem {
 	start := day.Date.Time()
 	timeUntil := start.Sub(now)
 	daysRemaining := int(timeUntil.Hours() / 24)
@@ -780,12 +777,7 @@ func countdownFromNotableDay(day NotableDay, now time.Time) EventCountdownItem {
 	if hoursRemaining < 0 {
 		hoursRemaining = 0
 	}
-	title := "Holiday"
-	if day.GlobalName != nil {
-		title = *day.GlobalName
-	} else if day.LocalName != nil {
-		title = *day.LocalName
-	}
+	title := notableDayTitle(day, chinese)
 	holidays := make([]string, 0, len(day.Holidays))
 	for _, holiday := range day.Holidays {
 		holidays = append(holidays, holidayTypeName(holiday))
@@ -807,6 +799,16 @@ func countdownFromNotableDay(day NotableDay, now time.Time) EventCountdownItem {
 			"holiday_types": holidays,
 		},
 	}
+}
+
+func notableDayTitle(day NotableDay, chinese bool) string {
+	if title := notableDayName(day, chinese); title != "" {
+		return title
+	}
+	if chinese {
+		return "节假日"
+	}
+	return "Holiday"
 }
 
 // ─────────────────────────── search ───────────────────────────
