@@ -38,7 +38,11 @@ func newRealtimeRouter(t *testing.T, session *gen.DyAuthSession) (*Service, *gin
 }
 
 func realtimeSession(appID string) *gen.DyAuthSession {
-	session := &gen.DyAuthSession{Id: "session-1", AccountId: "user-1"}
+	session := &gen.DyAuthSession{
+		Id:        "session-1",
+		AccountId: "user-1",
+		Type:      gen.DySessionType_DY_OAUTH,
+	}
 	if appID != "" {
 		session.AppId = wrapperspb.String(appID)
 	}
@@ -327,7 +331,8 @@ func TestRealtimeClaimsWildcardAndSessionScopes(t *testing.T) {
 		t.Fatalf("expected 202 with websocket.* scope, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// A custom app token carries no scope claim; the session scopes decide.
+	// An OAuth session whose token has no claim can still be granted by the
+	// authenticated session scopes.
 	session := realtimeSession("app-1")
 	session.Scopes = []string{"websocket.listen"}
 	_, r = newRealtimeRouter(t, session)
@@ -339,7 +344,7 @@ func TestRealtimeClaimsWildcardAndSessionScopes(t *testing.T) {
 		t.Fatalf("expected 200 with session scope grant, got %d: %s", rec.Code, rec.Body.String())
 	}
 
-	// Session without the scope and token without the claim stays rejected.
+	// An OAuth session without the scope and token without the claim stays rejected.
 	session = realtimeSession("app-1")
 	_, r = newRealtimeRouter(t, session)
 	req = httptest.NewRequest(http.MethodGet, "/realtime/listeners?accounts=user-1", nil)
@@ -348,5 +353,33 @@ func TestRealtimeClaimsWildcardAndSessionScopes(t *testing.T) {
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 without any grant, got %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRealtimeNonOAuthSessionsPassWithoutClaims(t *testing.T) {
+	// Login sessions carry a "*" scope or none at all; the claim filter only
+	// narrows OAuth sessions, matching the fleet scope gate.
+	for _, sessionType := range []gen.DySessionType{gen.DySessionType_DY_LOGIN, gen.DySessionType_DY_API_KEY} {
+		session := realtimeSession("")
+		session.Type = sessionType
+		_, r := newRealtimeRouter(t, session)
+
+		req := httptest.NewRequest(http.MethodGet, "/realtime/listeners?accounts=user-1", nil)
+		req.Header.Set("Authorization", "Bearer "+makeTestJWT(map[string]any{"type": "auth_key"}))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%v: expected 200 without claims, got %d: %s", sessionType, rec.Code, rec.Body.String())
+		}
+
+		body := `{"accounts":["user-1"],"packet":{"type":"ping"}}`
+		req = httptest.NewRequest(http.MethodPost, "/realtime/write", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Authorization", "Bearer "+makeTestJWT(map[string]any{"type": "auth_key"}))
+		rec = httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusAccepted {
+			t.Fatalf("%v: expected 202 without claims, got %d: %s", sessionType, rec.Code, rec.Body.String())
+		}
 	}
 }

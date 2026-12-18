@@ -40,19 +40,24 @@ func (h *HttpHandler) SetAppListenerPresence(store AppListenerPresenceStore) {
 	h.appPresence = store
 }
 
-// hasRealtimeClaim reports whether the caller holds the claim. The token
-// claims are checked first (including wildcard claim keys and scope wildcards
-// via HasClaimFromJWT); when the JWT carries no grant, the authenticated
-// session scopes are consulted — API-key/custom-app tokens carry their grants
-// on the session, not in the JWT payload.
+// hasRealtimeClaim reports whether the caller holds the claim.
+//
+// Only OAuth sessions are narrowed by the claim/scope filter, mirroring the
+// fleet's PermissionScopeGate: login, OIDC and API-key (custom app secret)
+// sessions are not filtered and always pass. For OAuth sessions the grant
+// comes from the token claims (including wildcard claim keys and scope
+// wildcards via HasClaimFromJWT) or the authenticated session scopes.
 func hasRealtimeClaim(auth *dyauth.AuthResult, tokenInfo dyauth.TokenInfo, claim string) bool {
+	if auth == nil || auth.Session == nil {
+		return false
+	}
+	if auth.Session.GetType() != gen.DySessionType_DY_OAUTH {
+		return true
+	}
 	if dyauth.HasClaimFromJWT(tokenInfo.Token, claim) {
 		return true
 	}
-	if auth != nil && auth.Session != nil {
-		return dyauth.ScopesAllowClaim(auth.Session.GetScopes(), claim)
-	}
-	return false
+	return dyauth.ScopesAllowClaim(auth.Session.GetScopes(), claim)
 }
 
 type realtimeWriteRequest struct {
