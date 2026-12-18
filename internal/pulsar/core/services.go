@@ -168,8 +168,9 @@ var reviewEventTypes = map[string]string{
 
 // WorkSnapshot carries lightweight catalog metadata embedded directly into
 // timeline events (`work.reviewed`, `work.review_deleted`,
-// `work.status_updated`) so feed clients can render the work card immediately
-// without an extra catalog lookup.
+// `work.status_updated`, `work.favorite_added`, `work.favorite_removed`) so
+// feed clients can render the work card immediately without an extra catalog
+// lookup.
 type WorkSnapshot struct {
 	WorkTitle       string  `json:"work_title,omitempty"`
 	WorkSubtitle    *string `json:"work_subtitle,omitempty"`
@@ -262,6 +263,51 @@ func (s *Services) PublishWorkStatusUpdated(ctx context.Context, accountID uuid.
 	if err := s.NATS.Bus.PublishTimeline(ctx, "pulsar", "work.status_updated", accountID.String(), time.Now().UTC(), event); err != nil {
 		if s.Log != nil {
 			s.Log.Warn("failed to publish work status event", "item_id", item.ID, "error", err)
+		}
+	}
+}
+
+var favoriteEventTypes = map[string]string{
+	"added":   "work.favorite_added",
+	"removed": "work.favorite_removed",
+}
+
+// WorkFavoriteEvent is the timeline payload of adding or removing a work
+// from an account's favourites collection.
+type WorkFavoriteEvent struct {
+	CollectionID string  `json:"collection_id"`
+	ItemID       string  `json:"item_id,omitempty"`
+	CatalogID    *string `json:"catalog_id,omitempty"`
+	Kind         string  `json:"kind,omitempty"`
+	WorkSnapshot
+}
+
+// PublishWorkFavoriteUpdated emits the timeline event when a work is added to
+// or removed from an account's favourites collection. A disabled or absent NATS
+// connection is a no-op.
+func (s *Services) PublishWorkFavoriteUpdated(ctx context.Context, action string, accountID uuid.UUID, item *model.CollectionItem) {
+	if s.NATS == nil || !s.NATS.Enabled() || item == nil {
+		return
+	}
+	eventType, ok := favoriteEventTypes[action]
+	if !ok {
+		return
+	}
+	event := WorkFavoriteEvent{
+		CollectionID: item.CollectionID.String(),
+		Kind:         item.Kind,
+		WorkSnapshot: s.catalogWorkSnapshot(ctx, item.CatalogItem, item.CatalogID),
+	}
+	if item.ID != uuid.Nil {
+		event.ItemID = item.ID.String()
+	}
+	if item.CatalogID != nil {
+		catalogID := item.CatalogID.String()
+		event.CatalogID = &catalogID
+	}
+	if err := s.NATS.Bus.PublishTimeline(ctx, "pulsar", eventType, accountID.String(), time.Now().UTC(), event); err != nil {
+		if s.Log != nil {
+			s.Log.Warn("failed to publish work favorite event", "event_type", eventType, "item_id", item.ID, "error", err)
 		}
 	}
 }

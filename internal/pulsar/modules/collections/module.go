@@ -750,6 +750,7 @@ func (i *instance) setFavourite(c *gin.Context) {
 		return
 	}
 	if created {
+		i.core.PublishWorkFavoriteUpdated(c.Request.Context(), "added", coll.AccountID, item)
 		model.ProxyCollectionItem(item)
 		httpx.Created(c, item)
 		return
@@ -817,10 +818,25 @@ func (i *instance) unsetFavourite(c *gin.Context) {
 		return
 	}
 
+	var existing model.CollectionItem
+	_ = i.core.DB.WithContext(c.Request.Context()).
+		Preload("CatalogItem").
+		Where("collection_id = ? AND catalog_id = ?", coll.ID, catalogID).
+		First(&existing).Error
+
 	if err := i.core.Store.RemoveFavourite(c.Request.Context(), coll.ID, catalogID); err != nil {
 		httpx.NotFound(c, "favourite not found")
 		return
 	}
+
+	target := &existing
+	if target.ID == uuid.Nil {
+		target = &model.CollectionItem{
+			CollectionID: coll.ID,
+			CatalogID:    &catalogID,
+		}
+	}
+	i.core.PublishWorkFavoriteUpdated(c.Request.Context(), "removed", coll.AccountID, target)
 
 	httpx.NoContent(c)
 }

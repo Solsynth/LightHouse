@@ -23,6 +23,8 @@ func TestIsFeedServiceEvent(t *testing.T) {
 		{"work.reviewed", true},
 		{"work.review_deleted", true},
 		{"work.status_updated", true},
+		{"work.favorite_added", true},
+		{"work.favorite_removed", true},
 		{"realm.created", true},
 		{"realm.joined", true},
 	} {
@@ -151,8 +153,9 @@ func TestExcludedEventTypesParsingAndFiltering(t *testing.T) {
 			t.Errorf("unexpected excluded type %q in allowed list", item)
 		}
 	}
-	if len(allowed) != 3 {
-		t.Errorf("got %d allowed types, want 3 (%v)", len(allowed), allowed)
+	wantAllowed := len(feedServiceEventTypes) - 2
+	if len(allowed) != wantAllowed {
+		t.Errorf("got %d allowed types, want %d (%v)", len(allowed), wantAllowed, allowed)
 	}
 
 	allOff := parseExcludedEventTypes([]string{"service.event"})

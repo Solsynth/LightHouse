@@ -24,6 +24,8 @@ var feedServiceEventTypes = []string{
 	"work.reviewed",
 	"work.review_deleted",
 	"work.status_updated",
+	"work.favorite_added",
+	"work.favorite_removed",
 }
 
 // isFeedServiceEvent reports whether the feed can render the event type. The
@@ -134,7 +136,7 @@ type serviceEventGroup struct {
 // its watch/play status) fold into one card instead of alternating rows.
 func serviceEventGroupKey(eventType string) string {
 	switch eventType {
-	case "work.reviewed", "work.review_deleted", "work.status_updated":
+	case "work.reviewed", "work.review_deleted", "work.status_updated", "work.favorite_added", "work.favorite_removed":
 		return "work"
 	case "realm.created", "realm.joined":
 		return "realm"
@@ -270,7 +272,7 @@ func serviceEventTargetKey(eventType string, raw json.RawMessage) string {
 		return ""
 	}
 	switch eventType {
-	case "work.reviewed", "work.review_deleted", "work.status_updated":
+	case "work.reviewed", "work.review_deleted", "work.status_updated", "work.favorite_added", "work.favorite_removed":
 		if id, ok := payload["catalog_id"].(string); ok {
 			return id
 		}
