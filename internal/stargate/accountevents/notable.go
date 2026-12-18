@@ -135,11 +135,12 @@ func (n *NotableService) SearchNotableDays(ctx context.Context, regionCode strin
 
 	filtered := all[:0]
 	for _, day := range all {
-		instant := day.Date.Time()
-		if startTime != nil && instant.Before(*startTime) {
+		start := day.Date.Time()
+		end := notableDayEnd(day)
+		if startTime != nil && !end.After(*startTime) {
 			continue
 		}
-		if endTime != nil && instant.After(*endTime) {
+		if endTime != nil && start.After(*endTime) {
 			continue
 		}
 		if strings.TrimSpace(query) != "" && !matchesQuery(day, query) {
@@ -256,8 +257,13 @@ func normalizeSourceIdentity(value string) string {
 }
 
 func storedEntityToNotableDay(entity *NotableDayEntity) NotableDay {
+	durationDays := int(entity.EndDate.UTC().Sub(entity.StartDate.UTC()).Hours() / 24)
+	if durationDays < 1 {
+		durationDays = 1
+	}
 	day := NotableDay{
 		Date:           modelTime(entity.StartDate),
+		DurationDays:   durationDays,
 		LocalName:      entity.LocalName,
 		GlobalName:     new(entity.Name),
 		LocalizableKey: entity.LocalizableKey,
@@ -282,6 +288,7 @@ func generateRecurringDay(entity *NotableDayEntity, year int) *NotableDay {
 	tags := decodeTags(entity.Tags)
 	day := NotableDay{
 		Date:           modelTime(resolved),
+		DurationDays:   1,
 		LocalName:      firstNonNil(entity.LocalName, new(entity.Name)),
 		GlobalName:     new(entity.Name),
 		LocalizableKey: entity.LocalizableKey,
@@ -314,27 +321,38 @@ func generatePeriodDays(entity *NotableDayEntity, year int) []NotableDay {
 		adjustedEnd = adjustedStart.Add(24 * time.Hour)
 	}
 
-	isHoliday := containsTag(decodeTags(entity.Tags), NotableHoliday)
-	days := make([]NotableDay, 0)
-	for current := adjustedStart; current.Before(adjustedEnd); current = current.AddDate(0, 0, 1) {
-		day := NotableDay{
-			Date:           modelTime(current),
-			LocalName:      firstNonNil(entity.LocalName, new(entity.Name)),
-			GlobalName:     new(entity.Name),
-			LocalizableKey: entity.LocalizableKey,
-			CountryCode:    new(entity.Region),
-			Description:    entity.Description,
-			Holidays:       []NotableHolidayType{},
-			Tags:           decodeTags(entity.Tags),
-		}
-		filejson.Decode(entity.Meta, &day.Meta)
-		if isHoliday {
-			day.Holidays = []NotableHolidayType{HolidayPublic}
-		}
-		localizeGeneratedNotableDay(&day, year)
-		days = append(days, attachOccurrenceKey(day, entity.Region))
+	durationDays := int(adjustedEnd.Sub(adjustedStart).Hours() / 24)
+	if durationDays < 1 {
+		durationDays = 1
 	}
-	return days
+	isHoliday := containsTag(decodeTags(entity.Tags), NotableHoliday)
+	day := NotableDay{
+		Date:           modelTime(adjustedStart),
+		DurationDays:   durationDays,
+		LocalName:      firstNonNil(entity.LocalName, new(entity.Name)),
+		GlobalName:     new(entity.Name),
+		LocalizableKey: entity.LocalizableKey,
+		CountryCode:    new(entity.Region),
+		Description:    entity.Description,
+		Holidays:       []NotableHolidayType{},
+		Tags:           decodeTags(entity.Tags),
+	}
+	filejson.Decode(entity.Meta, &day.Meta)
+	if isHoliday {
+		day.Holidays = []NotableHolidayType{HolidayPublic}
+	}
+	localizeGeneratedNotableDay(&day, year)
+	return []NotableDay{attachOccurrenceKey(day, entity.Region)}
+}
+
+// notableDayEnd returns the exclusive end instant of a generated notable day.
+func notableDayEnd(day NotableDay) time.Time {
+	start := day.Date.Time()
+	durationDays := day.DurationDays
+	if durationDays < 1 {
+		durationDays = 1
+	}
+	return start.AddDate(0, 0, durationDays)
 }
 
 // resolveRecurrenceDate resolves "MM-DD" against the requested year.

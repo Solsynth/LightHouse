@@ -77,8 +77,14 @@ func TestGeneratePeriodDaysDynamicFestivalNames(t *testing.T) {
 	}
 
 	springDays := generatePeriodDays(springEntity, 2027)
-	if len(springDays) == 0 {
-		t.Fatal("expected generated SpringFestival days for 2027")
+	if len(springDays) != 1 {
+		t.Fatalf("expected one generated SpringFestival day for 2027, got %d", len(springDays))
+	}
+	if springDays[0].DurationDays != 2 {
+		t.Errorf("SpringFestival 2027 DurationDays = %d, want 2", springDays[0].DurationDays)
+	}
+	if got := springDays[0].Date.Time(); !got.Equal(time.Date(2027, 2, 6, 0, 0, 0, 0, time.UTC)) {
+		t.Errorf("SpringFestival 2027 Date = %s, want 2027-02-06", got)
 	}
 	for _, day := range springDays {
 		if optionalString(day.LocalName) != "二零二七农历新年" {
@@ -107,8 +113,11 @@ func TestGeneratePeriodDaysDynamicFestivalNames(t *testing.T) {
 	}
 
 	newYearDays := generatePeriodDays(newYearEntity, 2027)
-	if len(newYearDays) == 0 {
-		t.Fatal("expected generated NewYear days for 2027")
+	if len(newYearDays) != 1 {
+		t.Fatalf("expected one generated NewYear day for 2027, got %d", len(newYearDays))
+	}
+	if newYearDays[0].DurationDays != 1 {
+		t.Errorf("NewYear 2027 DurationDays = %d, want 1", newYearDays[0].DurationDays)
 	}
 	if optionalString(newYearDays[0].LocalName) != "2027年元旦" {
 		t.Errorf("NewYear 2027 LocalName = %q, want %q", optionalString(newYearDays[0].LocalName), "2027年元旦")
@@ -135,5 +144,16 @@ func TestCountdownFromNotableDayRespectsLocale(t *testing.T) {
 	enItem := countdownFromNotableDay(day, now, false)
 	if enItem.Title != global {
 		t.Errorf("countdownFromNotableDay(english) Title = %q, want %q", enItem.Title, global)
+	}
+
+	multiDay := day
+	multiDay.Date = modelTime(time.Date(2027, 2, 5, 0, 0, 0, 0, time.UTC))
+	multiDay.DurationDays = 3
+	item := countdownFromNotableDay(multiDay, now.AddDate(0, 0, 5), false)
+	if !item.IsOngoing {
+		t.Error("countdownFromNotableDay(multi-day) should be ongoing")
+	}
+	if got, want := item.EndTime.Time(), time.Date(2027, 2, 8, 0, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("countdownFromNotableDay(multi-day) EndTime = %s, want %s", got, want)
 	}
 }

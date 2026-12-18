@@ -181,6 +181,7 @@ func ParseNotableDayTag(value string) (NotableDayTag, bool) {
 // NotableDay is the generated (occurrence-resolved) notable day shape.
 type NotableDay struct {
 	Date           model.Time           `json:"date"`
+	DurationDays   int                  `json:"duration_days,omitempty"`
 	LocalName      *string              `json:"local_name,omitempty"`
 	GlobalName     *string              `json:"global_name,omitempty"`
 	LocalizableKey *string              `json:"localizable_key,omitempty"`

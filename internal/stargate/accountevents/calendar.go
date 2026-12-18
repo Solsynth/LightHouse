@@ -165,13 +165,21 @@ func (s *Service) Calendar(ctx context.Context, account *model.Account, opts Cal
 		if err != nil {
 			return nil, err
 		}
+		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		monthEnd := monthStart.AddDate(0, 1, 0)
 		for _, day := range days {
-			instant := day.Date.Time().UTC()
-			if instant.Month() != time.Month(month) || instant.Year() != year {
+			start := day.Date.Time().UTC()
+			end := notableDayEnd(day).UTC()
+			if !start.Before(monthEnd) || !end.After(monthStart) {
 				continue
 			}
-			key := instant.Format("2006-01-02")
-			notableByDate[key] = append(notableByDate[key], day)
+			for current := start; current.Before(end); current = current.AddDate(0, 0, 1) {
+				if current.Year() != year || current.Month() != time.Month(month) {
+					continue
+				}
+				key := current.Format("2006-01-02")
+				notableByDate[key] = append(notableByDate[key], day)
+			}
 		}
 	}
 
@@ -224,17 +232,15 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 		if err != nil {
 			return nil, err
 		}
+		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		monthEnd := monthStart.AddDate(0, 1, 0)
 		for _, day := range days {
-			instant := day.Date.Time().UTC()
-			if instant.Month() == time.Month(month) && instant.Year() == year {
+			start := day.Date.Time().UTC()
+			end := notableDayEnd(day).UTC()
+			if start.Before(monthEnd) && end.After(monthStart) {
 				notableDays = append(notableDays, day)
 			}
 		}
-	}
-	notableByDate := make(map[string][]NotableDay)
-	for _, day := range notableDays {
-		key := day.Date.Time().UTC().Format("2006-01-02")
-		notableByDate[key] = append(notableByDate[key], day)
 	}
 
 	response := &MergedDailyEventResponse{
@@ -258,9 +264,8 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 	}
 
 	merged := make([]MergedCalendarEvent, 0)
+	chinese := account != nil && isChineseLanguage(account.Language)
 	for _, day := range calendar {
-		key := day.Date.Time().UTC().Format("2006-01-02")
-
 		if day.CheckInResult != nil {
 			result := day.CheckInResult
 			levelName := result.Level.String()
@@ -343,27 +348,27 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 			})
 		}
 
-		chinese := account != nil && isChineseLanguage(account.Language)
-		for _, notable := range notableByDate[key] {
-			title := notableDayTitle(notable, chinese)
-			holidays := make([]string, 0, len(notable.Holidays))
-			for _, holiday := range notable.Holidays {
-				holidays = append(holidays, holidayTypeName(holiday))
-			}
-			merged = append(merged, MergedCalendarEvent{
-				Type:        CalendarNotable,
-				Title:       title,
-				Description: new(stringValue(notable.LocalName)),
-				StartTime:   notable.Date,
-				EndTime:     modelTime(notable.Date.Time().Add(24 * time.Hour)),
-				IsAllDay:    true,
-				Meta: map[string]any{
-					"local_name":    stringValue(notable.LocalName),
-					"country_code":  stringValue(notable.CountryCode),
-					"holiday_types": holidays,
-				},
-			})
+	}
+
+	for _, notable := range notableDays {
+		title := notableDayTitle(notable, chinese)
+		holidays := make([]string, 0, len(notable.Holidays))
+		for _, holiday := range notable.Holidays {
+			holidays = append(holidays, holidayTypeName(holiday))
 		}
+		merged = append(merged, MergedCalendarEvent{
+			Type:        CalendarNotable,
+			Title:       title,
+			Description: new(stringValue(notable.LocalName)),
+			StartTime:   notable.Date,
+			EndTime:     modelTime(notableDayEnd(notable)),
+			IsAllDay:    true,
+			Meta: map[string]any{
+				"local_name":    stringValue(notable.LocalName),
+				"country_code":  stringValue(notable.CountryCode),
+				"holiday_types": holidays,
+			},
+		})
 	}
 
 	sortMergedEvents(merged)
@@ -768,6 +773,7 @@ func countdownFromEvent(event UserCalendarEvent, now time.Time) EventCountdownIt
 
 func countdownFromNotableDay(day NotableDay, now time.Time, chinese bool) EventCountdownItem {
 	start := day.Date.Time()
+	end := notableDayEnd(day)
 	timeUntil := start.Sub(now)
 	daysRemaining := int(timeUntil.Hours() / 24)
 	hoursRemaining := int(timeUntil.Hours()) % 24
@@ -782,13 +788,13 @@ func countdownFromNotableDay(day NotableDay, now time.Time, chinese bool) EventC
 	for _, holiday := range day.Holidays {
 		holidays = append(holidays, holidayTypeName(holiday))
 	}
-	ongoing := start.UTC().Format("2006-01-02") == now.Format("2006-01-02")
+	ongoing := !start.After(now) && end.After(now)
 	return EventCountdownItem{
 		EventType:      CalendarNotable,
 		Title:          title,
 		Description:    day.LocalName,
 		StartTime:      day.Date,
-		EndTime:        modelTime(start.Add(24 * time.Hour)),
+		EndTime:        modelTime(end),
 		IsAllDay:       true,
 		DaysRemaining:  daysRemaining,
 		HoursRemaining: hoursRemaining,
@@ -843,7 +849,7 @@ func (s *Service) Search(ctx context.Context, viewerID uuid.UUID, regionCode str
 		items = append(items, CalendarSearchResultItem{
 			Type:       CalendarNotable,
 			StartTime:  day.Date,
-			EndTime:    day.Date,
+			EndTime:    modelTime(notableDayEnd(day)),
 			NotableDay: &day,
 		})
 	}
