@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -53,16 +54,57 @@ func (s *Store) ListPublicRewindEntries(ctx context.Context, accountID uuid.UUID
 	return entities, err
 }
 
-// UpsertRewindEntry stores the generated document. Regenerating a year keeps
-// the entry's identity, visibility and share code; only the payload moves.
-func (s *Store) UpsertRewindEntry(ctx context.Context, entry *model.RewindEntry) error {
-	return s.DB.WithContext(ctx).
-		Where("account_id = ? AND year = ?", entry.AccountID, entry.Year).
-		Assign(map[string]any{
+// UpsertRewindEntry stores the generated document and returns the live row.
+// Regenerating a year keeps the entry's identity, visibility and share code;
+// only the payload and schema version move.
+func (s *Store) UpsertRewindEntry(ctx context.Context, entry *model.RewindEntry) (*model.RewindEntry, error) {
+	db := s.DB.WithContext(ctx)
+	update := func(existing *model.RewindEntry) error {
+		now := time.Now().UTC()
+		updates := map[string]any{
 			"schema_version": entry.SchemaVersion,
 			"data":           entry.Data,
-		}).
-		FirstOrCreate(entry).Error
+			"updated_at":     now,
+		}
+		if err := db.Model(existing).Updates(updates).Error; err != nil {
+			return err
+		}
+		existing.SchemaVersion = entry.SchemaVersion
+		existing.Data = entry.Data
+		existing.UpdatedAt = now
+		return nil
+	}
+
+	var existing model.RewindEntry
+	err := db.Where("account_id = ? AND year = ?", entry.AccountID, entry.Year).First(&existing).Error
+	if err == nil {
+		if err := update(&existing); err != nil {
+			return nil, err
+		}
+		return &existing, nil
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, err
+	}
+
+	if entry.ID == uuid.Nil {
+		entry.ID = uuid.New()
+	}
+	if err := db.Create(entry).Error; err != nil {
+		if !isUniqueViolation(err) {
+			return nil, err
+		}
+		// Another request created the year concurrently: update that row and
+		// return it so both callers observe the stored identity and sharing.
+		if err := db.Where("account_id = ? AND year = ?", entry.AccountID, entry.Year).First(&existing).Error; err != nil {
+			return nil, err
+		}
+		if err := update(&existing); err != nil {
+			return nil, err
+		}
+		return &existing, nil
+	}
+	return entry, nil
 }
 
 // SetRewindVisibility moves an entry between private, unlisted and public.
@@ -146,14 +188,27 @@ func newShareCode(ctx context.Context, s *Store, entryID uuid.UUID) (string, err
 			}
 		}
 		code := string(result)
-		err := s.DB.WithContext(ctx).Model(&model.RewindEntry{}).
+		resultDB := s.DB.WithContext(ctx).Model(&model.RewindEntry{}).
 			Where("id = ? AND share_code IS NULL", entryID).
-			Update("share_code", code).Error
-		if err == nil {
-			return code, nil
+			Update("share_code", code)
+		if resultDB.Error == nil {
+			if resultDB.RowsAffected > 0 {
+				return code, nil
+			}
+			// Another request allocated the code first: read and return what
+			// was stored so every caller sees the same share code.
+			var current model.RewindEntry
+			if err := s.DB.WithContext(ctx).Select("id", "share_code").
+				First(&current, "id = ?", entryID).Error; err != nil {
+				return "", err
+			}
+			if current.ShareCode != nil && *current.ShareCode != "" {
+				return *current.ShareCode, nil
+			}
+			continue
 		}
-		if !isUniqueViolation(err) {
-			return "", err
+		if !isUniqueViolation(resultDB.Error) {
+			return "", resultDB.Error
 		}
 	}
 	return "", errors.New("rewind: could not allocate a unique share code")
@@ -161,7 +216,10 @@ func newShareCode(ctx context.Context, s *Store, entryID uuid.UUID) (string, err
 
 func isUniqueViolation(err error) bool {
 	var pgErr *pgconn.PgError
-	return errors.As(err, &pgErr) && pgErr.Code == "23505"
+	if errors.As(err, &pgErr) {
+		return pgErr.Code == "23505"
+	}
+	return strings.Contains(strings.ToLower(err.Error()), "unique constraint")
 }
 
 // Sentinel errors the HTTP layer maps to status codes.

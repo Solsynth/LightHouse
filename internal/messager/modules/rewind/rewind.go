@@ -61,6 +61,8 @@ func (s *server) GetRewindEvent(ctx context.Context, req *gen.DyRequestRewindEve
 	start, end := yearWindow(int(req.GetYear()))
 
 	data := map[string]any{
+		"total_messages_sent":          int64(0),
+		"active_chats":                 int64(0),
 		"most_messaged_chat":           nil,
 		"most_messaged_direct_chat":    nil,
 		"most_called_chat":             nil,
@@ -91,6 +93,45 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	// Rooms the account is (or was) a member of.
 	member := `SELECT chat_room_id FROM chat_members WHERE account_id = ? AND deleted_at IS NULL`
 
+	// Total messages sent by this account and distinct active rooms in the year.
+	var totalSent, activeChats int64
+	if err := db.Raw(
+		`SELECT count(*), count(distinct m.chat_room_id)
+		 FROM chat_messages m
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL
+		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL`,
+		accountID, start, end).Row().Scan(&totalSent, &activeChats); err != nil {
+		return err
+	}
+	data["total_messages_sent"] = totalSent
+	data["active_chats"] = activeChats
+
+	// Direct-message rooms often leave chat_rooms.name NULL; resolve the other
+	// participant's nick or username so Rewind shows a readable conversation name.
+	resolveDirectName := func(roomID string, existing *string) *string {
+		if existing != nil && strings.TrimSpace(*existing) != "" {
+			return existing
+		}
+		var peer struct {
+			Nick     *string `gorm:"column:nick"`
+			Username *string `gorm:"column:username"`
+		}
+		if err := db.Raw(
+			`SELECT nick, username FROM chat_members
+			 WHERE chat_room_id = ? AND account_id <> ? AND deleted_at IS NULL
+			 LIMIT 1`,
+			roomID, accountID).Scan(&peer).Error; err == nil {
+			if peer.Nick != nil && strings.TrimSpace(*peer.Nick) != "" {
+				return peer.Nick
+			}
+			if peer.Username != nil && strings.TrimSpace(*peer.Username) != "" {
+				return peer.Username
+			}
+		}
+		return existing
+	}
+
 	mostMessaged := roomCount{}
 	if err := db.Raw(
 		`SELECT m.chat_room_id::text AS room_id, r.name, count(*) AS count
@@ -102,6 +143,7 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		return err
 	}
 	if mostMessaged.RoomID != "" {
+		mostMessaged.Name = resolveDirectName(mostMessaged.RoomID, mostMessaged.Name)
 		data["most_messaged_chat"] = map[string]any{
 			"chat":           map[string]any{"id": mostMessaged.RoomID, "name": mostMessaged.Name},
 			"message_counts": mostMessaged.Count,
@@ -119,6 +161,7 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		return err
 	}
 	if directMost.RoomID != "" {
+		directMost.Name = resolveDirectName(directMost.RoomID, directMost.Name)
 		data["most_messaged_direct_chat"] = map[string]any{
 			"chat":           map[string]any{"id": directMost.RoomID, "name": directMost.Name},
 			"message_counts": directMost.Count,
@@ -143,6 +186,7 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		return err
 	}
 	if mostCalled.RoomID != "" {
+		mostCalled.Name = resolveDirectName(mostCalled.RoomID, mostCalled.Name)
 		data["most_called_chat"] = map[string]any{
 			"chat":     map[string]any{"id": mostCalled.RoomID, "name": mostCalled.Name},
 			"duration": mostCalled.Duration,

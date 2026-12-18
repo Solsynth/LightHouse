@@ -169,7 +169,7 @@ func Run[C any](parent context.Context, log *slog.Logger, opts Options[C]) error
 			log.Warn("blade discovery resolver unavailable; using static [services] targets", "error", err)
 		} else {
 			discoveryProvider = provider
-			discoveryResolver = discovery.NewResolver(provider, serviceFallbacks(base))
+			discoveryResolver = discovery.NewResolverWithAliases(provider, serviceFallbacks(base), serviceAliases())
 			discovery.RegisterResolver(discoveryResolver)
 			defer discoveryProvider.Close()
 			log.Info("blade discovery resolver enabled", "target", base.Discovery.Target)
@@ -402,6 +402,16 @@ func enabledIDs[C any](resolution *module.Resolution[C]) []string {
 	return ids
 }
 
+// serviceAliases maps the logical fleet names used by this service to the
+// registry names siblings actually register under. ElecPostal keeps its
+// legacy "postal" route name in discovery even though the fleet calls it
+// elecpostal everywhere else (including its Rewind payload key).
+func serviceAliases() map[string]string {
+	return map[string]string{
+		"elecpostal": "postal",
+	}
+}
+
 // serviceFallbacks maps each configured service name to its static [services]
 // target. Blade's discovery resolver uses these only while a service has no
 // registration, so they remain a migration-safe fallback rather than the
@@ -413,15 +423,19 @@ func serviceFallbacks(base *config.Base) map[string]string {
 		bladeTarget = base.Discovery.Target
 	}
 	return map[string]string{
-		"stargate": base.Services.Stargate.GRPC,
-		"persona":  base.Services.Persona.GRPC,
-		"sphere":   base.Services.Sphere.GRPC,
-		"messager": base.Services.Messager.GRPC,
-		"ring":     base.Services.Ring.GRPC,
-		"drive":    base.Services.Drive.GRPC,
-		"wallet":   base.Services.Wallet.GRPC,
-		"develop":  base.Services.Develop.GRPC,
-		"blade":    bladeTarget,
+		"stargate":   base.Services.Stargate.GRPC,
+		"pulsar":     base.Services.Pulsar.GRPC,
+		"persona":    base.Services.Persona.GRPC,
+		"sphere":     base.Services.Sphere.GRPC,
+		"messager":   base.Services.Messager.GRPC,
+		"metoer":     base.Services.Metoer.GRPC,
+		"ring":       base.Services.Ring.GRPC,
+		"drive":      base.Services.Drive.GRPC,
+		"wallet":     base.Services.Wallet.GRPC,
+		"develop":    base.Services.Develop.GRPC,
+		"express":    base.Services.Express.GRPC,
+		"elecpostal": base.Services.Elecpostal.GRPC,
+		"blade":      bladeTarget,
 		// LightBeam services also resolve these names through Blade.
 		"valve":    base.Services.Valve.GRPC,
 		"ideask":   base.Services.Ideask.GRPC,

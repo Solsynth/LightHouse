@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
@@ -134,5 +135,9 @@ func compactJSON(raw json.RawMessage) string {
 	if len(text) <= limit {
 		return text
 	}
-	return text[:limit] + "…(truncated)"
+	cut := limit
+	for cut > 0 && !utf8.RuneStart(text[cut]) {
+		cut--
+	}
+	return text[:cut] + "…(truncated)"
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"log/slog"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -34,20 +35,39 @@ func (i *instance) generate(ctx context.Context, accountID uuid.UUID, year int) 
 	}
 
 	// Every configured (or discovered) sibling that answers DyRewindService.
-	// A standalone build without fleet clients has no downstream keys.
-	if i.core.Clients != nil {
-		for name, client := range i.core.Clients.Rewind {
-			payload, err := fetchEvent(ctx, client, accountID, year)
-			if err != nil {
-				i.log().Warn("rewind: downstream service failed; omitted from document",
-					"service", name, "account_id", accountID, "year", year, "error", err)
-				continue
-			}
-			if payload == nil {
-				continue
-			}
-			document[name] = payload
+	// A standalone build without fleet clients has no downstream keys. The
+	// calls run together so one slow or offline sibling costs only its own
+	// eventTimeout instead of serialising every service behind it.
+	if i.core.Clients != nil && len(i.core.Clients.Rewind) > 0 {
+		type result struct {
+			name    string
+			payload json.RawMessage
 		}
+		results := make(chan result, len(i.core.Clients.Rewind))
+		var wg sync.WaitGroup
+		for name, client := range i.core.Clients.Rewind {
+			wg.Add(1)
+			go func(name string, client ggen.DyRewindServiceClient) {
+				defer wg.Done()
+				payload, err := fetchEvent(ctx, client, accountID, year)
+				if err != nil {
+					i.log().Warn("rewind: downstream service failed; omitted from document",
+						"service", name, "account_id", accountID, "year", year, "error", err)
+					return
+				}
+				if payload != nil {
+					results <- result{name: name, payload: payload}
+				}
+			}(name, client)
+		}
+		wg.Wait()
+		close(results)
+		for item := range results {
+			document[item.name] = item.payload
+		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	// Persona writes a blurb per section and one overall summary. The raw
@@ -58,6 +78,9 @@ func (i *instance) generate(ctx context.Context, accountID uuid.UUID, year int) 
 		} else {
 			i.log().Warn("rewind: summary encode failed", "year", year, "error", err)
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 	return i.save(ctx, accountID, year, document)
 }
@@ -76,10 +99,11 @@ func (i *instance) save(ctx context.Context, accountID uuid.UUID, year int, docu
 		Data:          raw,
 		AccountID:     accountID,
 	}
-	if err := i.core.Store.UpsertRewindEntry(ctx, entry); err != nil {
+	stored, err := i.core.Store.UpsertRewindEntry(ctx, entry)
+	if err != nil {
 		return nil, err
 	}
-	return entry, nil
+	return stored, nil
 }
 
 // fetchEvent calls one service and returns its JSON payload. A service that

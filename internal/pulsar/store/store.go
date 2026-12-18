@@ -797,15 +797,15 @@ type MediaStats struct {
 
 // GetMediaStats aggregates playback statistics for an account over an interval.
 func (s *Store) GetMediaStats(ctx context.Context, accountID uuid.UUID, domain string, from, to *time.Time) (*MediaStats, error) {
-	baseQuery := s.DB.WithContext(ctx).Model(&model.Scrobble{}).Where("account_id = ?", accountID)
+	baseQuery := s.DB.WithContext(ctx).Model(&model.Scrobble{}).Where("scrobbles.account_id = ?", accountID)
 	if domain != "" {
-		baseQuery = baseQuery.Where("domain = ?", domain)
+		baseQuery = baseQuery.Where("scrobbles.domain = ?", domain)
 	}
 	if from != nil && !from.IsZero() {
-		baseQuery = baseQuery.Where("played_at >= ?", *from)
+		baseQuery = baseQuery.Where("scrobbles.played_at >= ?", *from)
 	}
 	if to != nil && !to.IsZero() {
-		baseQuery = baseQuery.Where("played_at <= ?", *to)
+		baseQuery = baseQuery.Where("scrobbles.played_at <= ?", *to)
 	}
 
 	stats := &MediaStats{
@@ -859,8 +859,9 @@ func (s *Store) GetMediaStats(ctx context.Context, accountID uuid.UUID, domain s
 	}
 	var iRows []itemRow
 	if err := baseQuery.Session(&gorm.Session{}).
-		Select("title, subtitle, count(*) as count, coalesce(sum(listened_seconds), 0) as seconds, coalesce(max(nullif(trim(artwork_url), '')), '') as artwork_url").
-		Group("title, subtitle").
+		Joins("LEFT JOIN catalog_items ON catalog_items.id = scrobbles.catalog_id").
+		Select("scrobbles.title, scrobbles.subtitle, count(*) as count, coalesce(sum(scrobbles.listened_seconds), 0) as seconds, coalesce(max(nullif(trim(scrobbles.artwork_url), '')), max(nullif(trim(catalog_items.artwork_url), '')), max(nullif(trim(catalog_items.banner_url), '')), '') as artwork_url").
+		Group("scrobbles.title, scrobbles.subtitle").
 		Order("count DESC").
 		Limit(10).
 		Scan(&iRows).Error; err == nil {

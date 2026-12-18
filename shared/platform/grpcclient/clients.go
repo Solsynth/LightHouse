@@ -288,13 +288,15 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 	} else if conn != nil {
 		clients.Ring = gen.NewDyRingServiceClient(conn)
 	}
-	// Metoer and the LightBeam services currently only answer the yearly
-	// Rewind aggregation over DyRewindService; their rewind clients are wired
-	// inside dial. Persona is dialed above and gains its rewind client there.
+	// Messager, Metoer and the LightBeam services currently only answer the
+	// yearly Rewind aggregation over DyRewindService; their rewind clients
+	// are wired inside dial. Persona is dialed above and gains its rewind
+	// client there.
 	for _, target := range []struct {
 		service string
 		addr    string
 	}{
+		{"messager", targets.Messager},
 		{"metoer", targets.Metoer},
 		{"ideask", targets.Ideask},
 		{"express", targets.Express},

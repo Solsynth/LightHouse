@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net/http"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -177,7 +179,7 @@ func (i *instance) myRewind(c *gin.Context) {
 		return
 	}
 	if entry == nil {
-		httpx.NotFound(c, "REWIND_ENTRY_NOT_FOUND")
+		rewindNotFound(c)
 		return
 	}
 	httpx.OK(c, entry)
@@ -204,7 +206,7 @@ func (i *instance) setRewindVisibility(c *gin.Context) {
 		case errors.Is(err, store.ErrRewindInvalidVisibility):
 			httpx.BadRequest(c, "INVALID_VISIBILITY", "visibility must be private, unlisted or public")
 		case errors.Is(err, store.ErrRewindNotFound):
-			httpx.NotFound(c, "REWIND_ENTRY_NOT_FOUND")
+			rewindNotFound(c)
 		default:
 			httpx.Internal(c)
 		}
@@ -220,7 +222,7 @@ func (i *instance) sharedRewind(c *gin.Context) {
 		return
 	}
 	if entry == nil {
-		httpx.NotFound(c, "REWIND_ENTRY_NOT_FOUND")
+		rewindNotFound(c)
 		return
 	}
 	httpx.OK(c, entry)
@@ -258,10 +260,14 @@ func (i *instance) userRewind(c *gin.Context) {
 	// Public means listed: the owner's profile route only serves entries the
 	// owner made public. Unlisted travels by share code instead.
 	if entry == nil || entry.Visibility != model.RewindVisibilityPublic {
-		httpx.NotFound(c, "REWIND_ENTRY_NOT_FOUND")
+		rewindNotFound(c)
 		return
 	}
 	httpx.OK(c, entry)
+}
+
+func rewindNotFound(c *gin.Context) {
+	httpx.Fail(c, errs.New("REWIND_ENTRY_NOT_FOUND", "Rewind entry not found.", http.StatusNotFound))
 }
 
 // currentAccount parses the authenticated caller's account id, answering 401

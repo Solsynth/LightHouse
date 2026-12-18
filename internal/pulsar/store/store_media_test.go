@@ -108,3 +108,48 @@ func TestMediaStatsProxiesTopItemArtwork(t *testing.T) {
 		t.Fatalf("top items without a proxy = %+v, want the canonical URL", stats.TopItems)
 	}
 }
+
+func TestMediaStatsFallsBackToCatalogArtwork(t *testing.T) {
+	previous := model.Proxy
+	model.Proxy = stubMediaProxy{}
+	t.Cleanup(func() { model.Proxy = previous })
+
+	st := statsTestStore(t)
+	accountID := uuid.New()
+	catalog := model.CatalogItem{
+		ID:          uuid.New(),
+		Domain:      model.DomainMusic,
+		Provider:    "groovybox",
+		ProviderKey: "fp-1",
+		Title:       "Catalog Track",
+		Subtitle:    new("Catalog Artist"),
+		ArtworkURL:  new("https://cdn.example/catalog-cover.jpg"),
+	}
+	if err := st.DB.Create(&catalog).Error; err != nil {
+		t.Fatalf("create catalog item: %v", err)
+	}
+	scrobble := model.Scrobble{
+		ID:              uuid.New(),
+		AccountID:       accountID,
+		CatalogID:       &catalog.ID,
+		Domain:          model.DomainMusic,
+		ClientName:      "GroovyBox",
+		Title:           "Catalog Track",
+		Subtitle:        new("Catalog Artist"),
+		ListenedSeconds: 180,
+		DurationSeconds: 200,
+		PlayedAt:        time.Now().UTC().Add(-time.Hour),
+	}
+	if err := st.DB.Create(&scrobble).Error; err != nil {
+		t.Fatalf("create scrobble: %v", err)
+	}
+
+	stats, err := st.GetMediaStats(context.Background(), accountID, model.DomainMusic, nil, nil)
+	if err != nil {
+		t.Fatalf("GetMediaStats: %v", err)
+	}
+	want := stubProxyPrefix + "https://cdn.example/catalog-cover.jpg"
+	if len(stats.TopItems) != 1 || stats.TopItems[0].ArtworkURL != want {
+		t.Fatalf("top items = %+v, want catalog artwork %q", stats.TopItems, want)
+	}
+}

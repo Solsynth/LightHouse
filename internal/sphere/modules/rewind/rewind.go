@@ -135,20 +135,27 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	}
 	data["top_words"] = topWords(contents, 100)
 
-	// Most popular post by upvotes.
+	// Most popular post by upvotes (preferring published posts with readable text).
 	var popular struct {
 		ID          string  `gorm:"column:id"`
 		Title       *string `gorm:"column:title"`
+		Description *string `gorm:"column:description"`
 		Slug        *string `gorm:"column:slug"`
 		Content     *string `gorm:"column:content"`
 		Upvotes     int     `gorm:"column:upvotes"`
 		PublisherID string  `gorm:"column:publisher_id"`
 	}
 	if err := db.Raw(
-		`SELECT id::text AS id, title, slug, content, upvotes, publisher_id::text AS publisher_id
+		`SELECT id::text AS id, title, description, slug, content, upvotes, publisher_id::text AS publisher_id
 		 FROM posts
-		 WHERE publisher_id::text IN ? AND created_at >= ? AND created_at < ? AND deleted_at IS NULL
-		 ORDER BY upvotes DESC LIMIT 1`,
+		 WHERE publisher_id::text IN ? AND created_at >= ? AND created_at < ?
+		   AND deleted_at IS NULL AND drafted_at IS NULL
+		   AND (
+		     coalesce(trim(title), '') <> '' OR
+		     coalesce(trim(description), '') <> '' OR
+		     coalesce(trim(content), '') <> ''
+		   )
+		 ORDER BY upvotes DESC, reaction_score DESC, created_at DESC LIMIT 1`,
 		publisherIDs, start, end).Scan(&popular).Error; err != nil {
 		return err
 	}
@@ -156,6 +163,7 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 		data["most_popular_post"] = map[string]any{
 			"id":           popular.ID,
 			"title":        popular.Title,
+			"description":  popular.Description,
 			"slug":         popular.Slug,
 			"content":      popular.Content,
 			"upvotes":      popular.Upvotes,

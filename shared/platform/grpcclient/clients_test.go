@@ -39,6 +39,18 @@ func TestNewWithResolverDiscoversEmptyTargets(t *testing.T) {
 	}
 }
 
+func TestNewWiresMessagerRewindClient(t *testing.T) {
+	clients, err := New(Targets{Messager: "http://127.0.0.1:7100"})
+	if err != nil {
+		t.Fatalf("New() error = %v", err)
+	}
+	defer clients.Close()
+
+	if clients.Rewind["messager"] == nil {
+		t.Fatal("messager target was dialed without a DyRewindService client")
+	}
+}
+
 func TestNewLeavesEmptyTargetsDisabledWithoutResolver(t *testing.T) {
 	clients, err := New(Targets{})
 	if err != nil {
