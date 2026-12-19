@@ -12,6 +12,47 @@ import (
 
 type profileStub struct{ profile *model.Profile }
 
+type countingFortuneGenerator struct {
+	calls  int
+	report *FortuneReport
+}
+
+func (g *countingFortuneGenerator) GenerateFortune(context.Context, FortuneContext) (*GeneratedFortune, error) {
+	g.calls++
+	return &GeneratedFortune{Report: g.report}, nil
+}
+
+func TestCheckInFortuneOnlyGeneratesAIForReportVersion(t *testing.T) {
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	account := &model.Account{Id: uuid.NewString(), Nick: "Tester", Language: "en-US"}
+	accountID := uuid.MustParse(account.Id)
+
+	gen := &countingFortuneGenerator{report: &FortuneReport{Poem: "ai poem", Summary: "ai summary"}}
+	service := NewService(Deps{
+		Fortune: gen,
+		Now:     func() time.Time { return now },
+	})
+
+	legacy := &CheckInResult{Level: CheckInNormal}
+	service.populateAndPersistFortune(context.Background(), account, accountID, legacy, false, false, 1)
+	if gen.calls != 0 {
+		t.Fatalf("version 1 generated AI %d times, want 0", gen.calls)
+	}
+	service.PrepareCheckInResult(account, legacy, 1)
+	if legacy.FortuneReport == nil || legacy.FortuneReport.Poem == "ai poem" {
+		t.Fatalf("version 1 report = %+v, want randomized fallback", legacy.FortuneReport)
+	}
+
+	current := &CheckInResult{Level: CheckInNormal}
+	service.populateAndPersistFortune(context.Background(), account, accountID, current, false, false, 2)
+	if gen.calls != 1 {
+		t.Fatalf("version 2 generated AI %d times, want 1", gen.calls)
+	}
+	if current.FortuneReport == nil || current.FortuneReport.Poem != "ai poem" {
+		t.Fatalf("version 2 report = %+v, want generated report", current.FortuneReport)
+	}
+}
+
 func (s profileStub) GetAccountByID(ctx context.Context, id uuid.UUID) (*model.Account, error) {
 	return nil, nil
 }

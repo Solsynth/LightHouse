@@ -198,15 +198,16 @@ func (s *Service) DoCheckIn(ctx context.Context, account *model.Account, backdat
 		}
 	}
 
-	s.populateAndPersistFortune(ctx, account, accountID, result, isBirthday, backdated != nil)
+	s.populateAndPersistFortune(ctx, account, accountID, result, isBirthday, backdated != nil, version)
 	s.PrepareCheckInResult(account, result, version)
 	return result, nil
 }
 
 // populateAndPersistFortune builds real-life context, asks Persona (when
-// configured and not a backdated fill-in) for a personalized fortune report
-// and tips, fills any missing fields from the locale-aware fallback, and
-// persists the finished report on the check-in row.
+// configured, not a backdated fill-in, and the caller requested the AI report
+// version) for a personalized fortune report and tips, fills any missing
+// fields from the locale-aware fallback, and persists the finished report on
+// the check-in row.
 func (s *Service) populateAndPersistFortune(
 	ctx context.Context,
 	account *model.Account,
@@ -214,6 +215,7 @@ func (s *Service) populateAndPersistFortune(
 	result *CheckInResult,
 	isBirthday bool,
 	isBackdated bool,
+	version int,
 ) {
 	targetInstant := s.now()
 	if result.CreatedAt != nil {
@@ -223,7 +225,7 @@ func (s *Service) populateAndPersistFortune(
 	fallback := fallbackFortuneReportForContext(fortuneCtx)
 
 	var report *FortuneReport
-	if s.deps.Fortune != nil && !isBackdated {
+	if s.deps.Fortune != nil && !isBackdated && version >= fortuneReportVersion {
 		generated, err := s.deps.Fortune.GenerateFortune(ctx, fortuneCtx)
 		if err != nil {
 			s.log().Warn("generate LLM check-in fortune; using fallback",
@@ -457,13 +459,11 @@ func formatUpcomingEvent(title string, start, dayStart time.Time, location *time
 	return fmt.Sprintf("%s (in %dd)", title, days)
 }
 
-// PrepareCheckInResult applies the version contract: version >= 2 always
-// carries a complete fortune report, older versions omit it entirely.
-func (s *Service) PrepareCheckInResult(account *model.Account, result *CheckInResult, version int) {
-	if version < fortuneReportVersion {
-		result.FortuneReport = nil
-		return
-	}
+// PrepareCheckInResult fills the response fortune report. Version 1 skips AI
+// generation in DoCheckIn and keeps the randomized fallback report; version 2
+// may carry the AI-personalized report, completed from the fallback when any
+// field is missing.
+func (s *Service) PrepareCheckInResult(account *model.Account, result *CheckInResult, _ int) {
 	result.FortuneReport = completeFortuneReport(account, result)
 }
 
