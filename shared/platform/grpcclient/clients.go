@@ -110,6 +110,7 @@ type Clients struct {
 	Drive         gen.DyFileServiceClient
 	Wallet        gen.DyPaymentServiceClient
 	WalletChecker gen.DyWalletServiceClient
+	Invoice       gen.DyInvoiceServiceClient
 	Subs          gen.DySubscriptionServiceClient
 	Merch         gen.DyMerchantServiceClient
 	Dev           gen.DyCustomAppServiceClient
@@ -256,6 +257,7 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 		clients.Profile = gen.NewDyProfileServiceClient(conn)
 		clients.Realm = gen.NewDyRealmServiceClient(conn)
 		clients.DomainBlock = gen.NewDyDomainBlockServiceClient(conn)
+		clients.Invoice = gen.NewDyInvoiceServiceClient(conn)
 		// Deployments where Stargate hosts the former Passport/Wallet and
 		// presence surfaces wire those clients from this connection.
 		if fleet.PresenceFromStargate {

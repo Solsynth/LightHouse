@@ -39,6 +39,7 @@ func registerGRPC(server *grpc.Server, d *Deps) {
 	subs.Configure(d.Settings, log)
 	gen.RegisterDyWalletServiceServer(server, &dyWalletGRPC{d: d})
 	gen.RegisterDyPaymentServiceServer(server, &dyPaymentGRPC{d: d, subs: subs})
+	gen.RegisterDyInvoiceServiceServer(server, &dyInvoiceGRPC{d: d})
 	gen.RegisterDySubscriptionServiceServer(server, &dySubscriptionGRPC{d: d, subs: subs})
 	gen.RegisterDyMerchantServiceServer(server, &dyMerchantGRPC{d: d})
 	gen.RegisterDySubscriptionCatalogServiceServer(server, &dySubscriptionCatalogGRPC{subs: subs})

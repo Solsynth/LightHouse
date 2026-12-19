@@ -87,6 +87,27 @@ normal user bearer session.
 
 Pagination defaults to `offset=0`, `take=50`, with `take` capped at `100`.
 
+## Fleet-internal gRPC
+
+First-party fleet services such as Persona metered billing use the mTLS gRPC
+contract `proto.DyInvoiceService` on Stargate instead of HTTP Basic:
+
+- `CreateInvoice(DyCreateInvoiceRequest) returns (DyInvoiceResponse)` accepts
+  `app_id`, `account_id`, `reference`, `currency`, optional `description`,
+  optional `due_at`, `auto_charge`, optional `metadata` (JSON object bytes),
+  and `items` (`description`, `amount`). It is idempotent by
+  `(app_id, account_id, reference)` and reports insufficient funds as
+  `payment_error = "insufficient_funds"` without failing the call.
+- `ChargeInvoice(DyChargeInvoiceRequest) returns (DyInvoiceResponse)` accepts
+  `app_id` and `invoice_id`, retries an open invoice, and returns the paid view
+  for an already-paid invoice.
+
+The caller identifies the issuing app, but Stargate still enforces the payer's
+durable authorized-app grant for the `wallet.invoices` scope and the account's
+`wallet.invoices` permission on every gRPC call. The transport uses the fleet
+mTLS client certificate and CA bundle from `[grpc]`, so no app secret or HTTP
+endpoint is configured for Persona's inter-service calls.
+
 ## Create request
 
 ```json

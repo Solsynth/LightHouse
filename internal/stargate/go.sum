@@ -236,3 +236,5 @@ nullprogram.com/x/optparse v1.0.0/go.mod h1:KdyPE+Igbe0jQUrVfMqDMeJQIJZEuyV7pjYm
 rsc.io/pdf v0.1.1/go.mod h1:n8OzWcQ6Sp37PL01nO98y4iUCRdTGarVfzxY20ICaU4=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.21 h1:dwNs9tO6Jjn6tAAspdQBkR3/vYeEdmP8iDoelO5FpMc=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.21/go.mod h1:GXbjNc4aa6Vv+YLbVb0q2aCE6vIxoU3Tr/+yKVOjgr4=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.23 h1:Pbt2Sd9o0ed/xhmwhH9cij5A0EPQwE98aFQQLyEGrZY=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.23/go.mod h1:GXbjNc4aa6Vv+YLbVb0q2aCE6vIxoU3Tr/+yKVOjgr4=

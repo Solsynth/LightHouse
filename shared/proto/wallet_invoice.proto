@@ -1,0 +1,70 @@
+// DyInvoiceService is the fleet-internal gRPC surface for app-issued wallet
+// invoices. Fleet services authenticate with mTLS and pass the custom app id
+// they issue invoices as; Stargate enforces the payer's durable app grant and
+// wallet.invoices permission on every call.
+syntax = "proto3";
+
+package proto;
+
+option go_package = "src.solsynth.dev/sosys/lighthouse/shared/proto;proto";
+
+import "google/protobuf/timestamp.proto";
+
+// DyInvoiceService issues and charges wallet invoices for trusted fleet
+// services such as Persona metered billing.
+service DyInvoiceService {
+  // CreateInvoice creates an invoice idempotently by (app, payer, reference).
+  // With auto_charge it attempts payment and reports insufficient funds as
+  // payment_error instead of failing the call.
+  rpc CreateInvoice(DyCreateInvoiceRequest) returns (DyInvoiceResponse);
+  // ChargeInvoice retries payment on an open invoice, returning the paid view
+  // when it was already paid.
+  rpc ChargeInvoice(DyChargeInvoiceRequest) returns (DyInvoiceResponse);
+}
+
+message DyInvoiceItem {
+  string description = 1;
+  string amount = 2;
+}
+
+message DyCreateInvoiceRequest {
+  string app_id = 1;
+  string account_id = 2;
+  string reference = 3;
+  string currency = 4;
+  optional string description = 5;
+  optional google.protobuf.Timestamp due_at = 6;
+  bool auto_charge = 7;
+  optional bytes metadata = 8;
+  repeated DyInvoiceItem items = 9;
+}
+
+message DyChargeInvoiceRequest {
+  string app_id = 1;
+  string invoice_id = 2;
+}
+
+message DyInvoice {
+  string id = 1;
+  string reference = 2;
+  string status = 3;
+  string currency = 4;
+  string amount = 5;
+  optional string description = 6;
+  repeated DyInvoiceItem items = 7;
+  string app_id = 8;
+  string app_identifier = 9;
+  string payer_wallet_id = 10;
+  string payee_wallet_id = 11;
+  optional string transaction_id = 12;
+  bool auto_charge = 13;
+  optional google.protobuf.Timestamp due_at = 14;
+  optional google.protobuf.Timestamp created_at = 15;
+  optional google.protobuf.Timestamp updated_at = 16;
+}
+
+message DyInvoiceResponse {
+  DyInvoice invoice = 1;
+  optional string payment_error = 2;
+  bool created = 3;
+}
