@@ -94,6 +94,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	}
 
 	calls := host.API.Group("/chat/realtime")
+	calls.GET("/active", authn.RequireAuth(), s.getActiveCalls)
 	calls.GET("/:roomId/participants", authn.RequireAuth(), s.getParticipants)
 	calls.POST("/:roomId/kick/:targetAccountId", authn.RequireAuth(), requirePermission(permissionCallKick), s.kickParticipant)
 	calls.POST("/:roomId/mute/:targetAccountId", authn.RequireAuth(), requirePermission(permissionCallMute), s.muteParticipant)

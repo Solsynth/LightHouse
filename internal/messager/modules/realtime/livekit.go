@@ -45,12 +45,13 @@ type participantCacheItem struct {
 	TrackSid  *string           `json:"track_sid"`
 }
 
-// roomInfo is the CreateRoom response.
+// roomInfo is the CreateRoom / ListRooms room payload.
 type roomInfo struct {
-	Sid          string `json:"sid"`
-	Name         string `json:"name"`
-	EmptyTimeout uint32 `json:"emptyTimeout"`
-	CreationTime int64  `json:"creationTime"`
+	Sid             string `json:"sid"`
+	Name            string `json:"name"`
+	EmptyTimeout    uint32 `json:"emptyTimeout"`
+	CreationTime    int64  `json:"creationTime"`
+	NumParticipants uint32 `json:"numParticipants"`
 }
 
 // participantInfo is one ListParticipants entry.
@@ -152,6 +153,11 @@ func (l *livekitClient) serverToken(grants map[string]any) (string, error) {
 // roomCreateGrants mirrors VideoGrants{RoomCreate: true}.
 func roomCreateGrants() map[string]any {
 	return map[string]any{"roomCreate": true}
+}
+
+// roomListGrants mirrors VideoGrants{RoomList: true}.
+func roomListGrants() map[string]any {
+	return map[string]any{"roomList": true}
 }
 
 // roomAdminGrants mirrors VideoGrants{RoomAdmin: true, Room: room}.
@@ -328,6 +334,20 @@ func (l *livekitClient) endSession(ctx context.Context, sessionID string) error 
 		return nil
 	}
 	return l.twirp(ctx, "DeleteRoom", roomCreateGrants(), map[string]any{"room": sessionID}, nil)
+}
+
+func (l *livekitClient) listRooms(ctx context.Context, names []string) ([]roomInfo, error) {
+	payload := map[string]any{}
+	if len(names) > 0 {
+		payload["names"] = names
+	}
+	var response struct {
+		Rooms []roomInfo `json:"rooms"`
+	}
+	if err := l.twirp(ctx, "ListRooms", roomListGrants(), payload, &response); err != nil {
+		return nil, err
+	}
+	return response.Rooms, nil
 }
 
 func (l *livekitClient) listParticipants(ctx context.Context, sessionID string) ([]participantInfo, error) {

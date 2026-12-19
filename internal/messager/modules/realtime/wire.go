@@ -27,6 +27,24 @@ type CallParticipant struct {
 	TrackSid  *string           `json:"track_sid"`
 }
 
+// ActiveCallSummary is one room's live call participant snapshot returned by
+// GET /api/chat/realtime/active and pushed over WebSocket as
+// `call.participants.updated`.
+type ActiveCallSummary struct {
+	RoomID           string                  `json:"room_id"`
+	CallID           string                  `json:"call_id"`
+	ParticipantCount int                     `json:"participant_count"`
+	Participants     []ActiveCallParticipant `json:"participants"`
+}
+
+// ActiveCallParticipant is a lightweight participant entry for room list
+// previews and call status indicators.
+type ActiveCallParticipant struct {
+	Identity  string  `json:"identity"`
+	Name      string  `json:"name"`
+	AccountID *string `json:"account_id"`
+}
+
 // KickParticipantRequest mirrors the C# KickParticipantRequest body.
 type KickParticipantRequest struct {
 	BanDurationMinutes *int    `json:"ban_duration_minutes"`

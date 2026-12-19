@@ -219,6 +219,10 @@ func (s *server) insertMessage(ctx context.Context, roomID uuid.UUID, entity *st
 // realtime port. Delivery is best-effort, exactly like the C# background
 // queue.
 func (s *server) broadcast(ctx context.Context, roomID uuid.UUID, payload any) {
+	s.broadcastEvent(ctx, roomID, "messages.new", payload)
+}
+
+func (s *server) broadcastEvent(ctx context.Context, roomID uuid.UUID, event string, payload any) {
 	if s.realtime == nil {
 		return
 	}
@@ -226,7 +230,7 @@ func (s *server) broadcast(ctx context.Context, roomID uuid.UUID, payload any) {
 	if err := s.core.DB.WithContext(ctx).Model(&store.ChatMemberEntity{}).
 		Where("chat_room_id = ? AND joined_at IS NOT NULL AND leave_at IS NULL", roomID).
 		Pluck("account_id", &memberIDs).Error; err != nil {
-		s.log.Warn("failed to list call room members for broadcast", "room_id", roomID, "error", err)
+		s.log.Warn("failed to list call room members for broadcast", "room_id", roomID, "event", event, "error", err)
 		return
 	}
 	accounts := make([]string, 0, len(memberIDs))
@@ -239,10 +243,34 @@ func (s *server) broadcast(ctx context.Context, roomID uuid.UUID, payload any) {
 	eventCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	go func() {
 		defer cancel()
-		if err := s.realtime.Push(eventCtx, accounts, "messages.new", payload); err != nil {
-			s.log.Warn("failed to push call system message", "room_id", roomID, "error", err)
+		if err := s.realtime.Push(eventCtx, accounts, event, payload); err != nil {
+			s.log.Warn("failed to push realtime call event", "room_id", roomID, "event", event, "error", err)
 		}
 	}()
+}
+
+func activeParticipantsFromCache(participants []participantCacheItem) []ActiveCallParticipant {
+	result := make([]ActiveCallParticipant, 0, len(participants))
+	for _, participant := range participants {
+		result = append(result, ActiveCallParticipant{
+			Identity:  participant.Identity,
+			Name:      participant.Name,
+			AccountID: participant.AccountID,
+		})
+	}
+	return result
+}
+
+func (s *server) broadcastCallParticipants(ctx context.Context, roomID, callID uuid.UUID, participants []ActiveCallParticipant) {
+	if participants == nil {
+		participants = []ActiveCallParticipant{}
+	}
+	s.broadcastEvent(ctx, roomID, "call.participants.updated", ActiveCallSummary{
+		RoomID:           roomID.String(),
+		CallID:           callID.String(),
+		ParticipantCount: len(participants),
+		Participants:     participants,
+	})
 }
 
 // sendSystemMessage persists and delivers one system.call.* message.
@@ -325,6 +353,112 @@ func parseAccountParam(c *gin.Context, name string) (uuid.UUID, bool) {
 
 func (s *server) sessionNotConfigured(c *gin.Context) {
 	httpx.Fail(c, errs.New(codeSessionNotConfigured, "Call session is not properly configured.", http.StatusBadRequest))
+}
+
+// getActiveCalls handles GET /api/chat/realtime/active.
+// It returns a map of room_id -> ActiveCallSummary for every room the current
+// account belongs to that currently has at least one live call participant.
+func (s *server) getActiveCalls(c *gin.Context) {
+	user, ok := s.account(c)
+	if !ok {
+		return
+	}
+	accountID, err := uuid.Parse(user.GetId())
+	if err != nil {
+		httpx.Unauthorized(c)
+		return
+	}
+	if !s.livekit.configured() {
+		httpx.OK(c, map[string]ActiveCallSummary{})
+		return
+	}
+	ctx := c.Request.Context()
+
+	var roomIDs []uuid.UUID
+	if err := s.core.DB.WithContext(ctx).
+		Model(&store.ChatMemberEntity{}).
+		Where("account_id = ? AND joined_at IS NOT NULL AND leave_at IS NULL", accountID).
+		Pluck("chat_room_id", &roomIDs).Error; err != nil {
+		s.log.Error("failed to list joined chat rooms for active calls", "account_id", accountID, "error", err)
+		httpx.Internal(c)
+		return
+	}
+	if len(roomIDs) == 0 {
+		httpx.OK(c, map[string]ActiveCallSummary{})
+		return
+	}
+
+	var openCalls []*store.RealtimeCallEntity
+	if err := s.core.DB.WithContext(ctx).
+		Where("room_id IN ? AND ended_at IS NULL AND session_id IS NOT NULL AND session_id <> ''", roomIDs).
+		Order("created_at DESC").
+		Find(&openCalls).Error; err != nil {
+		s.log.Error("failed to query open realtime calls", "account_id", accountID, "error", err)
+		httpx.Internal(c)
+		return
+	}
+	if len(openCalls) == 0 {
+		httpx.OK(c, map[string]ActiveCallSummary{})
+		return
+	}
+
+	sessionNames := make([]string, 0, len(openCalls))
+	sessionToCall := make(map[string]*store.RealtimeCallEntity, len(openCalls))
+	seenRoom := make(map[uuid.UUID]struct{}, len(openCalls))
+	for _, call := range openCalls {
+		if _, dup := seenRoom[call.RoomID]; dup {
+			continue
+		}
+		if call.SessionID == nil || strings.TrimSpace(*call.SessionID) == "" {
+			continue
+		}
+		seenRoom[call.RoomID] = struct{}{}
+		sessionID := strings.TrimSpace(*call.SessionID)
+		sessionToCall[sessionID] = call
+		sessionNames = append(sessionNames, sessionID)
+	}
+	if len(sessionNames) == 0 {
+		httpx.OK(c, map[string]ActiveCallSummary{})
+		return
+	}
+
+	rooms, err := s.livekit.listRooms(ctx, sessionNames)
+	if err != nil {
+		s.log.Error("failed to list livekit rooms for active calls", "error", err)
+		httpx.Internal(c)
+		return
+	}
+
+	result := make(map[string]ActiveCallSummary, len(rooms))
+	for _, room := range rooms {
+		if room.NumParticipants == 0 {
+			continue
+		}
+		call, ok := sessionToCall[room.Name]
+		if !ok {
+			continue
+		}
+		var activeParticipants []ActiveCallParticipant
+		count := int(room.NumParticipants)
+		if liveParticipants, err := s.livekit.syncParticipants(ctx, room.Name); err == nil {
+			activeParticipants = activeParticipantsFromCache(liveParticipants)
+			count = len(activeParticipants)
+			if count == 0 {
+				continue
+			}
+		} else {
+			s.log.Warn("failed to list participants for active room; using room count", "session", room.Name, "error", err)
+			activeParticipants = []ActiveCallParticipant{}
+		}
+		result[call.RoomID.String()] = ActiveCallSummary{
+			RoomID:           call.RoomID.String(),
+			CallID:           call.ID.String(),
+			ParticipantCount: count,
+			Participants:     activeParticipants,
+		}
+	}
+
+	httpx.OK(c, result)
 }
 
 // getParticipants handles GET /api/chat/realtime/{roomId}/participants.
@@ -433,6 +567,7 @@ func (s *server) kickParticipant(c *gin.Context) {
 	}
 
 	removed := false
+	var remainingAfterKick []ActiveCallParticipant
 	if call.SessionID != nil && strings.TrimSpace(*call.SessionID) != "" {
 		participants, err := s.livekit.syncParticipants(ctx, *call.SessionID)
 		if err != nil {
@@ -447,6 +582,17 @@ func (s *server) kickParticipant(c *gin.Context) {
 				return
 			}
 			removed = true
+			remainingAfterKick = make([]ActiveCallParticipant, 0, len(participants))
+			for _, participant := range participants {
+				if participant.Identity == target.Identity {
+					continue
+				}
+				remainingAfterKick = append(remainingAfterKick, ActiveCallParticipant{
+					Identity:  participant.Identity,
+					Name:      participant.Name,
+					AccountID: participant.AccountID,
+				})
+			}
 		}
 	}
 
@@ -476,6 +622,7 @@ func (s *server) kickParticipant(c *gin.Context) {
 	}
 
 	if removed {
+		s.broadcastCallParticipants(ctx, roomID, call.ID, remainingAfterKick)
 		memberName := s.displayName(ctx, targetMember, "Someone")
 		operatorName := s.displayName(ctx, member, "Moderator")
 		s.sendSystemMessage(ctx, room, member, "system.call.member.left",
@@ -676,6 +823,16 @@ func (s *server) joinCall(c *gin.Context) {
 		s.log.Error("failed to issue livekit token", "session", *call.SessionID, "error", err)
 		httpx.Internal(c)
 		return
+	}
+	if !alreadyInCall {
+		updatedParticipants := activeParticipantsFromCache(participants)
+		accID := accountID.String()
+		updatedParticipants = append(updatedParticipants, ActiveCallParticipant{
+			Identity:  identity,
+			Name:      s.displayName(ctx, member, user.GetNick()),
+			AccountID: &accID,
+		})
+		s.broadcastCallParticipants(ctx, roomID, call.ID, updatedParticipants)
 	}
 	if !isTool && !alreadyInCall {
 		memberName := s.displayName(ctx, member, "Someone")
@@ -957,12 +1114,18 @@ func (s *server) leaveCall(c *gin.Context) {
 	}
 	wasInCall := false
 	remaining := 0
+	remainingParticipants := make([]ActiveCallParticipant, 0, len(participants))
 	for _, participant := range participants {
 		if participant.Identity == identity {
 			wasInCall = true
 			continue
 		}
 		remaining++
+		remainingParticipants = append(remainingParticipants, ActiveCallParticipant{
+			Identity:  participant.Identity,
+			Name:      participant.Name,
+			AccountID: participant.AccountID,
+		})
 	}
 	if wasInCall {
 		if err := s.livekit.kickParticipant(ctx, *call.SessionID, identity); err != nil {
@@ -970,6 +1133,7 @@ func (s *server) leaveCall(c *gin.Context) {
 			httpx.Internal(c)
 			return
 		}
+		s.broadcastCallParticipants(ctx, roomID, call.ID, remainingParticipants)
 	}
 	if wasInCall && !isTool {
 		memberName := s.displayName(ctx, member, "Someone")
