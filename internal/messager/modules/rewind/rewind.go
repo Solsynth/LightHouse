@@ -93,9 +93,6 @@ type roomCount struct {
 func (s *server) collect(ctx context.Context, accountID string, start, end time.Time, data map[string]any) error {
 	db := s.core.DB.WithContext(ctx)
 
-	// Rooms the account is (or was) a member of.
-	member := `SELECT chat_room_id FROM chat_members WHERE account_id = ? AND deleted_at IS NULL`
-
 	// Total messages sent by this account and distinct active rooms in the year.
 	var totalSent, activeChats int64
 	if err := db.Raw(
@@ -138,8 +135,10 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	mostMessaged := roomCount{}
 	if err := db.Raw(
 		`SELECT m.chat_room_id::text AS room_id, r.name, count(*) AS count
-		 FROM chat_messages m JOIN chat_rooms r ON r.id = m.chat_room_id
-		 WHERE m.chat_room_id IN (`+member+`)
+		 FROM chat_messages m
+		 JOIN chat_rooms r ON r.id = m.chat_room_id
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL AND r.type = 0
 		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
 		 GROUP BY m.chat_room_id, r.name ORDER BY count DESC LIMIT 1`,
 		accountID, start, end).Scan(&mostMessaged).Error; err != nil {
@@ -156,8 +155,10 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	directMost := roomCount{}
 	if err := db.Raw(
 		`SELECT m.chat_room_id::text AS room_id, r.name, count(*) AS count
-		 FROM chat_messages m JOIN chat_rooms r ON r.id = m.chat_room_id
-		 WHERE m.chat_room_id IN (`+member+`) AND r.type = 1
+		 FROM chat_messages m
+		 JOIN chat_rooms r ON r.id = m.chat_room_id
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL AND r.type = 1
 		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
 		 GROUP BY m.chat_room_id, r.name ORDER BY count DESC LIMIT 1`,
 		accountID, start, end).Scan(&directMost).Error; err != nil {
@@ -181,10 +182,13 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	var topRooms []topRoomRow
 	if err := db.Raw(
 		`SELECT m.chat_room_id::text AS room_id, r.name, r.type, count(*) AS count
-		 FROM chat_messages m JOIN chat_rooms r ON r.id = m.chat_room_id
-		 WHERE m.chat_room_id IN (`+member+`)
+		 FROM chat_messages m
+		 JOIN chat_rooms r ON r.id = m.chat_room_id
+		 JOIN chat_members cm ON cm.id = m.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL
 		   AND m.created_at >= ? AND m.created_at < ? AND m.deleted_at IS NULL
-		 GROUP BY m.chat_room_id, r.name, r.type ORDER BY count DESC LIMIT 5`,
+		 GROUP BY m.chat_room_id, r.name, r.type
+		 ORDER BY count DESC, m.chat_room_id ASC LIMIT 5`,
 		accountID, start, end).Scan(&topRooms).Error; err == nil && len(topRooms) > 0 {
 		list := make([]map[string]any, 0, len(topRooms))
 		for _, r := range topRooms {
@@ -256,9 +260,11 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	mostCalled := callCount{}
 	if err := db.Raw(
 		`SELECT c.room_id::text AS room_id, r.name,
-		        coalesce(sum(extract(epoch FROM (c.ended_at - c.created_at))), 0)::bigint AS duration
-		 FROM chat_realtime_call c JOIN chat_rooms r ON r.id = c.room_id
-		 WHERE c.room_id IN (`+member+`)
+		        coalesce(sum(extract(epoch FROM (coalesce(c.ended_at, now()) - c.created_at))), 0)::bigint AS duration
+		 FROM chat_realtime_call c
+		 JOIN chat_rooms r ON r.id = c.room_id
+		 JOIN chat_members cm ON cm.id = c.sender_id
+		 WHERE cm.account_id = ? AND cm.deleted_at IS NULL AND r.type = 0
 		   AND c.created_at >= ? AND c.created_at < ? AND c.deleted_at IS NULL
 		 GROUP BY c.room_id, r.name ORDER BY duration DESC LIMIT 1`,
 		accountID, start, end).Scan(&mostCalled).Error; err != nil {
@@ -271,29 +277,31 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 			"duration": mostCalled.Duration,
 		}
 
-		type memberDuration struct {
+		type memberActivity struct {
 			AccountID string  `gorm:"column:account_id"`
 			Username  *string `gorm:"column:username"`
 			Nick      *string `gorm:"column:nick"`
-			Duration  int64   `gorm:"column:duration"`
+			Count     int64   `gorm:"column:count"`
 		}
-		var topMembers []memberDuration
+		var topMembers []memberActivity
 		if err := db.Raw(
-			`SELECT m.account_id::text AS account_id, m.username, m.nick,
-			        coalesce(sum(extract(epoch FROM (c.ended_at - c.created_at))), 0)::bigint AS duration
-			 FROM chat_realtime_call c JOIN chat_members m ON m.chat_room_id = c.room_id
-			 WHERE c.room_id = ? AND c.created_at >= ? AND c.created_at < ? AND c.deleted_at IS NULL
-			 GROUP BY m.account_id, m.username, m.nick ORDER BY duration DESC LIMIT 5`,
+			`SELECT m.account_id::text AS account_id, m.username, m.nick, count(*) AS count
+			 FROM chat_messages msg
+			 JOIN chat_members m ON m.id = msg.sender_id
+			 WHERE msg.chat_room_id = ? AND msg.created_at >= ? AND msg.created_at < ?
+			   AND msg.deleted_at IS NULL AND m.deleted_at IS NULL
+			 GROUP BY m.account_id, m.username, m.nick
+			 ORDER BY count DESC, m.account_id ASC LIMIT 3`,
 			mostCalled.RoomID, start, end).Scan(&topMembers).Error; err != nil {
 			return err
 		}
 		members := make([]map[string]any, 0, len(topMembers))
 		for _, member := range topMembers {
 			members = append(members, map[string]any{
-				"account_id": member.AccountID,
-				"username":   member.Username,
-				"nick":       member.Nick,
-				"duration":   member.Duration,
+				"account_id":     member.AccountID,
+				"username":       member.Username,
+				"nick":           member.Nick,
+				"message_counts": member.Count,
 			})
 		}
 		data["most_called_chat_top_members"] = members
@@ -309,11 +317,12 @@ func (s *server) collect(ctx context.Context, accountID string, start, end time.
 	var partners []partner
 	if err := db.Raw(
 		`SELECT other.account_id::text AS account_id, other.username, other.nick,
-		        coalesce(sum(extract(epoch FROM (c.ended_at - c.created_at))), 0)::bigint AS duration
+		        coalesce(sum(extract(epoch FROM (coalesce(c.ended_at, now()) - c.created_at))), 0)::bigint AS duration
 		 FROM chat_realtime_call c
 		 JOIN chat_rooms r ON r.id = c.room_id AND r.type = 1
+		 JOIN chat_members caller ON caller.id = c.sender_id
 		 JOIN chat_members other ON other.chat_room_id = c.room_id AND other.account_id <> ?
-		 WHERE c.room_id IN (`+member+`)
+		 WHERE caller.account_id = ? AND caller.deleted_at IS NULL
 		   AND c.created_at >= ? AND c.created_at < ? AND c.deleted_at IS NULL AND other.deleted_at IS NULL
 		 GROUP BY other.account_id, other.username, other.nick
 		 ORDER BY duration DESC LIMIT 3`,
