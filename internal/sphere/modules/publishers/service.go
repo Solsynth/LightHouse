@@ -220,6 +220,9 @@ func (i *instance) memberModel(ctx context.Context, row *store.PublisherMemberRo
 		AccountID:   row.AccountID.String(),
 		JoinedAt:    store.TimePtr(row.JoinedAt),
 		Role:        row.Role,
+		CreatedAt:   model.NewTime(row.CreatedAt),
+		UpdatedAt:   model.NewTime(row.UpdatedAt),
+		DeletedAt:   store.DeletedPtr(row.DeletedAt),
 	}
 	if account := i.getAccount(ctx, row.AccountID.String()); account != nil {
 		member.Account = i.accountRef(account)
@@ -240,6 +243,9 @@ func (i *instance) memberModels(ctx context.Context, rows []store.PublisherMembe
 			AccountID:   row.AccountID.String(),
 			JoinedAt:    store.TimePtr(row.JoinedAt),
 			Role:        row.Role,
+			CreatedAt:   model.NewTime(row.CreatedAt),
+			UpdatedAt:   model.NewTime(row.UpdatedAt),
+			DeletedAt:   store.DeletedPtr(row.DeletedAt),
 		}
 		if account, ok := accounts[row.AccountID.String()]; ok {
 			member.Account = i.accountRef(account)

@@ -54,6 +54,9 @@ type PublisherMember struct {
 	Role        int        `json:"role"`
 	Account     any        `json:"account"`
 	Publisher   *Publisher `json:"publisher"`
+	CreatedAt   *Time      `json:"created_at"`
+	UpdatedAt   *Time      `json:"updated_at"`
+	DeletedAt   *Time      `json:"deleted_at"`
 }
 
 // PublisherSubscription is one follow subscription.

@@ -165,10 +165,18 @@ func (i *instance) handleInviteMember(c *gin.Context) {
 		i.internal(c)
 		return
 	}
+	if row, err := i.memberRow(c.Request.Context(), publisher.ID, relatedID, false); err == nil && row != nil {
+		member := i.memberModel(c.Request.Context(), row)
+		httpx.OK(c, member)
+		return
+	}
+	now := time.Now().UTC()
 	httpx.OK(c, model.PublisherMember{
 		PublisherID: publisher.ID.String(),
 		AccountID:   relatedID.String(),
 		Role:        request.Role,
+		CreatedAt:   model.NewTime(now),
+		UpdatedAt:   model.NewTime(now),
 	})
 }
 
@@ -339,12 +347,9 @@ func (i *instance) handleUpdateMemberRole(c *gin.Context) {
 		i.internal(c)
 		return
 	}
-	member := i.memberModel(c.Request.Context(), &store.PublisherMemberRow{
-		PublisherID: publisher.ID,
-		AccountID:   memberID,
-		Role:        newRole,
-		JoinedAt:    row.JoinedAt,
-	})
+	updated := *row
+	updated.Role = newRole
+	member := i.memberModel(c.Request.Context(), &updated)
 	httpx.OK(c, member)
 }
 
