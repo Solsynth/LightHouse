@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -377,6 +378,18 @@ func languageName(code string) string {
 // and retry later; the distinction is still useful in the logs and to the app
 // when it draws an error.
 func writeTranslationError(c *gin.Context, err error) {
+	if info, ok := aiAuthorizationInfo(err); ok {
+		apiErr := errs.New("AI_AUTHORIZATION_REQUIRED", status.Convert(err).Message(), http.StatusForbidden)
+		if meta := info.GetMetadata(); len(meta) > 0 {
+			values := make(map[string]any, len(meta))
+			for key, value := range meta {
+				values[key] = value
+			}
+			apiErr.Meta = values
+		}
+		httpx.Fail(c, apiErr)
+		return
+	}
 	switch status.Code(err) {
 	case codes.Unauthenticated:
 		httpx.Unauthorized(c)
@@ -391,4 +404,18 @@ func writeTranslationError(c *gin.Context, err error) {
 	default:
 		httpx.Fail(c, errs.New("UPSTREAM_UNAVAILABLE", "The translation service could not answer.", http.StatusBadGateway))
 	}
+}
+
+func aiAuthorizationInfo(err error) (*errdetails.ErrorInfo, bool) {
+	st, ok := status.FromError(err)
+	if !ok {
+		return nil, false
+	}
+	for _, detail := range st.Details() {
+		info, ok := detail.(*errdetails.ErrorInfo)
+		if ok && info.GetReason() == "AI_AUTHORIZATION_REQUIRED" {
+			return info, true
+		}
+	}
+	return nil, false
 }
