@@ -124,6 +124,7 @@ func (i *instance) registerChatRoutes(api *gin.RouterGroup) {
 	api.GET("/chat/messages/search", i.auth(), i.searchMessages)
 
 	api.GET("/chat/:id/messages", i.listMessages)
+	api.GET("/chat/:id/messages/range", i.listMessagesRange)
 	api.POST("/chat/:id/messages", i.auth(), i.perm("chat.messages.create"), i.sendMessage)
 	api.POST("/chat/:id/messages/placeholder", i.auth(), i.perm("chat.messages.create"), i.sendPlaceholderMessage)
 	api.POST("/chat/:id/messages/redirect", i.auth(), i.perm("chat.messages.create"), i.redirectMessages)

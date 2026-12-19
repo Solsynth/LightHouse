@@ -64,6 +64,230 @@ func (i *instance) listMessages(c *gin.Context) {
 	_ = room
 }
 
+type messageRangeResponse struct {
+	Messages []model.ChatMessage `json:"messages"`
+	HasOlder bool                `json:"has_older"`
+	HasNewer bool                `json:"has_newer"`
+}
+
+func parseRangeInt(c *gin.Context, name string, fallback, minVal, maxVal int) (int, bool) {
+	raw := strings.TrimSpace(c.Query(name))
+	if raw == "" {
+		return fallback, true
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil || v < minVal {
+		failBadRequest(c, "CHAT_MESSAGE_RANGE_INVALID", "Invalid "+name+" parameter.")
+		return 0, false
+	}
+	if v > maxVal {
+		v = maxVal
+	}
+	return v, true
+}
+
+func reverseMessageEntities(items []*store.ChatMessageEntity) {
+	for l, r := 0, len(items)-1; l < r; l, r = l+1, r-1 {
+		items[l], items[r] = items[r], items[l]
+	}
+}
+
+func (i *instance) findTimelineAnchor(ctx context.Context, roomID, messageID uuid.UUID) (*store.ChatMessageEntity, error) {
+	var entity store.ChatMessageEntity
+	if err := i.db.WithContext(ctx).
+		Where("id = ? AND chat_room_id = ? AND thread_id IS NULL", messageID, roomID).
+		First(&entity).Error; err != nil {
+		return nil, err
+	}
+	return &entity, nil
+}
+
+func (i *instance) listMessagesRange(c *gin.Context) {
+	ctx := c.Request.Context()
+	roomID, ok := uuidParam(c, "id")
+	if !ok {
+		return
+	}
+	room, ok := i.readableRoom(ctx, c, roomID)
+	if !ok {
+		return
+	}
+
+	aroundRaw := strings.TrimSpace(c.Query("around"))
+	beforeRaw := strings.TrimSpace(c.Query("before"))
+	afterRaw := strings.TrimSpace(c.Query("after"))
+
+	if aroundRaw == "" && beforeRaw == "" && afterRaw == "" {
+		failBadRequest(c, "CHAT_MESSAGE_RANGE_REQUIRED", "One of around, before, or after is required.")
+		return
+	}
+	if aroundRaw != "" && (beforeRaw != "" || afterRaw != "") {
+		failBadRequest(c, "CHAT_MESSAGE_RANGE_CONFLICT", "around cannot be combined with before or after.")
+		return
+	}
+
+	if aroundRaw != "" {
+		aroundID, err := uuid.Parse(aroundRaw)
+		if err != nil {
+			failBadRequest(c, "CHAT_MESSAGE_RANGE_INVALID", "Invalid around message ID.")
+			return
+		}
+		anchor, err := i.findTimelineAnchor(ctx, room.ID, aroundID)
+		if err != nil {
+			failNotFound(c)
+			return
+		}
+
+		defaultBefore, defaultAfter := 50, 50
+		if strings.TrimSpace(c.Query("take")) != "" &&
+			strings.TrimSpace(c.Query("before_count")) == "" &&
+			strings.TrimSpace(c.Query("after_count")) == "" {
+			take, ok := parseRangeInt(c, "take", 100, 1, 200)
+			if !ok {
+				return
+			}
+			defaultBefore = take / 2
+			defaultAfter = take - defaultBefore
+		}
+		beforeCount, ok := parseRangeInt(c, "before_count", defaultBefore, 0, 100)
+		if !ok {
+			return
+		}
+		afterCount, ok := parseRangeInt(c, "after_count", defaultAfter, 0, 100)
+		if !ok {
+			return
+		}
+
+		var older []*store.ChatMessageEntity
+		if err := i.db.WithContext(ctx).
+			Model(&store.ChatMessageEntity{}).
+			Where("chat_room_id = ? AND thread_id IS NULL", room.ID).
+			Where("(room_sequence < ? OR (room_sequence = ? AND created_at < ?))", anchor.RoomSequence, anchor.RoomSequence, anchor.CreatedAt).
+			Order("room_sequence DESC").Order("created_at DESC").
+			Limit(beforeCount + 1).
+			Find(&older).Error; err != nil {
+			failInternal(c, err)
+			return
+		}
+		hasOlder := len(older) > beforeCount
+		if hasOlder {
+			older = older[:beforeCount]
+		}
+
+		var newer []*store.ChatMessageEntity
+		if err := i.db.WithContext(ctx).
+			Model(&store.ChatMessageEntity{}).
+			Where("chat_room_id = ? AND thread_id IS NULL", room.ID).
+			Where("(room_sequence > ? OR (room_sequence = ? AND created_at > ?))", anchor.RoomSequence, anchor.RoomSequence, anchor.CreatedAt).
+			Order("room_sequence ASC").Order("created_at ASC").
+			Limit(afterCount + 1).
+			Find(&newer).Error; err != nil {
+			failInternal(c, err)
+			return
+		}
+		hasNewer := len(newer) > afterCount
+		if hasNewer {
+			newer = newer[:afterCount]
+		}
+		reverseMessageEntities(newer)
+
+		entities := make([]*store.ChatMessageEntity, 0, len(newer)+1+len(older))
+		entities = append(entities, newer...)
+		entities = append(entities, anchor)
+		entities = append(entities, older...)
+
+		messages := i.hydrateMessages(ctx, entities, currentAccountID(c))
+		httpx.OK(c, messageRangeResponse{
+			Messages: messages,
+			HasOlder: hasOlder,
+			HasNewer: hasNewer,
+		})
+		return
+	}
+
+	take, ok := parseRangeInt(c, "take", 50, 1, 200)
+	if !ok {
+		return
+	}
+
+	direction := strings.TrimSpace(c.Query("direction"))
+	if direction == "" {
+		if afterRaw != "" && beforeRaw == "" {
+			direction = "newer"
+		} else {
+			direction = "older"
+		}
+	}
+	if direction != "older" && direction != "newer" {
+		failBadRequest(c, "CHAT_MESSAGE_RANGE_INVALID", "direction must be older or newer.")
+		return
+	}
+
+	q := i.db.WithContext(ctx).
+		Model(&store.ChatMessageEntity{}).
+		Where("chat_room_id = ? AND thread_id IS NULL", room.ID)
+
+	if beforeRaw != "" {
+		beforeID, err := uuid.Parse(beforeRaw)
+		if err != nil {
+			failBadRequest(c, "CHAT_MESSAGE_RANGE_INVALID", "Invalid before message ID.")
+			return
+		}
+		beforeAnchor, err := i.findTimelineAnchor(ctx, room.ID, beforeID)
+		if err != nil {
+			failNotFound(c)
+			return
+		}
+		q = q.Where("(room_sequence < ? OR (room_sequence = ? AND created_at < ?))", beforeAnchor.RoomSequence, beforeAnchor.RoomSequence, beforeAnchor.CreatedAt)
+	}
+
+	if afterRaw != "" {
+		afterID, err := uuid.Parse(afterRaw)
+		if err != nil {
+			failBadRequest(c, "CHAT_MESSAGE_RANGE_INVALID", "Invalid after message ID.")
+			return
+		}
+		afterAnchor, err := i.findTimelineAnchor(ctx, room.ID, afterID)
+		if err != nil {
+			failNotFound(c)
+			return
+		}
+		q = q.Where("(room_sequence > ? OR (room_sequence = ? AND created_at > ?))", afterAnchor.RoomSequence, afterAnchor.RoomSequence, afterAnchor.CreatedAt)
+	}
+
+	var entities []*store.ChatMessageEntity
+	var hasOlder, hasNewer bool
+	if direction == "newer" {
+		if err := q.Order("room_sequence ASC").Order("created_at ASC").
+			Limit(take + 1).Find(&entities).Error; err != nil {
+			failInternal(c, err)
+			return
+		}
+		hasNewer = len(entities) > take
+		if hasNewer {
+			entities = entities[:take]
+		}
+		reverseMessageEntities(entities)
+	} else {
+		if err := q.Order("room_sequence DESC").Order("created_at DESC").
+			Limit(take + 1).Find(&entities).Error; err != nil {
+			failInternal(c, err)
+			return
+		}
+		hasOlder = len(entities) > take
+		if hasOlder {
+			entities = entities[:take]
+		}
+	}
+
+	messages := i.hydrateMessages(ctx, entities, currentAccountID(c))
+	httpx.OK(c, messageRangeResponse{
+		Messages: messages,
+		HasOlder: hasOlder,
+		HasNewer: hasNewer,
+	})
+}
+
 func (i *instance) getMessage(c *gin.Context) {
 	roomID, ok := uuidParam(c, "id")
 	if !ok {
