@@ -258,6 +258,7 @@ const (
 	WalletsTransactionsManage     = "wallets.transactions.manage"
 	WalletsTransferRequestsManage = "wallets.transfer.requests.manage"
 	WalletsPublicIdManage         = "wallets.public.id.manage"
+	WalletInvoices                = "wallet.invoices"
 
 	// ── Wallet platform-admin ──
 	// Platform-admin payment routes must never be gated on the user-scoped
@@ -704,6 +705,7 @@ var AllKeys = []string{
 	WalletsTransactionsManage,
 	WalletsTransferRequestsManage,
 	WalletsPublicIdManage,
+	WalletInvoices,
 
 	AdminWalletsOrdersView,
 	AdminWalletsOrdersManage,

@@ -466,7 +466,7 @@ func listMyOrdersHTTP(c *gin.Context, d *Deps) {
 	}
 
 	orders := func() *gorm.DB {
-		query := orderPayerQuery(ctx, svc, walletIDs)
+		query := orderPayerQuery(ctx, svc, walletIDs).Where("kind = ?", OrderKindOnce)
 		if status != nil {
 			query = query.Where("status = ?", *status)
 		}
@@ -522,7 +522,7 @@ func getMyOrderHTTP(c *gin.Context, d *Deps) {
 
 	var rows []WalletOrderEntity
 	if len(walletIDs) > 0 {
-		if err := orderPayerQuery(ctx, svc, walletIDs).Where("id = ?", orderID).Limit(1).Find(&rows).Error; err != nil {
+		if err := orderPayerQuery(ctx, svc, walletIDs).Where("id = ? AND kind = ?", orderID, OrderKindOnce).Limit(1).Find(&rows).Error; err != nil {
 			c.JSON(http.StatusInternalServerError, errs.New("INTERNAL_ERROR", "Failed to load order.", http.StatusInternalServerError))
 			return
 		}
@@ -556,7 +556,7 @@ func getOrderHTTP(c *gin.Context, d *Deps) {
 		return
 	}
 	var order WalletOrderEntity
-	if err := svc.DB.WithContext(ctx).First(&order, "id = ?", orderID).Error; err != nil {
+	if err := svc.DB.WithContext(ctx).First(&order, "id = ? AND kind = ?", orderID, OrderKindOnce).Error; err != nil {
 		c.JSON(http.StatusNotFound, errs.New("WALLET_ORDER_NOT_FOUND", "Order was not found.", http.StatusNotFound))
 		return
 	}
@@ -655,7 +655,7 @@ func payOrderHTTP(c *gin.Context, d *Deps) {
 		return
 	}
 	var order WalletOrderEntity
-	if err := svc.DB.WithContext(ctx).First(&order, "id = ?", orderID).Error; err != nil {
+	if err := svc.DB.WithContext(ctx).First(&order, "id = ? AND kind = ?", orderID, OrderKindOnce).Error; err != nil {
 		c.JSON(http.StatusNotFound, errs.New("WALLET_ORDER_NOT_FOUND", "Order was not found.", http.StatusNotFound))
 		return
 	}
@@ -733,7 +733,7 @@ func updateOrderStatusHTTP(c *gin.Context, d *Deps) {
 		return
 	}
 	var order WalletOrderEntity
-	if err := svc.DB.WithContext(ctx).First(&order, "id = ?", orderID).Error; err != nil {
+	if err := svc.DB.WithContext(ctx).First(&order, "id = ? AND kind = ?", orderID, OrderKindOnce).Error; err != nil {
 		c.JSON(http.StatusNotFound, errs.New("WALLET_ORDER_NOT_FOUND", "Order was not found.", http.StatusNotFound))
 		return
 	}
@@ -808,7 +808,7 @@ func orderMetricsHTTP(c *gin.Context, d *Deps) {
 	appIdentifier := "developer.app:" + client.GetId()
 
 	query := func() *gorm.DB {
-		q := svc.DB.WithContext(ctx).Model(&WalletOrderEntity{}).Where("app_identifier = ?", appIdentifier)
+		q := svc.DB.WithContext(ctx).Model(&WalletOrderEntity{}).Where("app_identifier = ? AND kind = ?", appIdentifier, OrderKindOnce)
 		if req.StartDate != nil {
 			q = q.Where("created_at >= ?", req.StartDate.Time())
 		}

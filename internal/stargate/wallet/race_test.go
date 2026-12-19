@@ -36,6 +36,11 @@ func newWalletSmokeDB(t *testing.T) *gorm.DB {
 	if err := db.AutoMigrate(SchemaModels()...); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+	for _, hook := range SchemaHooks() {
+		if err := hook(ctx, db); err != nil {
+			t.Fatalf("schema hook: %v", err)
+		}
+	}
 	return db
 }
 

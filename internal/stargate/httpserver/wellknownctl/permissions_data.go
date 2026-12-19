@@ -170,6 +170,7 @@ var permissionEntries = []permissionItem{
 	{Key: permission.WalletsTransactionsManage, Name: "WalletsTransactionsManage"},
 	{Key: permission.WalletsTransferRequestsManage, Name: "WalletsTransferRequestsManage"},
 	{Key: permission.WalletsPublicIdManage, Name: "WalletsPublicIdManage"},
+	{Key: permission.WalletInvoices, Name: "WalletInvoices"},
 	{Key: permission.OrdersCreate, Name: "OrdersCreate"},
 	{Key: permission.OrdersUpdate, Name: "OrdersUpdate"},
 	{Key: permission.OrdersPay, Name: "OrdersPay"},

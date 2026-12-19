@@ -91,6 +91,20 @@ func (s *Service) GetMerchant(ctx context.Context, merchantID uuid.UUID) (*Merch
 
 // CreateSettlement records a held payment awaiting settlement.
 func (s *Service) CreateSettlement(ctx context.Context, merchantID uuid.UUID, paymentTransactionID *uuid.UUID, paymentWalletID uuid.UUID, currency string, amount decimal.Decimal, orderID *uuid.UUID) (*MerchantSettlementEntity, error) {
+	var settlement *MerchantSettlementEntity
+	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		var err error
+		settlement, err = s.createSettlementTx(ctx, db, merchantID, paymentTransactionID, paymentWalletID, currency, amount, orderID)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return settlement, nil
+}
+
+// createSettlementTx writes one settlement on the supplied transaction.
+func (s *Service) createSettlementTx(ctx context.Context, db *gorm.DB, merchantID uuid.UUID, paymentTransactionID *uuid.UUID, paymentWalletID uuid.UUID, currency string, amount decimal.Decimal, orderID *uuid.UUID) (*MerchantSettlementEntity, error) {
 	settlement := MerchantSettlementEntity{
 		ID:                   newID(),
 		MerchantID:           merchantID,
@@ -101,7 +115,7 @@ func (s *Service) CreateSettlement(ctx context.Context, merchantID uuid.UUID, pa
 		Amount:               truncate3(amount),
 		Status:               SettlementPending,
 	}
-	if err := s.DB.WithContext(ctx).Create(&settlement).Error; err != nil {
+	if err := db.WithContext(ctx).Create(&settlement).Error; err != nil {
 		return nil, err
 	}
 	return &settlement, nil

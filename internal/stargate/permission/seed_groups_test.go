@@ -136,6 +136,7 @@ func TestNewAPINodeSeeding(t *testing.T) {
 		PulsarLyricsContribute,
 		PulsarMetadataSuggest,
 		PulsarSyncManage,
+		WalletInvoices,
 	} {
 		if _, ok := defaults[key]; !ok {
 			t.Errorf("pulsar key %q must be granted to the default group", key)

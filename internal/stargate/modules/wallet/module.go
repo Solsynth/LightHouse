@@ -32,7 +32,7 @@ func Factory() module.Factory[core.Services] {
 		Capabilities: []string{
 			"wallets", "wallets.transactions", "wallets.transfers",
 			"wallets.funds", "wallets.exchange", "wallets.orders",
-			"wallets.subscriptions", "wallets.merchants",
+			"wallets.subscriptions", "wallets.merchants", "wallets.invoices",
 		},
 		Models:   wallet.SchemaModels(),
 		SQL:      schemaHooks(),
@@ -107,6 +107,9 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		Clients:  host.Core.Clients,
 		Config:   host.Core.Config,
 		Settings: host.ModuleSettings(moduleID),
+	}
+	if host.Core.Store != nil {
+		deps.AuthorizedApps = host.Core.Store
 	}
 	// The C# wallet called RemoteActionLogService (fire-and-forget gRPC into
 	// Stargate); the module runs inside Stargate, so it writes the same rows

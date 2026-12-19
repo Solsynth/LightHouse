@@ -56,6 +56,7 @@ type WalletOrderEntity struct {
 	ID uuid.UUID `gorm:"column:id;primaryKey"`
 	EntityBase
 	Status            int             `gorm:"column:status;not null"`
+	Kind              int             `gorm:"column:kind;not null;default:0;index"`
 	Currency          string          `gorm:"column:currency;not null"`
 	Remarks           *string         `gorm:"column:remarks"`
 	AppIdentifier     *string         `gorm:"column:app_identifier"`
@@ -67,6 +68,9 @@ type WalletOrderEntity struct {
 	PayeeWalletID     *uuid.UUID      `gorm:"column:payee_wallet_id;index"`
 	TransactionID     *uuid.UUID      `gorm:"column:transaction_id;index"`
 	InboundOrderID    *uuid.UUID      `gorm:"column:inbound_order_id;index"`
+	Reference         *string         `gorm:"column:reference"`
+	AutoCharge        bool            `gorm:"column:auto_charge;not null;default:false"`
+	DueAt             *time.Time      `gorm:"column:due_at"`
 }
 
 func (WalletOrderEntity) TableName() string { return "payment_orders" }
@@ -80,6 +84,7 @@ type WalletOrderItemEntity struct {
 	Quantity          int             `gorm:"column:quantity;not null"`
 	UnitPrice         decimal.Decimal `gorm:"column:unit_price;type:numeric;not null"`
 	Currency          string          `gorm:"column:currency;not null"`
+	Description       *string         `gorm:"column:description"`
 }
 
 func (WalletOrderItemEntity) TableName() string { return "wallet_order_items" }
@@ -311,6 +316,11 @@ var schemaHooks = []func(*gorm.DB) error{
 	func(db *gorm.DB) error {
 		return db.Exec(`CREATE INDEX IF NOT EXISTS ix_wallet_subscriptions_account_active
 			ON wallet_subscriptions (account_id, is_active)`).Error
+	},
+	func(db *gorm.DB) error {
+		return db.Exec(`CREATE UNIQUE INDEX IF NOT EXISTS ux_payment_orders_invoice_reference
+			ON payment_orders (app_identifier, payer_wallet_id, reference)
+			WHERE kind = 1 AND reference IS NOT NULL AND deleted_at IS NULL`).Error
 	},
 }
 

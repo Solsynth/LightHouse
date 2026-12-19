@@ -25,6 +25,7 @@ func init() {
 func RegisterHTTP(api *gin.RouterGroup, d *Deps) {
 	registerWalletHTTP(api, d)
 	registerOrderHTTP(api, d)
+	registerInvoiceHTTP(api, d)
 	registerSubscriptionHTTP(api, d)
 	registerSubscriptionAdminHTTP(api, d)
 	registerGiftHTTP(api, d)

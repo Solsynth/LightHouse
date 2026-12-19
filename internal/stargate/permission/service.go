@@ -460,6 +460,7 @@ var defaultPermissionKeys = []string{
 	NotificationsPreferencesManage,
 	NotificationsSubscriptionsManage,
 	WalletsCreate,
+	WalletInvoices,
 	OrdersCreate,
 	OrdersUpdate,
 	OrdersPay,

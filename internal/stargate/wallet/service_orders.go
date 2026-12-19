@@ -34,6 +34,32 @@ type TransactionInput struct {
 // immediately, pending/frozen amounts are additionally tracked as held, and
 // the payee is credited only for confirmed entries that are not escrowed.
 func (s *Service) CreateTransaction(ctx context.Context, in TransactionInput) (*WalletTransactionEntity, error) {
+	var entry *WalletTransactionEntity
+	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		var err error
+		entry, err = s.createTransactionTx(ctx, db, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if !in.Silent {
+		s.notifyTransaction(ctx, entry, packetTransactionCreated)
+		s.notifyTransactionCreated(ctx, entry)
+	}
+	if in.PayerWalletID != nil {
+		s.notifyPocket(ctx, *in.PayerWalletID, in.Currency)
+	}
+	if in.PayeeWalletID != nil && entry.Status == TransactionConfirmed {
+		s.notifyPocket(ctx, *in.PayeeWalletID, in.Currency)
+	}
+	return entry, nil
+}
+
+// createTransactionTx is CreateTransaction's ledger body on a caller-supplied
+// transaction. Notifications stay with the caller so they fire after commit.
+func (s *Service) createTransactionTx(ctx context.Context, db *gorm.DB, in TransactionInput) (*WalletTransactionEntity, error) {
 	if in.PayerWalletID == nil && in.PayeeWalletID == nil {
 		return nil, errors.New("at least one wallet must be specified")
 	}
@@ -64,7 +90,7 @@ func (s *Service) CreateTransaction(ctx context.Context, in TransactionInput) (*
 		expiresAt = &expiry
 	}
 
-	tx := WalletTransactionEntity{
+	entry := WalletTransactionEntity{
 		ID:                  newID(),
 		Currency:            in.Currency,
 		Amount:              amount,
@@ -79,75 +105,58 @@ func (s *Service) CreateTransaction(ctx context.Context, in TransactionInput) (*
 		PayeeWalletID:       in.PayeeWalletID,
 	}
 	if status == TransactionConfirmed {
-		tx.ConfirmedAt = &now
+		entry.ConfirmedAt = &now
 	}
 
-	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		if in.PayerWalletID != nil {
-			pocket, created, err := s.GetOrCreatePocket(ctx, db, *in.PayerWalletID, in.Currency, nil)
-			if err != nil {
-				return err
+	if in.PayerWalletID != nil {
+		pocket, created, err := s.GetOrCreatePocket(ctx, db, *in.PayerWalletID, in.Currency, nil)
+		if err != nil {
+			return nil, err
+		}
+		held := decimal.Zero
+		if status == TransactionPending || status == TransactionFrozen {
+			held = amount
+		}
+		if in.Force {
+			if err := addToPocket(db, pocket.ID, amount.Neg(), held); err != nil {
+				return nil, err
 			}
-			held := decimal.Zero
-			if status == TransactionPending || status == TransactionFrozen {
-				held = amount
+		} else {
+			// The affordability test is part of the write: a separate
+			// read lets two concurrent transactions both observe the
+			// pre-debit balance and overdraw the pocket.
+			updates := map[string]any{"amount": gorm.Expr("amount - ?", amount)}
+			if !held.IsZero() {
+				updates["held_amount"] = gorm.Expr("held_amount + ?", held)
 			}
-			if in.Force {
-				if err := addToPocket(db, pocket.ID, amount.Neg(), held); err != nil {
-					return err
-				}
-			} else {
-				// The affordability test is part of the write: a separate
-				// read lets two concurrent transactions both observe the
-				// pre-debit balance and overdraw the pocket.
-				updates := map[string]any{"amount": gorm.Expr("amount - ?", amount)}
-				if !held.IsZero() {
-					updates["held_amount"] = gorm.Expr("held_amount + ?", held)
-				}
-				debit := db.Model(&WalletPocketEntity{}).
-					Where("id = ? AND amount >= ?", pocket.ID, amount).
-					Updates(updates)
-				if debit.Error != nil {
-					return debit.Error
-				}
-				if created || debit.RowsAffected != 1 {
-					return ErrInsufficientFunds
-				}
+			debit := db.Model(&WalletPocketEntity{}).
+				Where("id = ? AND amount >= ?", pocket.ID, amount).
+				Updates(updates)
+			if debit.Error != nil {
+				return nil, debit.Error
+			}
+			if created || debit.RowsAffected != 1 {
+				return nil, ErrInsufficientFunds
 			}
 		}
+	}
 
-		if in.PayeeWalletID != nil && status == TransactionConfirmed && !in.HoldInEscrow {
-			pocket, created, err := s.GetOrCreatePocket(ctx, db, *in.PayeeWalletID, in.Currency, &amount)
-			if err != nil {
-				return err
-			}
-			if !created {
-				if err := addToPocket(db, pocket.ID, amount, decimal.Zero); err != nil {
-					return err
-				}
+	if in.PayeeWalletID != nil && status == TransactionConfirmed && !in.HoldInEscrow {
+		pocket, created, err := s.GetOrCreatePocket(ctx, db, *in.PayeeWalletID, in.Currency, &amount)
+		if err != nil {
+			return nil, err
+		}
+		if !created {
+			if err := addToPocket(db, pocket.ID, amount, decimal.Zero); err != nil {
+				return nil, err
 			}
 		}
+	}
 
-		if err := db.Create(&tx).Error; err != nil {
-			return err
-		}
-		return nil
-	})
-	if err != nil {
+	if err := db.Create(&entry).Error; err != nil {
 		return nil, err
 	}
-
-	if !in.Silent {
-		s.notifyTransaction(ctx, &tx, packetTransactionCreated)
-		s.notifyTransactionCreated(ctx, &tx)
-	}
-	if in.PayerWalletID != nil {
-		s.notifyPocket(ctx, *in.PayerWalletID, in.Currency)
-	}
-	if in.PayeeWalletID != nil && tx.Status == TransactionConfirmed {
-		s.notifyPocket(ctx, *in.PayeeWalletID, in.Currency)
-	}
-	return &tx, nil
+	return &entry, nil
 }
 
 // CreateTransactionWithAccounts resolves account wallets and delegates.
@@ -383,6 +392,10 @@ type OrderInput struct {
 	Reuseable         bool
 	Items             []OrderItemInput
 	InboundOrderID    *uuid.UUID
+	Kind              int
+	Reference         *string
+	AutoCharge        bool
+	DueAt             *time.Time
 }
 
 // OrderItemInput is one order line.
@@ -391,21 +404,18 @@ type OrderItemInput struct {
 	Quantity          int
 	UnitPrice         decimal.Decimal
 	Currency          string
+	Description       *string
 }
 
 // CreateOrder creates (or reuses) an unpaid order.
 func (s *Service) CreateOrder(ctx context.Context, in OrderInput) (*WalletOrderEntity, error) {
 	now := time.Now().UTC()
-	expiry := 24 * time.Hour
-	if in.Expiration != nil {
-		expiry = *in.Expiration
-	}
 
 	if len(in.Items) == 0 && in.Reuseable && in.AppIdentifier != nil {
 		var existing WalletOrderEntity
 		query := s.DB.WithContext(ctx).Where(
-			"status = ? AND payee_wallet_id IS NOT DISTINCT FROM ? AND payer_wallet_id IS NOT DISTINCT FROM ? AND currency = ? AND amount = ? AND app_identifier = ? AND product_identifier IS NOT DISTINCT FROM ? AND expired_at > ?",
-			OrderUnpaid, in.PayeeWalletID, in.PayerWalletID, in.Currency, truncate3(in.Amount), *in.AppIdentifier, in.ProductIdentifier, now,
+			"status = ? AND kind = ? AND payee_wallet_id IS NOT DISTINCT FROM ? AND payer_wallet_id IS NOT DISTINCT FROM ? AND currency = ? AND amount = ? AND app_identifier = ? AND product_identifier IS NOT DISTINCT FROM ? AND expired_at > ?",
+			OrderUnpaid, in.Kind, in.PayeeWalletID, in.PayerWalletID, in.Currency, truncate3(in.Amount), *in.AppIdentifier, in.ProductIdentifier, now,
 		)
 		if err := query.First(&existing).Error; err == nil {
 			if in.Meta == nil || existing.Meta == nil {
@@ -421,6 +431,32 @@ func (s *Service) CreateOrder(ctx context.Context, in OrderInput) (*WalletOrderE
 		}
 	}
 
+	var order *WalletOrderEntity
+	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		var err error
+		order, err = s.insertOrder(ctx, db, in)
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return order, nil
+}
+
+// insertOrder writes one order and its line items on the supplied transaction
+// handle. The caller owns uniqueness handling for queued invoices.
+func (s *Service) insertOrder(ctx context.Context, db *gorm.DB, in OrderInput) (*WalletOrderEntity, error) {
+	now := time.Now().UTC()
+	expiredAt := now.Add(24 * time.Hour)
+	switch {
+	case in.Kind == OrderKindQueued && in.DueAt != nil:
+		expiredAt = *in.DueAt
+	case in.Kind == OrderKindQueued:
+		expiredAt = now.Add(10 * 365 * 24 * time.Hour)
+	case in.Expiration != nil:
+		expiredAt = now.Add(*in.Expiration)
+	}
+
 	var meta datatypes.JSON
 	if in.Meta != nil {
 		meta = mustJSON(in.Meta)
@@ -428,38 +464,37 @@ func (s *Service) CreateOrder(ctx context.Context, in OrderInput) (*WalletOrderE
 	order := WalletOrderEntity{
 		ID:                newID(),
 		Status:            OrderUnpaid,
+		Kind:              in.Kind,
 		Currency:          in.Currency,
 		Remarks:           in.Remarks,
 		AppIdentifier:     in.AppIdentifier,
 		ProductIdentifier: in.ProductIdentifier,
 		Meta:              meta,
 		Amount:            truncate3(in.Amount),
-		ExpiredAt:         now.Add(expiry),
+		ExpiredAt:         expiredAt,
 		PayerWalletID:     in.PayerWalletID,
 		PayeeWalletID:     in.PayeeWalletID,
 		InboundOrderID:    in.InboundOrderID,
+		Reference:         in.Reference,
+		AutoCharge:        in.AutoCharge,
+		DueAt:             in.DueAt,
 	}
-	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
-		if err := db.Create(&order).Error; err != nil {
-			return err
-		}
-		for _, item := range in.Items {
-			row := WalletOrderItemEntity{
-				ID:                newID(),
-				OrderID:           order.ID,
-				ProductIdentifier: item.ProductIdentifier,
-				Quantity:          item.Quantity,
-				UnitPrice:         truncate3(item.UnitPrice),
-				Currency:          item.Currency,
-			}
-			if err := db.Create(&row).Error; err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := db.WithContext(ctx).Create(&order).Error; err != nil {
 		return nil, err
+	}
+	for _, item := range in.Items {
+		row := WalletOrderItemEntity{
+			ID:                newID(),
+			OrderID:           order.ID,
+			ProductIdentifier: item.ProductIdentifier,
+			Quantity:          item.Quantity,
+			UnitPrice:         truncate3(item.UnitPrice),
+			Currency:          item.Currency,
+			Description:       item.Description,
+		}
+		if err := db.WithContext(ctx).Create(&row).Error; err != nil {
+			return nil, err
+		}
 	}
 	return &order, nil
 }
@@ -523,20 +558,109 @@ type InboundOrderInput struct {
 	IsTesting      bool
 }
 
-// PayOrder charges an order from the given payer wallet.
+// PayOrder charges an order from the given payer wallet. The money transition
+// (row lock, debit, escrow settlement, status update) commits together, so a
+// failed debit leaves the order open.
 func (s *Service) PayOrder(ctx context.Context, orderID uuid.UUID, payerWallet *WalletEntity) (*WalletOrderEntity, error) {
-	var order WalletOrderEntity
-	if err := s.DB.WithContext(ctx).First(&order, "id = ?", orderID).Error; err != nil {
-		return nil, errors.New("order not found")
+	var (
+		order         WalletOrderEntity
+		alreadyPaid   bool
+		expired       bool
+		transaction   *WalletTransactionEntity
+		payeeWalletID *uuid.UUID
+	)
+	err := s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+		if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).First(&order, "id = ?", orderID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return errors.New("order not found")
+			}
+			return err
+		}
+		if order.PayerWalletID != nil && *order.PayerWalletID != payerWallet.ID {
+			return errors.New("order is reserved for a different wallet")
+		}
+		if order.Status == OrderPaid {
+			// A claimed order whose transaction has not landed yet is a payment
+			// in flight: running the hooks here would grant twice.
+			if order.TransactionID == nil {
+				return errors.New("order is already being paid")
+			}
+			alreadyPaid = true
+			return nil
+		}
+		if order.Status != OrderUnpaid {
+			return fmt.Errorf("order is in invalid status: %d", order.Status)
+		}
+		if order.Kind != OrderKindQueued && order.ExpiredAt.Before(time.Now().UTC()) {
+			if err := db.Model(&WalletOrderEntity{}).Where("id = ? AND status = ?", order.ID, OrderUnpaid).
+				Update("status", OrderExpired).Error; err != nil {
+				return err
+			}
+			expired = true
+			return nil
+		}
+
+		isAppOrder := order.AppIdentifier != nil && *order.AppIdentifier != ""
+		var merchant *MerchantEntity
+		if isAppOrder && order.PayeeWalletID != nil {
+			appID := strings.TrimPrefix(*order.AppIdentifier, "developer.app:")
+			if id, err := uuid.Parse(appID); err == nil {
+				merchant = s.resolveMerchantForApp(ctx, id, *order.PayeeWalletID)
+			}
+		}
+		escrow := isAppOrder && merchant != nil
+
+		if order.PayerWalletID == nil {
+			order.PayerWalletID = &payerWallet.ID
+		}
+		if !escrow {
+			payeeWalletID = order.PayeeWalletID
+		}
+		remarks := order.Remarks
+		if remarks == nil {
+			text := fmt.Sprintf("Payment for Order #%s", order.ID)
+			remarks = &text
+		}
+		entry, err := s.createTransactionTx(ctx, db, TransactionInput{
+			PayerWalletID: &payerWallet.ID,
+			PayeeWalletID: payeeWalletID,
+			Currency:      order.Currency,
+			Amount:        order.Amount,
+			Remarks:       remarks,
+			Type:          TransactionOrder,
+			Silent:        true,
+			HoldInEscrow:  escrow,
+		})
+		if err != nil {
+			return err
+		}
+		transaction = entry
+		if escrow && merchant != nil {
+			if _, err := s.createSettlementTx(ctx, db, merchant.ID, &transaction.ID, *order.PayeeWalletID, order.Currency, order.Amount, &order.ID); err != nil {
+				return err
+			}
+		}
+		if err := db.Model(&WalletOrderEntity{}).Where("id = ?", order.ID).Updates(map[string]any{
+			"status":          OrderPaid,
+			"transaction_id":  transaction.ID,
+			"payer_wallet_id": payerWallet.ID,
+			"updated_at":      time.Now().UTC(),
+		}).Error; err != nil {
+			return err
+		}
+		order.TransactionID = &transaction.ID
+		order.Status = OrderPaid
+		return nil
+	})
+	if err != nil {
+		return nil, err
 	}
-	if order.PayerWalletID != nil && *order.PayerWalletID != payerWallet.ID {
-		return nil, errors.New("order is reserved for a different wallet")
+	if expired {
+		return nil, errors.New("order has expired")
 	}
-	if order.Status == OrderPaid {
-		// A claimed order whose transaction has not landed yet is a payment in
-		// flight: running the hooks here would grant twice.
-		if order.TransactionID == nil {
-			return nil, errors.New("order is already being paid")
+	if alreadyPaid {
+		if order.Kind == OrderKindQueued {
+			return &order, nil
 		}
 		if err := s.runOrderHooks(ctx, &order); err != nil {
 			return nil, err
@@ -546,77 +670,16 @@ func (s *Service) PayOrder(ctx context.Context, orderID uuid.UUID, payerWallet *
 		s.publishOrderPaid(ctx, &order, payerWallet)
 		return &order, nil
 	}
-	if order.Status != OrderUnpaid {
-		return nil, fmt.Errorf("order is in invalid status: %d", order.Status)
-	}
-	if order.ExpiredAt.Before(time.Now().UTC()) {
-		_ = s.DB.WithContext(ctx).Model(&WalletOrderEntity{}).Where("id = ?", order.ID).
-			Update("status", OrderExpired).Error
-		return nil, errors.New("order has expired")
-	}
 
-	isAppOrder := order.AppIdentifier != nil && *order.AppIdentifier != ""
-	var merchant *MerchantEntity
-	if isAppOrder && order.PayeeWalletID != nil {
-		appID := strings.TrimPrefix(*order.AppIdentifier, "developer.app:")
-		if id, err := uuid.Parse(appID); err == nil {
-			merchant = s.resolveMerchantForApp(ctx, id, *order.PayeeWalletID)
+	if transaction != nil {
+		s.notifyPocket(ctx, payerWallet.ID, order.Currency)
+		if payeeWalletID != nil && transaction.Status == TransactionConfirmed {
+			s.notifyPocket(ctx, *payeeWalletID, order.Currency)
 		}
 	}
-	escrow := isAppOrder && merchant != nil
-
-	if order.PayerWalletID == nil {
-		order.PayerWalletID = &payerWallet.ID
-	}
-	var payeeWalletID *uuid.UUID
-	if !escrow {
-		payeeWalletID = order.PayeeWalletID
-	}
-	remarks := order.Remarks
-	if remarks == nil {
-		text := fmt.Sprintf("Payment for Order #%s", order.ID)
-		remarks = &text
-	}
-	// Elect a single payer before the debit. The status flip is the claim:
-	// two concurrent checkouts would otherwise both pass the Unpaid check
-	// and charge the wallet twice for one order.
-	claim := s.DB.WithContext(ctx).Model(&WalletOrderEntity{}).
-		Where("id = ? AND status = ?", order.ID, OrderUnpaid).
-		Updates(map[string]any{"status": OrderPaid, "payer_wallet_id": payerWallet.ID})
-	if claim.Error != nil {
-		return nil, claim.Error
-	}
-	if claim.RowsAffected == 0 {
-		return nil, errors.New("order is already being paid")
-	}
-	transaction, err := s.CreateTransaction(ctx, TransactionInput{
-		PayerWalletID: &payerWallet.ID,
-		PayeeWalletID: payeeWalletID,
-		Currency:      order.Currency,
-		Amount:        order.Amount,
-		Remarks:       remarks,
-		Type:          TransactionOrder,
-		Silent:        true,
-		HoldInEscrow:  escrow,
-	})
-	if err != nil {
-		// Release the claim: the debit never happened.
-		_ = s.DB.WithContext(ctx).Model(&WalletOrderEntity{}).
-			Where("id = ? AND transaction_id IS NULL", order.ID).
-			Update("status", OrderUnpaid).Error
-		return nil, err
-	}
-
-	order.TransactionID = &transaction.ID
-	order.Status = OrderPaid
-	if err := s.DB.WithContext(ctx).Model(&WalletOrderEntity{}).Where("id = ?", order.ID).
-		Update("transaction_id", transaction.ID).Error; err != nil {
-		return nil, err
-	}
-	if escrow && merchant != nil {
-		if _, err := s.CreateSettlement(ctx, merchant.ID, &transaction.ID, *order.PayeeWalletID, order.Currency, order.Amount, &order.ID); err != nil {
-			s.Log.Error("creating settlement failed", "order", order.ID, "error", err)
-		}
+	if order.Kind == OrderKindQueued {
+		s.notifyInvoicePaid(ctx, &order, payerWallet.AccountID)
+		return &order, nil
 	}
 	if err := s.runOrderHooks(ctx, &order); err != nil {
 		s.Log.Error("order paid hook failed", "order", order.ID, "error", err)
@@ -694,10 +757,11 @@ func (s *Service) RefundOrder(ctx context.Context, orderID uuid.UUID) (*WalletOr
 	return &order, refund, nil
 }
 
-// ExpireOrders marks overdue unpaid orders expired.
+// ExpireOrders marks overdue unpaid purchase orders expired. Queued invoices
+// ignore due_at, which is informational only.
 func (s *Service) ExpireOrders(ctx context.Context) error {
 	return s.DB.WithContext(ctx).Model(&WalletOrderEntity{}).
-		Where("status = ? AND expired_at < ?", OrderUnpaid, time.Now().UTC()).
+		Where("status = ? AND kind = ? AND expired_at < ?", OrderUnpaid, OrderKindOnce, time.Now().UTC()).
 		Update("status", OrderExpired).Error
 }
 

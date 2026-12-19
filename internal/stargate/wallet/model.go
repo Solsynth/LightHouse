@@ -29,6 +29,13 @@ const (
 	OrderExpired
 )
 
+// OrderKind distinguishes a one-shot purchase order from a queued invoice on
+// the shared payment_orders row.
+const (
+	OrderKindOnce   = 0
+	OrderKindQueued = 1
+)
+
 // TransactionType.
 const (
 	TransactionSystem = iota
