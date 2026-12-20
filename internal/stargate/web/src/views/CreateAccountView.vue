@@ -1,13 +1,16 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { View16, ViewOff16 } from '@carbon/icons-vue'
 
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
+import { useSessionStore } from '@/stores/session'
 import { MODULES } from '@/lib/modules'
 import { deviceIdentity } from '@/lib/device'
 import {
+  handoffTargetUrl,
   landingQuery,
   requestedLanding,
   resolveLanding,
@@ -27,6 +30,13 @@ const router = useRouter()
 const route = useRoute()
 const notice = useNoticeStore()
 const modules = useModulesStore()
+const session = useSessionStore()
+
+const step = ref<'email' | 'details'>('email')
+const showPassword = ref(false)
+const leaving = ref(false)
+const nameField = ref<InstanceType<typeof TextField> | null>(null)
+const emailField = ref<InstanceType<typeof TextField> | null>(null)
 
 const form = ref({
   email: '',
@@ -43,10 +53,11 @@ const landing = ref<Landing | null>(null)
 const landingRequested = requestedLanding(route.query)
 const landingPending = ref(landingRequested !== '')
 
-void resolveLanding(landingRequested).then((resolved) => {
+const landingResolved = resolveLanding(landingRequested).then((resolved) => {
   landing.value = resolved
   landingPending.value = false
   if (landingRequested && resolved === null) notice.fail(t('signIn.errorRedirectRefused'))
+  return resolved ?? { target: '/account', kind: 'page' as const }
 })
 
 const providerReturnUrl = computed(() => landing.value?.target ?? '/account')
@@ -92,20 +103,41 @@ async function loadProviders() {
   }
 }
 
+async function leaveIfSignedIn() {
+  if (!session.signedIn || !landingRequested) return
+  leaving.value = true
+  const resolved = await landingResolved
+  if (resolved.kind === 'page') {
+    await router.replace(resolved.target)
+    return
+  }
+  if (resolved.kind === 'shared') {
+    window.location.assign(resolved.target)
+    return
+  }
+  try {
+    window.location.assign(await handoffTargetUrl(resolved.target))
+  } catch {
+    leaving.value = false
+  }
+}
+
+const emailProblem = computed(() => {
+  const value = form.value.email.trim()
+  if (!value) return ''
+  if (value.includes('+')) return t('createAccount.emailPlusProblem')
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return t('createAccount.emailInvalidProblem')
+  return ''
+})
+
+const emailValid = computed(() => form.value.email.trim().length > 0 && !emailProblem.value)
+
 const nameProblem = computed(() => {
   const value = form.value.name
   if (!value) return ''
   if (!/^[A-Za-z0-9_-]{2,256}$/.test(value)) {
     return t('createAccount.usernameProblem')
   }
-  return ''
-})
-
-const emailProblem = computed(() => {
-  const value = form.value.email
-  if (!value) return ''
-  if (value.includes('+')) return t('createAccount.emailPlusProblem')
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return t('createAccount.emailInvalidProblem')
   return ''
 })
 
@@ -119,13 +151,35 @@ const passwordProblem = computed(() => {
 
 const valid = computed(
   () =>
+    emailValid.value &&
     form.value.name.length > 1 &&
-    form.value.email.length > 0 &&
     form.value.password.length >= 4 &&
     !nameProblem.value &&
-    !emailProblem.value &&
     !passwordProblem.value,
 )
+
+/** Derive a clean default username from the email prefix so users type less. */
+function suggestUsername(email: string): string {
+  const prefix = email.split('@')[0] ?? ''
+  const cleaned = prefix.replace(/[^A-Za-z0-9_-]/g, '')
+  return cleaned.length >= 2 ? cleaned.slice(0, 32) : ''
+}
+
+async function continueWithEmail() {
+  if (!emailValid.value) return
+  if (!form.value.name) {
+    form.value.name = suggestUsername(form.value.email.trim())
+  }
+  step.value = 'details'
+  await nextTick()
+  nameField.value?.focus()
+}
+
+async function editEmail() {
+  step.value = 'email'
+  await nextTick()
+  emailField.value?.focus()
+}
 
 async function submit() {
   if (!valid.value || busy.value) return
@@ -145,7 +199,12 @@ async function submit() {
     notice.ok(t('createAccount.noticeCreated'))
     await router.push({ name: 'sign-in', query: landingQuery(route.query) })
   } catch (caught) {
-    if (caught instanceof StargateError) fieldErrors.value = caught.fields ?? {}
+    if (caught instanceof StargateError) {
+      fieldErrors.value = caught.fields ?? {}
+      if (fieldErrors.value.email && !fieldErrors.value.name && !fieldErrors.value.password) {
+        step.value = 'email'
+      }
+    }
     notice.fail(caught instanceof Error ? caught.message : t('createAccount.errorCreateFailed'))
   } finally {
     busy.value = false
@@ -157,6 +216,7 @@ onMounted(async () => {
     captchaToken.value = route.query.captcha_tk
     await router.replace({ name: 'create-account', query: landingQuery(route.query) })
   }
+  void leaveIfSignedIn()
   void loadProviders()
   try {
     captcha.value = await authApi.captchaConfig()
@@ -168,105 +228,162 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="mb-7">
-      <h1 class="title mt-2 text-2xl text-base-content">{{ t('createAccount.title') }}</h1>
-      <p class="voice mt-2">{{ t('createAccount.intro') }}</p>
+    <div class="mb-8">
+      <h1 class="title mt-2 text-2xl text-base-content">
+        {{ step === 'details' ? t('createAccount.finishTitle') : t('createAccount.title') }}
+      </h1>
+      <p class="voice mt-2">
+        {{ step === 'details' ? t('createAccount.finishIntro') : t('createAccount.intro') }}
+      </p>
     </div>
 
-    <!-- One-click OIDC registration (Google, GitHub, etc.) -->
-    <div v-if="sortedProviders.length" class="space-y-2">
-      <a
-        v-for="provider in primaryProviders"
-        :key="provider"
-        :href="landingPending ? undefined : providerUrl(provider)"
-        class="btn btn-outline w-full justify-center gap-2.5 text-base-content"
-        :class="{ 'pointer-events-none opacity-50': landingPending }"
-        :aria-disabled="landingPending"
-      >
-        <ProviderMark :provider="provider" />
-        <span>{{ t('createAccount.continueWith', { provider: providerLabel(provider) }) }}</span>
-      </a>
+    <div
+      v-if="leaving"
+      class="flex flex-col items-center py-12 text-center"
+      role="status"
+      aria-live="polite"
+    >
+      <ConfuseSpinner text="0.o o.0" class="text-primary" />
+      <p class="voice mt-3">{{ t('signIn.handingOff') }}</p>
+    </div>
 
-      <div v-if="secondaryProviders.length" class="flex flex-wrap items-center gap-2 pt-1">
-        <a
-          v-for="provider in secondaryProviders"
-          :key="provider"
-          :href="landingPending ? undefined : providerUrl(provider)"
-          class="btn btn-outline btn-square size-10 text-base-content"
-          :class="{ 'pointer-events-none opacity-50': landingPending }"
-          :aria-disabled="landingPending"
-          :title="providerLabel(provider)"
-          :aria-label="t('createAccount.continueWith', { provider: providerLabel(provider) })"
+    <Transition v-else name="step" mode="out-in">
+      <!-- Step 1: One-click OIDC or email entry -->
+      <div v-if="step === 'email'" key="email">
+        <div v-if="sortedProviders.length" class="space-y-2">
+          <a
+            v-for="provider in primaryProviders"
+            :key="provider"
+            :href="landingPending ? undefined : providerUrl(provider)"
+            class="btn btn-outline w-full justify-center gap-2.5 text-base-content"
+            :class="{ 'pointer-events-none opacity-50': landingPending }"
+            :aria-disabled="landingPending"
+          >
+            <ProviderMark :provider="provider" />
+            <span>{{ t('createAccount.continueWith', { provider: providerLabel(provider) }) }}</span>
+          </a>
+
+          <div
+            v-if="secondaryProviders.length"
+            class="flex flex-wrap items-center justify-center gap-2 pt-1"
+          >
+            <a
+              v-for="provider in secondaryProviders"
+              :key="provider"
+              :href="landingPending ? undefined : providerUrl(provider)"
+              class="btn btn-outline btn-square size-10 text-base-content"
+              :class="{ 'pointer-events-none opacity-50': landingPending }"
+              :aria-disabled="landingPending"
+              :title="providerLabel(provider)"
+              :aria-label="t('createAccount.continueWith', { provider: providerLabel(provider) })"
+            >
+              <ProviderMark :provider="provider" />
+            </a>
+          </div>
+
+          <div class="flex items-center gap-3 py-4">
+            <div class="h-px flex-1 bg-line-soft" />
+            <span class="text-2xs text-faint">{{ t('createAccount.orWithEmail') }}</span>
+            <div class="h-px flex-1 bg-line-soft" />
+          </div>
+        </div>
+
+        <form @submit.prevent="continueWithEmail">
+          <TextField
+            id="email"
+            ref="emailField"
+            v-model="form.email"
+            :label="t('createAccount.email')"
+            size="md"
+            type="email"
+            autocomplete="email"
+            autocapitalize="off"
+            spellcheck="false"
+            :disabled="busy"
+            :invalid="Boolean(emailProblem || fieldErrors.email)"
+            :hint="emailProblem || fieldErrors.email?.[0]"
+          />
+
+          <button type="submit" class="btn btn-primary mt-4 w-full" :disabled="!emailValid">
+            {{ t('common.continue') }}
+          </button>
+        </form>
+      </div>
+
+      <!-- Step 2: Username + password + verification -->
+      <form v-else key="details" class="space-y-3.5" @submit.prevent="submit">
+        <header
+          class="flex items-center justify-between gap-3 rounded-chip bg-base-200/70 px-3.5 py-2"
         >
-          <ProviderMark :provider="provider" />
-        </a>
-      </div>
+          <span class="truncate text-xs text-base-content">{{ form.email.trim() }}</span>
+          <button
+            type="button"
+            class="shrink-0 text-2xs text-dim hover:text-base-content"
+            :disabled="busy"
+            @click="editEmail"
+          >
+            {{ t('createAccount.changeEmail') }}
+          </button>
+        </header>
 
-      <div class="flex items-center gap-3 py-4">
-        <div class="h-px flex-1 bg-line-soft" />
-        <span class="text-2xs text-faint">{{ t('createAccount.orWithEmail') }}</span>
-        <div class="h-px flex-1 bg-line-soft" />
-      </div>
-    </div>
-
-    <!-- Minimal 3-field email sign-up -->
-    <form class="space-y-3.5" @submit.prevent="submit">
-      <TextField
-        id="email"
-        v-model="form.email"
-        :label="t('createAccount.email')"
-        size="md"
-        type="email"
-        autocomplete="email"
-        autocapitalize="off"
-        spellcheck="false"
-        :disabled="busy"
-        :invalid="Boolean(emailProblem || fieldErrors.email)"
-        :hint="emailProblem || fieldErrors.email?.[0]"
-      />
-
-      <TextField
-        id="name"
-        v-model="form.name"
-        :label="t('createAccount.username')"
-        size="md"
-        autocomplete="username"
-        autocapitalize="off"
-        spellcheck="false"
-        placeholder="littlesheep"
-        :disabled="busy"
-        :invalid="Boolean(nameProblem || fieldErrors.name)"
-        :hint="nameProblem || fieldErrors.name?.[0]"
-      />
-
-      <TextField
-        id="password"
-        v-model="form.password"
-        :label="t('createAccount.password')"
-        size="md"
-        type="password"
-        autocomplete="new-password"
-        :disabled="busy"
-        :invalid="Boolean(passwordProblem || fieldErrors.password)"
-        :hint="passwordProblem || fieldErrors.password?.[0]"
-      />
-
-      <div v-if="captcha" class="pt-1">
-        <p class="field-label">{{ t('createAccount.verification') }}</p>
-        <CaptchaWidget
-          :provider="captcha.provider"
-          :api-key="captcha.apiKey"
-          @verified="captchaToken = $event"
+        <TextField
+          id="name"
+          ref="nameField"
+          v-model="form.name"
+          :label="t('createAccount.username')"
+          size="md"
+          autocomplete="username"
+          autocapitalize="off"
+          spellcheck="false"
+          placeholder="littlesheep"
+          :disabled="busy"
+          :invalid="Boolean(nameProblem || fieldErrors.name)"
+          :hint="nameProblem || fieldErrors.name?.[0]"
         />
-      </div>
 
-      <button type="submit" class="btn btn-primary mt-2 w-full" :disabled="busy || !valid">
-        <ConfuseSpinner v-if="busy" inline text="0.o o.0" font-size="0.8125rem" />
-        {{ busy ? t('createAccount.creating') : t('createAccount.submit') }}
-      </button>
-    </form>
+        <TextField
+          id="password"
+          v-model="form.password"
+          :label="t('createAccount.password')"
+          size="md"
+          :type="showPassword ? 'text' : 'password'"
+          autocomplete="new-password"
+          :disabled="busy"
+          :invalid="Boolean(passwordProblem || fieldErrors.password)"
+          :hint="passwordProblem || fieldErrors.password?.[0]"
+        >
+          <template #action>
+            <button
+              type="button"
+              class="field-action"
+              :aria-label="
+                showPassword ? t('createAccount.hidePassword') : t('createAccount.showPassword')
+              "
+              @click="showPassword = !showPassword"
+            >
+              <ViewOff16 v-if="showPassword" aria-hidden="true" />
+              <View16 v-else aria-hidden="true" />
+            </button>
+          </template>
+        </TextField>
 
-    <p class="voice mt-6 text-[12px]">
+        <div v-if="captcha" class="pt-1">
+          <p class="field-label">{{ t('createAccount.verification') }}</p>
+          <CaptchaWidget
+            :provider="captcha.provider"
+            :api-key="captcha.apiKey"
+            @verified="captchaToken = $event"
+          />
+        </div>
+
+        <button type="submit" class="btn btn-primary mt-2 w-full" :disabled="busy || !valid">
+          <ConfuseSpinner v-if="busy" inline text="0.o o.0" font-size="0.8125rem" />
+          {{ busy ? t('createAccount.creating') : t('createAccount.submit') }}
+        </button>
+      </form>
+    </Transition>
+
+    <p v-if="!leaving" class="voice mt-6 text-[12px]">
       {{ t('createAccount.alreadyRegistered') }}
       <RouterLink :to="{ name: 'sign-in', query: landingQuery(route.query) }" class="link-quiet">{{
         t('signIn.title')
