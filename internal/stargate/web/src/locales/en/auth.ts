@@ -86,10 +86,13 @@ export default {
   },
   callback: {
     title: 'Continuing Sign-In',
+    failedTitle: 'Sign-In Incomplete',
     handingOff:
       'Handing this request to the identity service. If nothing happens, continue manually.',
     missingProvider:
       'This callback is missing a provider. Return to sign-in and choose a provider again.',
+    cancelled: '{provider} sign-in was cancelled. You can try again or use another method.',
+    providerError: '{provider} could not complete sign-in. Try again or use another method.',
     continueManual: 'Continue to the Identity Service',
     backToSignIn: 'Back to Sign-In',
   },

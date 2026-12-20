@@ -1,16 +1,21 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 import { buildUrl } from '@/lib/api/client'
+import { providerLabel } from '@/lib/providers'
 
 const { t } = useI18n()
 const route = useRoute()
 const failed = ref(false)
 
 const provider = typeof route.params.provider === 'string' ? route.params.provider : ''
+const providerError = typeof route.query.error === 'string' ? route.query.error : ''
+const providerErrorDesc =
+  typeof route.query.error_description === 'string' ? route.query.error_description : ''
+
 const query = new URLSearchParams()
 for (const [key, value] of Object.entries(route.query)) {
   if (typeof value === 'string') query.set(key, value)
@@ -20,8 +25,20 @@ for (const [key, value] of Object.entries(route.query)) {
 const suffix = query.toString()
 const target = `${buildUrl(`/auth/callback/${encodeURIComponent(provider)}`)}${suffix ? `?${suffix}` : ''}`
 
+const errorMessage = computed(() => {
+  if (!provider) return t('callback.missingProvider')
+  if (providerError === 'access_denied') {
+    return t('callback.cancelled', { provider: providerLabel(provider) })
+  }
+  if (providerErrorDesc) return providerErrorDesc
+  if (providerError) {
+    return t('callback.providerError', { provider: providerLabel(provider) })
+  }
+  return ''
+})
+
 onMounted(() => {
-  if (!provider) {
+  if (!provider || providerError) {
     failed.value = true
     return
   }
@@ -33,12 +50,14 @@ onMounted(() => {
 
 <template>
   <div>
-    <h1 class="title mt-2 text-2xl text-base-content">{{ t('callback.title') }}</h1>
+    <h1 class="title mt-2 text-2xl text-base-content">
+      {{ failed ? t('callback.failedTitle') : t('callback.title') }}
+    </h1>
     <p v-if="!failed" class="voice mt-2">
       {{ t('callback.handingOff') }}
     </p>
     <p v-else class="voice mt-2">
-      {{ t('callback.missingProvider') }}
+      {{ errorMessage }}
     </p>
 
     <div v-if="!failed" class="mt-6 flex items-center gap-2.5 text-2xs text-faint">
@@ -47,8 +66,13 @@ onMounted(() => {
         {{ t('callback.continueManual') }}
       </a>
     </div>
-    <RouterLink v-else to="/sign-in" class="link-quiet mt-6 inline-block text-xs">
-      {{ t('callback.backToSignIn') }}
-    </RouterLink>
+    <div v-else class="mt-6 flex flex-wrap items-center gap-4 text-xs">
+      <RouterLink to="/sign-in" class="btn btn-primary btn-sm">
+        {{ t('callback.backToSignIn') }}
+      </RouterLink>
+      <RouterLink to="/create-account" class="link-quiet">
+        {{ t('signIn.createOne') }}
+      </RouterLink>
+    </div>
   </div>
 </template>

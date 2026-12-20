@@ -15,8 +15,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"unicode"
-
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
@@ -363,6 +361,7 @@ func (d Deps) handleManualConnection(c *gin.Context, svc provider, data *callbac
 		// Keep the cached return URL (written into returnURL by cacheGet).
 	}
 	d.cacheRemove(ctx, returnURLCachePrefix+stateToken)
+	returnURL = d.resolveSiteOriginURL(returnURL)
 
 	if d.Log != nil {
 		d.Log.Info("Redirecting after OIDC connection", "redirectUrl", returnURL)
@@ -739,8 +738,9 @@ func (d Deps) createSessionForUser(c *gin.Context, svc provider, userInfo *userI
 }
 
 // createAccountFromSocial ports AccountService.CreateAccount(OidcUserInfo):
-// an available username is derived from the email prefix and the account is
-// created with the provider's display name.
+// an available username is derived from the provider's preferred username
+// (falling back to the email prefix) and the account is created with the
+// provider's display name.
 func (d Deps) createAccountFromSocial(ctx context.Context, userInfo *userInfo) (*model.Account, error) {
 	if userInfo.Email == "" {
 		return nil, errors.New("Email is required for account creation")
@@ -749,8 +749,11 @@ func (d Deps) createAccountFromSocial(ctx context.Context, userInfo *userInfo) (
 	if displayName == "" {
 		displayName = strings.TrimSpace(userInfo.FirstName + " " + userInfo.LastName)
 	}
-	baseName := strings.ToLower(strings.SplitN(userInfo.Email, "@", 2)[0])
-	name, err := d.generateAvailableUsername(ctx, baseName)
+	baseName := strings.TrimSpace(userInfo.PreferredUsername)
+	if baseName == "" {
+		baseName = strings.SplitN(userInfo.Email, "@", 2)[0]
+	}
+	name, err := d.generateAvailableUsername(ctx, strings.ToLower(baseName))
 	if err != nil {
 		return nil, err
 	}
@@ -778,17 +781,18 @@ func (d Deps) createAccountFromSocial(ctx context.Context, userInfo *userInfo) (
 }
 
 // generateAvailableUsername ports AccountService.GenerateAvailableUsername:
-// keep only letters/digits/_/- from the base name, then append a numeric
-// suffix until the name is free.
+// keep only ASCII letters/digits/_/- from the base name (matching Stargate's
+// username policy of 2+ ASCII characters), then append a numeric suffix until
+// the name is free.
 func (d Deps) generateAvailableUsername(ctx context.Context, baseName string) (string, error) {
 	var normalized strings.Builder
-	for _, r := range baseName {
-		if unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '-' {
+	for _, r := range strings.ToLower(baseName) {
+		if (r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '_' || r == '-' {
 			normalized.WriteRune(r)
 		}
 	}
 	base := normalized.String()
-	if base == "" {
+	if len(base) < 2 {
 		base = "user"
 	}
 	candidate := base
@@ -804,6 +808,17 @@ func (d Deps) generateAvailableUsername(ctx context.Context, baseName string) (s
 		candidate = fmt.Sprintf("%s%d", base, suffix)
 		suffix++
 	}
+}
+
+// resolveSiteOriginURL turns a root-relative returnUrl (e.g. "/account") into
+// an absolute URL on SiteUrl so a 302 from the API gateway (api.solian.app)
+// always lands back on the console origin (id.solian.app), never on the API host.
+func (d Deps) resolveSiteOriginURL(returnURL string) string {
+	if strings.HasPrefix(returnURL, "/") && !strings.HasPrefix(returnURL, "//") &&
+		d.Cfg != nil && strings.TrimSpace(d.Cfg.SiteUrl) != "" {
+		return strings.TrimRight(d.Cfg.SiteUrl, "/") + returnURL
+	}
+	return returnURL
 }
 
 // appendAuthCookies mirrors AppendAuthCookies (HttpOnly, SameSite=Lax,
@@ -824,10 +839,11 @@ func (d Deps) appendAuthCookies(c *gin.Context, pair *auth.TokenPair) {
 // native clients that cannot read cookies redeem it, and the console's router
 // drops the parameters before they reach a view.
 func (d Deps) loginRedirectURL(returnURL string, pair *auth.TokenPair) string {
-	if d.Cfg.IsSiteOriginTarget(returnURL) {
-		return buildLoginRedirectURL(returnURL, pair)
+	resolved := d.resolveSiteOriginURL(returnURL)
+	if d.Cfg.IsSiteOriginTarget(resolved) {
+		return buildLoginRedirectURL(resolved, pair)
 	}
-	return returnURL
+	return resolved
 }
 
 // buildLoginRedirectURL ports ConnectionController.BuildLoginRedirectUrl: the

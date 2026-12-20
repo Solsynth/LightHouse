@@ -84,8 +84,11 @@ export default {
   },
   callback: {
     title: '继续登录',
+    failedTitle: '登录未完成',
     handingOff: '正在将此请求交给身份服务。如果没有反应，请手动继续。',
     missingProvider: '此回调缺少提供方。请返回登录并重新选择提供方。',
+    cancelled: '已取消 {provider} 登录。你可以重试或选择其他方式。',
+    providerError: '{provider} 无法完成登录。请重试或选择其他方式。',
     continueManual: '继续前往身份服务',
     backToSignIn: '返回登录',
   },
