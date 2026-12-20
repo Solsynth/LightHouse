@@ -90,6 +90,18 @@ export function providerLabel(provider: string): string {
 }
 
 /**
+ * Providers that cannot create a brand-new account because they either do not
+ * supply an email address (`lastfm`, `steam`, `twitter`) or only support
+ * linking to an already-signed-in account (`bangumi`).
+ */
+const NO_SIGNUP_PROVIDERS = new Set(['bangumi', 'lastfm', 'steam', 'twitter'])
+
+/** True when an OIDC/OAuth provider can provision a new account in one step. */
+export function canRegisterWithProvider(provider: string): boolean {
+  return !NO_SIGNUP_PROVIDERS.has(provider.toLowerCase())
+}
+
+/**
  * The display data for a provider slug: its brand name and silhouette path
  * data. `ProviderMark.vue` reads it; an unknown slug gets the monogram.
  */

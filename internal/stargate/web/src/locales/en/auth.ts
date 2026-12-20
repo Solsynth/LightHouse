@@ -48,8 +48,9 @@ export default {
   },
   createAccount: {
     title: 'Create an Account',
-    intro:
-      'One identity for every Solar Network service. Verify your email afterward to activate it.',
+    intro: 'One identity for every Solar Network service.',
+    continueWith: 'Continue with {provider}',
+    orWithEmail: 'Or continue with email',
     username: 'Username',
     usernameProblem: 'Use 2–256 letters, numbers, underscores, or hyphens.',
     displayName: 'Display name',
@@ -62,7 +63,7 @@ export default {
     verification: 'Verification',
     creating: 'Creating…',
     submit: 'Create Account',
-    alreadyRegistered: 'Already registered?',
+    alreadyRegistered: 'Already have an account?',
     noticeCreated: 'Account created. Sign in to continue.',
     errorCreateFailed: 'The account could not be created.',
   },

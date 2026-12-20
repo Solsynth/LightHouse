@@ -47,7 +47,9 @@ export default {
   },
   createAccount: {
     title: '创建账号',
-    intro: '一个 Solar Network 账号通用于所有服务。创建后请验证邮箱以激活。',
+    intro: '一个 Solar Network 账号通用于所有服务。',
+    continueWith: '使用 {provider} 继续',
+    orWithEmail: '或使用邮箱注册',
     username: '用户名',
     usernameProblem: '请使用 2–256 个字母、数字、下划线或连字符。',
     displayName: '显示名称',
