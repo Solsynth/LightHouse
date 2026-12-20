@@ -91,7 +91,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 
 	i.registerChatRoutes(host.API)
 	i.registerRoomRoutes(host.API)
-	host.API.GET("/realms/:slug/chat", authn.RequireAuth(), i.listRealmChat)
+	host.API.GET("/realms/:slug/chat", i.listRealmChat)
 
 	// Inbound websocket commands (messages.send/read/typing/subscribe/...)
 	// arrive relayed by Blade; the C# ChatController never exposed them over
