@@ -65,6 +65,7 @@ export default {
     passwordTooShort: '至少 4 个字符。',
     passwordTooLong: '最多 128 个字符。',
     verification: '验证',
+    captchaRequired: '请先完成人机验证。',
     creating: '创建中…',
     submit: '创建账号',
     alreadyRegistered: '已有账号？',

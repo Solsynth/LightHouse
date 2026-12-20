@@ -66,6 +66,7 @@ export default {
     passwordTooShort: 'At least 4 characters.',
     passwordTooLong: 'At most 128 characters.',
     verification: 'Verification',
+    captchaRequired: 'Please complete the verification first.',
     creating: 'Creating…',
     submit: 'Create Account',
     alreadyRegistered: 'Already have an account?',

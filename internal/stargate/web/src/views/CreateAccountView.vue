@@ -35,8 +35,10 @@ const session = useSessionStore()
 const step = ref<'email' | 'details'>('email')
 const showPassword = ref(false)
 const leaving = ref(false)
+const checkingEmail = ref(false)
 const nameField = ref<InstanceType<typeof TextField> | null>(null)
 const emailField = ref<InstanceType<typeof TextField> | null>(null)
+const captchaWidget = ref<InstanceType<typeof CaptchaWidget> | null>(null)
 
 const form = ref({
   email: '',
@@ -47,6 +49,7 @@ const captcha = ref<CaptchaConfig | null>(null)
 const captchaToken = ref('')
 const busy = ref(false)
 const fieldErrors = ref<Record<string, string[]>>({})
+const submitError = ref('')
 const providers = ref<string[]>([])
 
 const landing = ref<Landing | null>(null)
@@ -149,6 +152,8 @@ const passwordProblem = computed(() => {
   return ''
 })
 
+const captchaError = computed(() => fieldErrors.value.captcha_token?.[0] ?? '')
+
 const valid = computed(
   () =>
     emailValid.value &&
@@ -158,6 +163,21 @@ const valid = computed(
     !passwordProblem.value,
 )
 
+/** Extract the most specific human-readable reason from an API error. */
+function extractFailureReason(caught: unknown): string {
+  if (caught instanceof StargateError) {
+    if (caught.detail?.trim()) return caught.detail.trim()
+    if (caught.fields) {
+      for (const messages of Object.values(caught.fields)) {
+        if (messages[0]?.trim()) return messages[0].trim()
+      }
+    }
+    if (caught.message?.trim()) return caught.message.trim()
+  }
+  if (caught instanceof Error && caught.message.trim()) return caught.message.trim()
+  return t('createAccount.errorCreateFailed')
+}
+
 /** Derive a clean default username from the email prefix so users type less. */
 function suggestUsername(email: string): string {
   const prefix = email.split('@')[0] ?? ''
@@ -166,9 +186,28 @@ function suggestUsername(email: string): string {
 }
 
 async function continueWithEmail() {
-  if (!emailValid.value) return
+  if (!emailValid.value || checkingEmail.value) return
+  fieldErrors.value = {}
+  submitError.value = ''
+  checkingEmail.value = true
+  const email = form.value.email.trim()
+  try {
+    await signInApi.validateRegistration({ email })
+  } catch (caught) {
+    if (caught instanceof StargateError && caught.status >= 400 && caught.status < 500) {
+      const reason = extractFailureReason(caught)
+      fieldErrors.value = { email: [reason] }
+      notice.fail(reason)
+      checkingEmail.value = false
+      return
+    }
+    // Transient network/server errors don't block advancing — POST /accounts validates again.
+  } finally {
+    checkingEmail.value = false
+  }
+
   if (!form.value.name) {
-    form.value.name = suggestUsername(form.value.email.trim())
+    form.value.name = suggestUsername(email)
   }
   step.value = 'details'
   await nextTick()
@@ -176,15 +215,38 @@ async function continueWithEmail() {
 }
 
 async function editEmail() {
+  submitError.value = ''
   step.value = 'email'
   await nextTick()
   emailField.value?.focus()
 }
 
+function onCaptchaVerified(token: string) {
+  captchaToken.value = token
+  if (fieldErrors.value.captcha_token) {
+    const rest = { ...fieldErrors.value }
+    delete rest.captcha_token
+    fieldErrors.value = rest
+  }
+  if (submitError.value === t('createAccount.captchaRequired')) {
+    submitError.value = ''
+  }
+}
+
 async function submit() {
   if (!valid.value || busy.value) return
-  busy.value = true
   fieldErrors.value = {}
+  submitError.value = ''
+
+  if (captcha.value && !captchaToken.value) {
+    const reason = t('createAccount.captchaRequired')
+    fieldErrors.value = { captcha_token: [reason] }
+    submitError.value = reason
+    notice.fail(reason)
+    return
+  }
+
+  busy.value = true
   try {
     const name = form.value.name.trim()
     const language = locale.value.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en-us'
@@ -199,13 +261,37 @@ async function submit() {
     notice.ok(t('createAccount.noticeCreated'))
     await router.push({ name: 'sign-in', query: landingQuery(route.query) })
   } catch (caught) {
+    const reason = extractFailureReason(caught)
+    submitError.value = reason
+
     if (caught instanceof StargateError) {
-      fieldErrors.value = caught.fields ?? {}
-      if (fieldErrors.value.email && !fieldErrors.value.name && !fieldErrors.value.password) {
+      const nextFields: Record<string, string[]> = { ...caught.fields }
+      const lowerDetail = (caught.detail ?? '').toLowerCase()
+      if (
+        caught.code === 'PADLOCK_ACCOUNT_NAME_TAKEN' ||
+        lowerDetail.includes('account name')
+      ) {
+        nextFields.name = [reason]
+      } else if (
+        caught.code === 'PADLOCK_ACCOUNT_EMAIL_TAKEN' ||
+        lowerDetail.includes('email')
+      ) {
+        nextFields.email = [reason]
+      }
+      fieldErrors.value = nextFields
+
+      if (nextFields.email && !nextFields.name && !nextFields.password) {
         step.value = 'email'
       }
     }
-    notice.fail(caught instanceof Error ? caught.message : t('createAccount.errorCreateFailed'))
+
+    // Captcha tokens are single-use; reset so the user can retry without reloading.
+    if (captcha.value) {
+      captchaToken.value = ''
+      captchaWidget.value?.reset()
+    }
+
+    notice.fail(reason)
   } finally {
     busy.value = false
   }
@@ -299,13 +385,18 @@ onMounted(async () => {
             autocomplete="email"
             autocapitalize="off"
             spellcheck="false"
-            :disabled="busy"
+            :disabled="busy || checkingEmail"
             :invalid="Boolean(emailProblem || fieldErrors.email)"
             :hint="emailProblem || fieldErrors.email?.[0]"
           />
 
-          <button type="submit" class="btn btn-primary mt-4 w-full" :disabled="!emailValid">
-            {{ t('common.continue') }}
+          <button
+            type="submit"
+            class="btn btn-primary mt-4 w-full"
+            :disabled="!emailValid || checkingEmail"
+          >
+            <ConfuseSpinner v-if="checkingEmail" inline text="0.o o.0" font-size="0.8125rem" />
+            {{ checkingEmail ? t('signIn.checking') : t('common.continue') }}
           </button>
         </form>
       </div>
@@ -370,11 +461,19 @@ onMounted(async () => {
         <div v-if="captcha" class="pt-1">
           <p class="field-label">{{ t('createAccount.verification') }}</p>
           <CaptchaWidget
+            ref="captchaWidget"
             :provider="captcha.provider"
             :api-key="captcha.apiKey"
-            @verified="captchaToken = $event"
+            @verified="onCaptchaVerified"
           />
+          <p v-if="captchaError" class="mt-1.5 text-2xs text-error">
+            {{ captchaError }}
+          </p>
         </div>
+
+        <p v-if="submitError && !captchaError && !fieldErrors.name && !fieldErrors.password" class="note note-error">
+          {{ submitError }}
+        </p>
 
         <button type="submit" class="btn btn-primary mt-2 w-full" :disabled="busy || !valid">
           <ConfuseSpinner v-if="busy" inline text="0.o o.0" font-size="0.8125rem" />
