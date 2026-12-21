@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -511,14 +512,17 @@ func (s *Store) CheckEmailUsed(ctx context.Context, email string) (bool, error) 
 	return count > 0, nil
 }
 
-// CreateAccountWithRegistration atomically creates the account, its primary
-// email contact, its password auth factor (bcrypt hash) and the `default`
-// permission-group membership, mirroring AccountService.CreateAccount.
+// CreateAccountWithRegistration atomically creates the account, its optional
+// primary email contact, its password auth factor (bcrypt hash) and the
+// `default` permission-group membership, mirroring AccountService.CreateAccount.
+// When email is empty (e.g., registration with an affiliation invite spell),
+// no email contact row is inserted.
 func (s *Store) CreateAccountWithRegistration(ctx context.Context, acc *model.Account, email string, passwordHash string) error {
 	accountID, err := uuid.Parse(acc.Id)
 	if err != nil {
 		return fmt.Errorf("invalid account id %q: %w", acc.Id, err)
 	}
+	trimmedEmail := strings.TrimSpace(email)
 	now := time.Now().UTC()
 	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&AccountEntity{
@@ -532,16 +536,18 @@ func (s *Store) CreateAccountWithRegistration(ctx context.Context, acc *model.Ac
 		}).Error; err != nil {
 			return err
 		}
-		if err := tx.Create(&ContactEntity{
-			ID:         uuid.New(),
-			EntityBase: EntityBase{CreatedAt: now, UpdatedAt: now},
-			AccountID:  accountID,
-			Content:    email,
-			IsPrimary:  true,
-			IsPublic:   false,
-			Type:       int(model.ContactTypeEmail),
-		}).Error; err != nil {
-			return err
+		if trimmedEmail != "" {
+			if err := tx.Create(&ContactEntity{
+				ID:         uuid.New(),
+				EntityBase: EntityBase{CreatedAt: now, UpdatedAt: now},
+				AccountID:  accountID,
+				Content:    trimmedEmail,
+				IsPrimary:  true,
+				IsPublic:   false,
+				Type:       int(model.ContactTypeEmail),
+			}).Error; err != nil {
+				return err
+			}
 		}
 		if err := tx.Create(&AuthFactorEntity{
 			ID:          uuid.New(),
@@ -568,6 +574,28 @@ func (s *Store) CreateAccountWithRegistration(ctx context.Context, acc *model.Ac
 			Actor:      acc.Id,
 			EntityBase: EntityBase{CreatedAt: now, UpdatedAt: now},
 		}).Error
+	})
+}
+
+// RollbackAccountRegistration hard-deletes a freshly created account when a
+// required post-creation step (such as consuming a single-use registration
+// invite under concurrent load) fails.
+func (s *Store) RollbackAccountRegistration(ctx context.Context, accountID string) error {
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return err
+	}
+	return s.DB.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Unscoped().Where("actor = ?", accountID).Delete(&PermissionGroupMemberEntity{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("account_id = ?", id).Delete(&AuthFactorEntity{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Unscoped().Where("account_id = ?", id).Delete(&ContactEntity{}).Error; err != nil {
+			return err
+		}
+		return tx.Unscoped().Where("id = ?", id).Delete(&AccountEntity{}).Error
 	})
 }
 

@@ -42,6 +42,7 @@ const captchaWidget = ref<InstanceType<typeof CaptchaWidget> | null>(null)
 
 const form = ref({
   email: '',
+  affiliationSpell: '',
   name: '',
   password: '',
 })
@@ -133,7 +134,13 @@ const emailProblem = computed(() => {
   return ''
 })
 
-const emailValid = computed(() => form.value.email.trim().length > 0 && !emailProblem.value)
+const hasAffiliationSpell = computed(() => form.value.affiliationSpell.trim().length > 0)
+
+const emailValid = computed(() => {
+  const hasEmail = form.value.email.trim().length > 0
+  if (hasEmail) return !emailProblem.value
+  return hasAffiliationSpell.value
+})
 
 const nameProblem = computed(() => {
   const value = form.value.name
@@ -191,12 +198,20 @@ async function continueWithEmail() {
   submitError.value = ''
   checkingEmail.value = true
   const email = form.value.email.trim()
+  const affiliationSpell = form.value.affiliationSpell.trim()
   try {
-    await signInApi.validateRegistration({ email })
+    await signInApi.validateRegistration({
+      ...(email ? { email } : {}),
+      ...(affiliationSpell ? { affiliation_spell: affiliationSpell } : {}),
+    })
   } catch (caught) {
     if (caught instanceof StargateError && caught.status >= 400 && caught.status < 500) {
       const reason = extractFailureReason(caught)
-      fieldErrors.value = { email: [reason] }
+      if (caught.code === 'PASSPORT_AFFILIATION_INVITE_INVALID') {
+        fieldErrors.value = { affiliation_spell: [reason] }
+      } else {
+        fieldErrors.value = { email: [reason] }
+      }
       notice.fail(reason)
       checkingEmail.value = false
       return
@@ -206,7 +221,7 @@ async function continueWithEmail() {
     checkingEmail.value = false
   }
 
-  if (!form.value.name) {
+  if (!form.value.name && email) {
     form.value.name = suggestUsername(email)
   }
   step.value = 'details'
@@ -249,11 +264,14 @@ async function submit() {
   busy.value = true
   try {
     const name = form.value.name.trim()
+    const email = form.value.email.trim()
+    const affiliationSpell = form.value.affiliationSpell.trim()
     const language = locale.value.toLowerCase().startsWith('zh') ? 'zh-cn' : 'en-us'
     await signInApi.register({
       name,
       nick: name,
-      email: form.value.email.trim(),
+      ...(email ? { email } : {}),
+      ...(affiliationSpell ? { affiliation_spell: affiliationSpell } : {}),
       password: form.value.password,
       language,
       captcha_token: captchaToken.value,
@@ -277,10 +295,16 @@ async function submit() {
         lowerDetail.includes('email')
       ) {
         nextFields.email = [reason]
+      } else if (caught.code === 'PASSPORT_AFFILIATION_INVITE_INVALID') {
+        nextFields.affiliation_spell = [reason]
       }
       fieldErrors.value = nextFields
 
-      if (nextFields.email && !nextFields.name && !nextFields.password) {
+      if (
+        (nextFields.email || nextFields.affiliation_spell) &&
+        !nextFields.name &&
+        !nextFields.password
+      ) {
         step.value = 'email'
       }
     }
@@ -374,12 +398,12 @@ onMounted(async () => {
           </div>
         </div>
 
-        <form @submit.prevent="continueWithEmail">
+        <form class="space-y-3.5" @submit.prevent="continueWithEmail">
           <TextField
             id="email"
             ref="emailField"
             v-model="form.email"
-            :label="t('createAccount.email')"
+            :label="hasAffiliationSpell ? t('createAccount.emailOptional') : t('createAccount.email')"
             size="md"
             type="email"
             autocomplete="email"
@@ -388,6 +412,20 @@ onMounted(async () => {
             :disabled="busy || checkingEmail"
             :invalid="Boolean(emailProblem || fieldErrors.email)"
             :hint="emailProblem || fieldErrors.email?.[0]"
+          />
+
+          <TextField
+            id="affiliation-spell"
+            v-model="form.affiliationSpell"
+            :label="t('createAccount.affiliationSpell')"
+            size="md"
+            autocomplete="off"
+            autocapitalize="characters"
+            spellcheck="false"
+            :placeholder="t('createAccount.affiliationSpellPlaceholder')"
+            :disabled="busy || checkingEmail"
+            :invalid="Boolean(fieldErrors.affiliation_spell)"
+            :hint="fieldErrors.affiliation_spell?.[0] || t('createAccount.affiliationSpellHint')"
           />
 
           <button
@@ -406,7 +444,12 @@ onMounted(async () => {
         <header
           class="flex items-center justify-between gap-3 rounded-chip bg-base-200/70 px-3.5 py-2"
         >
-          <span class="truncate text-xs text-base-content">{{ form.email.trim() }}</span>
+          <span class="truncate text-xs text-base-content">
+            {{
+              form.email.trim() ||
+              t('createAccount.inviteCodeChip', { code: form.affiliationSpell.trim() })
+            }}
+          </span>
           <button
             type="button"
             class="shrink-0 text-2xs text-dim hover:text-base-content"

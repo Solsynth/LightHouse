@@ -452,6 +452,8 @@ type AffiliationResultEntity struct {
 	SpellID            uuid.UUID `gorm:"column:spell_id"`
 }
 
+func (AffiliationResultEntity) TableName() string { return "affiliation_results" }
+
 // ---------------------------------------------------------------------------
 // Account statuses and presence activities (moved from Passport).
 // Column names, types and nullability mirror the EF Core snapshot exactly.

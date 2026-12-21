@@ -371,10 +371,68 @@ func (s *Service) ApplyPasswordReset(ctx context.Context, spell *model.MagicSpel
 	return nil
 }
 
+// ActivateAccountByInvite activates an account that redeemed a valid
+// registration-invite affiliation spell (allowing sign-up without a verified
+// email contact). When skipsTests is false and [accountActivation] requires
+// entry tests, activation is deferred. Idempotent: an already activated
+// account is left untouched.
+func (s *Service) ActivateAccountByInvite(ctx context.Context, accountID string, skipsTests bool) (bool, error) {
+	if !skipsTests && s.cfg != nil && s.cfg.AccountActivation.TestsEnabled && len(s.cfg.AccountActivation.RequiredTestKeys) > 0 {
+		return false, nil
+	}
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return false, errors.New("spell contains an invalid account id")
+	}
+	activated, err := s.store.ActivateAccountAndGrantVerified(ctx, id, time.Now().UTC())
+	if err != nil {
+		return false, err
+	}
+	if !activated {
+		return false, nil
+	}
+	s.clearActorPermissionCache(ctx, accountID)
+	return true, nil
+}
+
+// ValidateRegistrationInvite reports whether spellWord refers to an existing,
+// unexpired registration-invite affiliation spell that still has remaining
+// uses. It does not consume the spell.
+func (s *Service) ValidateRegistrationInvite(ctx context.Context, spellWord string) (bool, error) {
+	spellWord = strings.TrimSpace(spellWord)
+	if spellWord == "" {
+		return false, nil
+	}
+	spell, err := s.store.GetAffiliationSpellByWord(ctx, spellWord, model.AffiliationSpellTypeRegistrationInvite)
+	if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
+			return false, nil
+		}
+		return false, err
+	}
+	if spell.ExpiresAt != nil && !spell.ExpiresAt.Time().After(time.Now().UTC()) {
+		return false, nil
+	}
+	if maxUsages := getIntMeta(spell, "max_usages"); maxUsages != nil {
+		count, err := s.store.CountAffiliationResults(ctx, spell.Id)
+		if err != nil {
+			return false, err
+		}
+		if count >= *maxUsages {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // ConsumeRegistrationInvite mirrors AffiliationSpellService.
 // ConsumeRegistrationInvite: records the new account as a use of the
 // registration-invite spell and reports whether the invite skips entry tests.
 func (s *Service) ConsumeRegistrationInvite(ctx context.Context, spellWord, accountID string) (consumed, skipsTests bool, err error) {
+	spellWord = strings.TrimSpace(spellWord)
+	if spellWord == "" {
+		return false, false, nil
+	}
 	spell, err := s.store.GetAffiliationSpellByWord(ctx, spellWord, model.AffiliationSpellTypeRegistrationInvite)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {

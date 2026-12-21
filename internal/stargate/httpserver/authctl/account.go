@@ -46,8 +46,16 @@ func (h *handler) createAccount(c *gin.Context) {
 		return
 	}
 
+	email := strings.TrimSpace(req.Email)
+	affiliationSpell := ""
+	if req.AffiliationSpell != nil {
+		affiliationSpell = strings.TrimSpace(*req.AffiliationSpell)
+	}
+
 	// DataAnnotations-equivalent validation (name regex / email '+' rule /
 	// password length) mirrors AccountController.AccountCreateRequest.
+	// Email is optional when a valid registration-invite affiliation spell is
+	// supplied.
 	fieldErrors := map[string][]string{}
 	if len(req.Name) < 2 || len(req.Name) > 256 || !nameRegex.MatchString(req.Name) {
 		fieldErrors["name"] = []string{"Name can only contain letters, numbers, underscores, and hyphens."}
@@ -55,10 +63,17 @@ func (h *handler) createAccount(c *gin.Context) {
 	if len(req.Nick) == 0 || len(req.Nick) > 256 {
 		fieldErrors["nick"] = []string{"The Nick field is required."}
 	}
-	if len(req.Email) == 0 || len(req.Email) > 1024 || !emailAddrRegex.MatchString(req.Email) {
+	if email == "" {
+		if affiliationSpell == "" {
+			fieldErrors["email"] = []string{"The Email field is not a valid e-mail address."}
+		}
+	} else if len(email) > 1024 || !emailAddrRegex.MatchString(email) {
 		fieldErrors["email"] = []string{"The Email field is not a valid e-mail address."}
-	} else if strings.Contains(req.Email, "+") || !emailNoPlusRe.MatchString(req.Email) {
+	} else if strings.Contains(email, "+") || !emailNoPlusRe.MatchString(email) {
 		fieldErrors["email"] = []string{"Email address cannot contain '+' symbol."}
+	}
+	if len([]rune(affiliationSpell)) > 1024 {
+		fieldErrors["affiliation_spell"] = []string{"The AffiliationSpell field is invalid."}
 	}
 	if len(req.Password) < 4 || len(req.Password) > 128 {
 		fieldErrors["password"] = []string{"The field Password must be a string or array type with a minimum length of 4."}
@@ -103,13 +118,30 @@ func (h *handler) createAccount(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, badRequestDetail("Failed to create account.", "Account name has already been taken."))
 		return
 	}
-	emailUsed, err := h.d.Store.CheckEmailUsed(ctx, req.Email)
-	if err != nil {
-		h.logError("check email", err)
+	if email != "" {
+		emailUsed, err := h.d.Store.CheckEmailUsed(ctx, email)
+		if err != nil {
+			h.logError("check email", err)
+		}
+		if emailUsed {
+			c.JSON(http.StatusBadRequest, badRequestDetail("Failed to create account.", "Email has already been used."))
+			return
+		}
 	}
-	if emailUsed {
-		c.JSON(http.StatusBadRequest, badRequestDetail("Failed to create account.", "Email has already been used."))
-		return
+	if affiliationSpell != "" {
+		inviteValid, err := h.d.Spells.ValidateRegistrationInvite(ctx, affiliationSpell)
+		if err != nil {
+			h.logError("validate affiliation spell", err)
+			c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
+			return
+		}
+		if !inviteValid {
+			c.JSON(http.StatusBadRequest, errs.BadRequest(
+				"PASSPORT_AFFILIATION_INVITE_INVALID",
+				"The registration invitation is invalid, expired, or has no remaining uses.",
+			))
+			return
+		}
 	}
 
 	passwordHash, err := auth.HashPassword(req.Password)
@@ -128,58 +160,70 @@ func (h *handler) createAccount(c *gin.Context) {
 		CreatedAt: model.NewTime(now),
 		UpdatedAt: model.NewTime(now),
 	}
-	if err := h.d.Store.CreateAccountWithRegistration(ctx, account, req.Email, passwordHash); err != nil {
+	if err := h.d.Store.CreateAccountWithRegistration(ctx, account, email, passwordHash); err != nil {
 		h.logError("create account", err)
 		c.JSON(http.StatusBadRequest, badRequestDetail("Failed to create account.", err.Error()))
 		return
 	}
-	affiliationSpell := ""
-	if req.AffiliationSpell != nil {
-		affiliationSpell = *req.AffiliationSpell
+
+	if affiliationSpell != "" {
+		consumed, skipsTests, err := h.d.Spells.ConsumeRegistrationInvite(ctx, affiliationSpell, account.Id)
+		if err != nil {
+			h.logError("consume affiliation spell", err)
+		}
+		if !consumed && email == "" {
+			// Concurrent request consumed the last use of this invite spell;
+			// roll back the email-less account so an invalid invite cannot
+			// bypass email registration.
+			if rbErr := h.d.Store.RollbackAccountRegistration(ctx, account.Id); rbErr != nil {
+				h.logError("rollback account after failed invite consumption", rbErr)
+			}
+			c.JSON(http.StatusBadRequest, errs.BadRequest(
+				"PASSPORT_AFFILIATION_INVITE_INVALID",
+				"The registration invitation is invalid, expired, or has no remaining uses.",
+			))
+			return
+		}
+		if consumed {
+			activated, actErr := h.d.Spells.ActivateAccountByInvite(ctx, account.Id, skipsTests)
+			if actErr != nil {
+				h.logError("activate account by invite", actErr)
+			} else if activated {
+				account.ActivatedAt = model.NewTime(time.Now().UTC())
+			}
+		}
 	}
-	h.afterRegistration(ctx, account, req.Email, affiliationSpell)
-	// The C# returns the in-memory entity whose Contacts navigation holds the
-	// freshly created email contact.
-	account.Contacts = []model.Contact{{
-		Id:        uuid.NewString(),
-		Type:      int(model.ContactTypeEmail),
-		IsPrimary: true,
-		Content:   req.Email,
-		AccountId: account.Id,
-		CreatedAt: model.NewTime(now),
-		UpdatedAt: model.NewTime(now),
-	}}
+
+	if email != "" {
+		h.sendRegistrationEmails(ctx, account, email)
+		// The C# returns the in-memory entity whose Contacts navigation holds the
+		// freshly created email contact.
+		account.Contacts = []model.Contact{{
+			Id:        uuid.NewString(),
+			Type:      int(model.ContactTypeEmail),
+			IsPrimary: true,
+			Content:   email,
+			AccountId: account.Id,
+			CreatedAt: model.NewTime(now),
+			UpdatedAt: model.NewTime(now),
+		}}
+	} else {
+		account.Contacts = []model.Contact{}
+	}
 	c.JSON(http.StatusOK, account)
 }
 
-// afterRegistration ports the Passport AccountCreatedEvent consumer into the
-// registration request: it consumes the affiliation (registration-invite)
-// spell, creates + emails the contact-verification magic spell, and sends the
-// welcome email. The C# runs these on the event bus asynchronously, so every
-// failure is logged here without failing the registration response.
-func (h *handler) afterRegistration(ctx context.Context, account *model.Account, email, affiliationSpell string) {
+// sendRegistrationEmails creates + emails the contact-verification magic spell
+// and sends the welcome email when an email address was supplied at signup.
+// Delivery failures are logged without failing the registration response.
+func (h *handler) sendRegistrationEmails(ctx context.Context, account *model.Account, email string) {
 	contact, err := h.d.Store.GetEmailContact(ctx, account.Id)
 	if err != nil || contact == nil {
 		h.logError("load registration contact for spell", err)
 		return
 	}
 
-	if affiliationSpell != "" {
-		if consumed, skipsTests, err := h.d.Spells.ConsumeRegistrationInvite(ctx, affiliationSpell, account.Id); err != nil {
-			h.logError("consume affiliation spell", err)
-		} else if consumed && skipsTests {
-			// The C# calls TestService.TryActivateAccount for invites that
-			// skip entry tests; that check still requires a verified contact,
-			// which a fresh registration cannot have, so it no-ops here.
-			// Activation happens when the contact-verification spell is
-			// applied (entry-test logic stays in Passport).
-			if h.d.Log != nil {
-				h.d.Log.Info("affiliation invite consumed; activation deferred to contact verification", "account_id", account.Id)
-			}
-		}
-	}
-
-	spell, err := h.d.Spells.CreateMagicSpell(ctx, account.Id, model.MagicSpellTypeContactVerification, map[string]any{
+	magicSpell, err := h.d.Spells.CreateMagicSpell(ctx, account.Id, model.MagicSpellTypeContactVerification, map[string]any{
 		"contact_method": email,
 		"contact_id":     contact.Id,
 	}, spell.CreateOptions{PreventRepeat: true})
@@ -187,7 +231,7 @@ func (h *handler) afterRegistration(ctx context.Context, account *model.Account,
 		h.logError("create contact verification spell", err)
 		return
 	}
-	if err := h.d.Spells.NotifyMagicSpell(ctx, spell, true); err != nil {
+	if err := h.d.Spells.NotifyMagicSpell(ctx, magicSpell, true); err != nil {
 		h.logError("notify contact verification spell", err)
 	}
 	if err := h.d.Spells.SendWelcomeEmail(ctx, account, email); err != nil {
@@ -197,8 +241,9 @@ func (h *handler) afterRegistration(ctx context.Context, account *model.Account,
 
 // accountCreateValidateRequest mirrors AccountCreateValidateRequest.
 type accountCreateValidateRequest struct {
-	Name  *string `json:"name"`
-	Email *string `json:"email"`
+	Name             *string `json:"name"`
+	Email            *string `json:"email"`
+	AffiliationSpell *string `json:"affiliation_spell"`
 }
 
 func (h *handler) validateCreateAccount(c *gin.Context) {
@@ -208,8 +253,8 @@ func (h *handler) validateCreateAccount(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, errs.BadRequest("BAD_REQUEST", "Invalid request body."))
 		return
 	}
-	if req.Name != nil {
-		taken, err := h.d.Store.CheckAccountNameTaken(ctx, *req.Name)
+	if req.Name != nil && strings.TrimSpace(*req.Name) != "" {
+		taken, err := h.d.Store.CheckAccountNameTaken(ctx, strings.TrimSpace(*req.Name))
 		if err != nil {
 			h.logError("check account name", err)
 		}
@@ -218,13 +263,28 @@ func (h *handler) validateCreateAccount(c *gin.Context) {
 			return
 		}
 	}
-	if req.Email != nil {
-		used, err := h.d.Store.CheckEmailUsed(ctx, *req.Email)
+	if req.Email != nil && strings.TrimSpace(*req.Email) != "" {
+		used, err := h.d.Store.CheckEmailUsed(ctx, strings.TrimSpace(*req.Email))
 		if err != nil {
 			h.logError("check email", err)
 		}
 		if used {
 			c.JSON(http.StatusBadRequest, errs.BadRequest("PADLOCK_ACCOUNT_EMAIL_TAKEN", "Email has already been used."))
+			return
+		}
+	}
+	if req.AffiliationSpell != nil && strings.TrimSpace(*req.AffiliationSpell) != "" {
+		valid, err := h.d.Spells.ValidateRegistrationInvite(ctx, *req.AffiliationSpell)
+		if err != nil {
+			h.logError("validate affiliation spell", err)
+			c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
+			return
+		}
+		if !valid {
+			c.JSON(http.StatusBadRequest, errs.BadRequest(
+				"PASSPORT_AFFILIATION_INVITE_INVALID",
+				"The registration invitation is invalid, expired, or has no remaining uses.",
+			))
 			return
 		}
 	}

@@ -299,12 +299,13 @@ export const signInApi = {
   register: (body: {
     name: string
     nick: string
-    email: string
+    email?: string
     password: string
     language: string
     captcha_token?: string
+    affiliation_spell?: string
   }) => request<Account>('/accounts', { method: 'POST', body }),
-  validateRegistration: (body: { name?: string; email?: string }) =>
+  validateRegistration: (body: { name?: string; email?: string; affiliation_spell?: string }) =>
     request<void>('/accounts/validate', { method: 'POST', body }),
   requestPasswordReset: (body: { account: string; captcha_token: string }) =>
     request<void>('/accounts/recovery/password', { method: 'POST', body }),
