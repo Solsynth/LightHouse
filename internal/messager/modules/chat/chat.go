@@ -89,6 +89,9 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	i.realtime, _ = module.Get[ports.Realtime](host.Ports, ports.PortRealtime)
 	i.sphere, _ = module.Get[ports.Sphere](host.Ports, ports.PortSphere)
 
+	if host.GRPC != nil {
+		gen.RegisterDyUserChatServiceServer(host.GRPC, &userChatServer{db: i.db})
+	}
 	i.registerChatRoutes(host.API)
 	i.registerRoomRoutes(host.API)
 	host.API.GET("/realms/:slug/chat", i.listRealmChat)

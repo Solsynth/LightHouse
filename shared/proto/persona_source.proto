@@ -1,0 +1,80 @@
+// User-content source RPCs for Persona's opted-in personalization. Each
+// owning service (Sphere posts, Messager chats, Elecpostal email) answers one
+// service with recent human-written content for an account after the user
+// consented to that source. The gRPC listener is the internal-network trust
+// boundary, like the rest of the fleet.
+syntax = "proto3";
+
+package proto;
+
+option go_package = "src.solsynth.dev/sosys/lighthouse/shared/proto;proto";
+
+import "google/protobuf/timestamp.proto";
+
+// DyUserPostService lists published posts authored by an account.
+service DyUserPostService {
+  rpc ListUserPosts(DyListUserPostsRequest) returns (DyUserPostsResponse);
+}
+
+message DyListUserPostsRequest {
+  string account_id = 1;
+  int32 take = 2;
+}
+
+message DyUserPost {
+  string id = 1;
+  string title = 2;
+  string description = 3;
+  string content = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message DyUserPostsResponse {
+  repeated DyUserPost posts = 1;
+}
+
+// DyUserChatService lists recent messages in rooms an account still belongs
+// to. Encrypted messages are skipped.
+service DyUserChatService {
+  rpc ListUserChatMessages(DyListUserChatMessagesRequest) returns (DyUserChatMessagesResponse);
+}
+
+message DyListUserChatMessagesRequest {
+  string account_id = 1;
+  int32 take = 2;
+}
+
+message DyUserChatMessage {
+  string id = 1;
+  string room_id = 2;
+  string room_name = 3;
+  string sender_id = 4;
+  string content = 5;
+  google.protobuf.Timestamp created_at = 6;
+}
+
+message DyUserChatMessagesResponse {
+  repeated DyUserChatMessage messages = 1;
+}
+
+// DyUserEmailService lists recent email headers in an account's mailboxes.
+service DyUserEmailService {
+  rpc ListUserEmails(DyListUserEmailsRequest) returns (DyUserEmailsResponse);
+}
+
+message DyListUserEmailsRequest {
+  string account_id = 1;
+  int32 take = 2;
+}
+
+message DyUserEmail {
+  string id = 1;
+  string subject = 2;
+  string from_address = 3;
+  string preview = 4;
+  google.protobuf.Timestamp created_at = 5;
+}
+
+message DyUserEmailsResponse {
+  repeated DyUserEmail emails = 1;
+}

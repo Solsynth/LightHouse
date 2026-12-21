@@ -122,6 +122,11 @@ type Clients struct {
 	ValveQuota    gen.DyQuotaServiceClient
 	FlywheelQuota gen.DyQuotaServiceClient
 
+	// User-content source reads for Persona's opted-in personalization.
+	UserPosts  gen.DyUserPostServiceClient
+	UserChats  gen.DyUserChatServiceClient
+	UserEmails gen.DyUserEmailServiceClient
+
 	// Sphere is only configured in the Messager service.
 	Posts        gen.DyPostServiceClient
 	Publishers   gen.DyPublisherServiceClient
@@ -290,7 +295,20 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 	} else if conn != nil {
 		clients.Ring = gen.NewDyRingServiceClient(conn)
 	}
-	// Messager, Metoer and the LightBeam services currently only answer the
+	// Messager owns the chat content source read and answers the yearly
+	// Rewind aggregation.
+	if conn, err := dial("messager", targets.Messager, true); err != nil {
+		return nil, err
+	} else if conn != nil {
+		clients.UserChats = gen.NewDyUserChatServiceClient(conn)
+	}
+	// Elecpostal owns the email content source read and answers rewind.
+	if conn, err := dial("elecpostal", targets.Elecpostal, true); err != nil {
+		return nil, err
+	} else if conn != nil {
+		clients.UserEmails = gen.NewDyUserEmailServiceClient(conn)
+	}
+	// Metoer and the remaining LightBeam services currently only answer the
 	// yearly Rewind aggregation over DyRewindService; their rewind clients
 	// are wired inside dial. Persona is dialed above and gains its rewind
 	// client there.
@@ -298,11 +316,9 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 		service string
 		addr    string
 	}{
-		{"messager", targets.Messager},
 		{"metoer", targets.Metoer},
 		{"ideask", targets.Ideask},
 		{"express", targets.Express},
-		{"elecpostal", targets.Elecpostal},
 	} {
 		if _, err := dial(target.service, target.addr, true); err != nil {
 			return nil, err
@@ -351,6 +367,7 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 		return nil, err
 	} else if conn != nil {
 		clients.Posts = gen.NewDyPostServiceClient(conn)
+		clients.UserPosts = gen.NewDyUserPostServiceClient(conn)
 		clients.Publishers = gen.NewDyPublisherServiceClient(conn)
 		clients.Surveys = gen.NewDySurveyServiceClient(conn)
 		clients.Stickers = gen.NewDyStickerServiceClient(conn)

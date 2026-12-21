@@ -95,6 +95,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	h.registerRoutes(host)
 	if host.GRPC != nil {
 		gen.RegisterDyPostServiceServer(host.GRPC, &grpcService{h: h})
+		gen.RegisterDyUserPostServiceServer(host.GRPC, &userPostServer{h: h})
 	}
 	h.startClassification(ctx)
 	h.startSignals(ctx)
