@@ -11,6 +11,7 @@ import (
 
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/test/bufconn"
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
@@ -21,13 +22,15 @@ type fakePersonalityServer struct {
 	gen.UnimplementedDyPersonalityServiceServer
 	mu      sync.Mutex
 	lastReq *gen.DyCompletePersonalityRequest
+	lastMD  metadata.MD
 	reply   string
 	err     error
 }
 
-func (f *fakePersonalityServer) Complete(_ context.Context, req *gen.DyCompletePersonalityRequest) (*gen.DyCompletePersonalityResponse, error) {
+func (f *fakePersonalityServer) Complete(ctx context.Context, req *gen.DyCompletePersonalityRequest) (*gen.DyCompletePersonalityResponse, error) {
 	f.mu.Lock()
 	f.lastReq = req
+	f.lastMD, _ = metadata.FromIncomingContext(ctx)
 	reply, err := f.reply, f.err
 	f.mu.Unlock()
 	if err != nil {
@@ -176,5 +179,30 @@ func TestFallbackFortuneDoesNotSpliceTipsAndRespectsLocale(t *testing.T) {
 	en := fallbackFortuneReport(enAcc, false, CheckInWorse, nil)
 	if strings.Contains(en.Poem, "签") || strings.Contains(en.SummaryDetail, "今日") {
 		t.Errorf("English fallback returned Chinese copy: %q / %q", en.Poem, en.SummaryDetail)
+	}
+}
+
+func TestPersonaFortuneGeneratorRequestsPersonalityProfile(t *testing.T) {
+	srv := &fakePersonalityServer{reply: `{"poem":"Ship early","summary":"One small step"}`}
+	client := startFakePersonality(t, srv)
+	generator := NewPersonaFortuneGenerator(client, "michan-fortune", "", nil)
+
+	if _, err := generator.GenerateFortune(context.Background(), FortuneContext{
+		AccountID: "22222222-2222-2222-2222-222222222222",
+		Language:  "en",
+		LocalNow:  time.Date(2026, 12, 21, 8, 0, 0, 0, time.UTC),
+	}); err != nil {
+		t.Fatalf("GenerateFortune returned error: %v", err)
+	}
+
+	srv.mu.Lock()
+	md, req := srv.lastMD, srv.lastReq
+	srv.mu.Unlock()
+	values := md.Get(fortuneProfileMetadata)
+	if len(values) != 1 || values[0] != "include" {
+		t.Errorf("metadata %s = %v, want [include]", fortuneProfileMetadata, values)
+	}
+	if req.GetAccountId() != "22222222-2222-2222-2222-222222222222" {
+		t.Errorf("account = %q", req.GetAccountId())
 	}
 }

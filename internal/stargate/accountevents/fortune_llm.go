@@ -8,10 +8,24 @@ import (
 	"strings"
 	"time"
 
+	"google.golang.org/grpc/metadata"
+
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
 const fortuneLLMTimeout = 15 * time.Second
+
+// fortuneProfileMetadata asks Persona to attach the account's stored
+// personality profile (DyUserProfileService data) to the completion's system
+// prompt. Persona reads it out of band because the shared proto has no field
+// for it.
+const fortuneProfileMetadata = "x-personality-profile"
+
+// fortuneCallContext marks a Persona Complete call so the fortune is grounded
+// in the user's personality profile when Persona has one.
+func fortuneCallContext(ctx context.Context) context.Context {
+	return metadata.AppendToOutgoingContext(ctx, fortuneProfileMetadata, "include")
+}
 
 // FortuneContext carries the real-life signals available at check-in time so
 // the LLM (and the deterministic fallback) can ground today's fortune without
@@ -104,7 +118,7 @@ func (g *PersonaFortuneGenerator) GenerateFortune(ctx context.Context, input For
 	if timeout <= 0 {
 		timeout = fortuneLLMTimeout
 	}
-	callCtx, cancel := context.WithTimeout(ctx, timeout)
+	callCtx, cancel := context.WithTimeout(fortuneCallContext(ctx), timeout)
 	defer cancel()
 
 	request := &gen.DyCompletePersonalityRequest{
