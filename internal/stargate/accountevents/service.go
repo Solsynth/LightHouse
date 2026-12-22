@@ -98,17 +98,18 @@ func (s *Service) HasPerkSubscription(ctx context.Context, accountID string) boo
 	return s.hasPerkSubscription(ctx, accountID)
 }
 
-// hasPerkSubscription mirrors the C# RemoteSubscriptionService check.
+// hasPerkSubscription mirrors the C# RemoteSubscriptionService check, now
+// resolved from the integer perks.level permission node.
 func (s *Service) hasPerkSubscription(ctx context.Context, accountID string) bool {
 	if s.deps.Perks == nil || !s.deps.Perks.Available() {
 		return false
 	}
-	subscription, err := s.deps.Perks.Subscription(ctx, accountID)
+	level, err := s.deps.Perks.Level(ctx, accountID)
 	if err != nil {
-		s.log().Warn("resolve perk subscription", "account", accountID, "error", err)
+		s.log().Warn("resolve perk level", "account", accountID, "error", err)
 		return false
 	}
-	return subscription != nil
+	return level > 0
 }
 
 // normalizeCalendarTags mirrors NormalizeCalendarTags: trim, lower-case,

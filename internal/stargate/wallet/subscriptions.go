@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 
 	"src.solsynth.dev/sosys/stargate/model"
+	"src.solsynth.dev/sosys/stargate/permission"
 )
 
 // ErrNotHandled reports that an order-paid hook did not apply the order. The
@@ -93,6 +94,10 @@ type Subscriptions struct {
 	Afdian *AfdianProvider
 	Paddle *PaddleProvider
 	Apple  *AppleProvider
+
+	// perm, when set, mirrors subscription groups into permission groups and
+	// keeps active subscription memberships current. Nil disables the sync.
+	perm *permission.Service
 
 	log *slog.Logger
 }
@@ -363,6 +368,9 @@ func (s *Subscriptions) CreateSubscription(ctx context.Context, account *model.A
 	if err := s.db(ctx).Create(subscription).Error; err != nil {
 		return nil, err
 	}
+	if err := s.syncSubscriptionPermission(ctx, accountID, identifier); err != nil {
+		s.logger().Warn("sync subscription permission group", "subscription", subscription.ID, "error", err)
+	}
 	return subscription, nil
 }
 
@@ -395,6 +403,9 @@ func (s *Subscriptions) CancelSubscription(ctx context.Context, accountID uuid.U
 	subscription.EndedAt = &endedAt
 	if err := s.db(ctx).Save(subscription).Error; err != nil {
 		return nil, err
+	}
+	if err := s.syncSubscriptionPermission(ctx, accountID, subscription.Identifier); err != nil {
+		s.logger().Warn("sync subscription permission group", "subscription", subscription.ID, "error", err)
 	}
 	return subscription, nil
 }
@@ -742,6 +753,9 @@ func (s *Subscriptions) applyAppSubscriptionOrder(ctx context.Context, order *Wa
 	if err := s.db(ctx).Create(subscription).Error; err != nil {
 		return err
 	}
+	if err := s.syncSubscriptionPermission(ctx, *payer.AccountID, subscription.Identifier); err != nil {
+		s.logger().Warn("sync subscription permission group", "subscription", subscription.ID, "error", err)
+	}
 	s.logger().Info("app subscription created for order", "subscription", subscription.ID, "order", order.ID)
 	return nil
 }
@@ -979,6 +993,9 @@ func (s *Subscriptions) applyPaidSubscription(ctx context.Context, opts applyPai
 			s.handleSponsorCurrencyUpdate(ctx, subscription, opts.Definition)
 			s.handleSponsorBadgeSubscription(ctx, subscription)
 		}
+	}
+	if err := s.syncSubscriptionPermission(ctx, subscription.AccountID, subscription.Identifier); err != nil {
+		s.logger().Warn("sync subscription permission group", "subscription", subscription.ID, "error", err)
 	}
 	return subscription, nil
 }
@@ -1451,6 +1468,11 @@ func (s *Subscriptions) SwitchSubscriptionActivation(ctx context.Context, accoun
 			return nil, err
 		}
 	}
+	for i := range definitions {
+		if err := s.syncSubscriptionPermission(ctx, accountID, definitions[i].Identifier); err != nil {
+			s.logger().Warn("sync subscription permission group", "identifier", definitions[i].Identifier, "error", err)
+		}
+	}
 
 	s.notifySubscriptionBegun(ctx, target)
 	if s.IsSponsorRewardEligiblePaymentMethod(target.PaymentMethod) {
@@ -1502,6 +1524,11 @@ func (s *Subscriptions) UpdateExpiredSubscriptions(ctx context.Context, batchSiz
 		Update("status", SubscriptionExpired).Error; err != nil {
 		return 0, err
 	}
+	for i := range subscriptions {
+		if err := s.syncSubscriptionPermission(ctx, subscriptions[i].AccountID, subscriptions[i].Identifier); err != nil {
+			s.logger().Warn("sync expired subscription permission group", "subscription", subscriptions[i].ID, "error", err)
+		}
+	}
 	return len(subscriptions), nil
 }
 
@@ -1534,6 +1561,9 @@ func (s *Subscriptions) ActivatePendingSubscriptions(ctx context.Context, batchS
 	for i := range subscriptions {
 		subscription := &subscriptions[i]
 		s.notifySubscriptionBegun(ctx, subscription)
+		if err := s.syncSubscriptionPermission(ctx, subscription.AccountID, subscription.Identifier); err != nil {
+			s.logger().Warn("sync activated subscription permission group", "subscription", subscription.ID, "error", err)
+		}
 		if s.IsSponsorRewardEligiblePaymentMethod(subscription.PaymentMethod) {
 			definition, err := s.GetDefinition(ctx, subscription.Identifier)
 			if err != nil {
@@ -1609,6 +1639,9 @@ func (s *Subscriptions) CancelUnavailableInAppWalletSubscriptions(ctx context.Co
 			s.logger().Error("failed to cancel legacy in-app subscription",
 				"subscription", subscription.ID, "error", err)
 			continue
+		}
+		if err := s.syncSubscriptionPermission(ctx, subscription.AccountID, subscription.Identifier); err != nil {
+			s.logger().Warn("sync cancelled subscription permission group", "subscription", subscription.ID, "error", err)
 		}
 		name := displayNameOf(subscription, definition)
 		body := fmt.Sprintf("Your %s in-app wallet subscription is no longer available and has been cancelled. Refunded: %s %s.",
@@ -1781,6 +1814,9 @@ func (s *Subscriptions) RenewSubscriptions(ctx context.Context, batchSize int) (
 				"renewal_at": newEndedAt,
 			}).Error; err != nil {
 			return renewed, failed, err
+		}
+		if err := s.syncSubscriptionPermission(ctx, subscription.AccountID, subscription.Identifier); err != nil {
+			s.logger().Warn("sync renewed subscription permission group", "subscription", subscription.ID, "error", err)
 		}
 		renewed++
 		s.logger().Info("renewed subscription", "subscription", subscription.ID)

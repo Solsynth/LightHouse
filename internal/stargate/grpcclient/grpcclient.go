@@ -23,9 +23,11 @@ import (
 	shareddiscovery "src.solsynth.dev/sosys/lighthouse/shared/platform/discovery"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
+	"github.com/google/uuid"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/model"
+	"src.solsynth.dev/sosys/stargate/permission"
 )
 
 // Dial creates a TLS gRPC connection. files carries the trust anchor and the
@@ -253,8 +255,22 @@ func (c *Clients) Close() {
 
 // WalletPerkProvider hydrates perk subscriptions from the wallet service.
 type WalletPerkProvider struct {
-	Client gen.DySubscriptionServiceClient
-	Log    *slog.Logger
+	Client     gen.DySubscriptionServiceClient
+	Permission *permission.Service
+	Log        *slog.Logger
+}
+
+// PerkLevel reads the integer perks.level permission node from Stargate.
+func (p *WalletPerkProvider) PerkLevel(ctx context.Context, accountID string) (int, error) {
+	if p == nil || p.Permission == nil {
+		return 0, nil
+	}
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return 0, err
+	}
+	level, _, err := p.Permission.GetPermissionInt(ctx, id, permission.PerksLevel)
+	return level, err
 }
 
 // GetPerkSubscription mirrors RemoteSubscriptionService.GetPerkSubscription.

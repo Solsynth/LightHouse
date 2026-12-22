@@ -984,7 +984,13 @@ func (s *dySubscriptionGRPC) GetPerkSubscription(ctx context.Context, req *gen.D
 		// RemoteSubscriptionService treats an empty id as "no perk".
 		return &gen.DySubscription{Id: ""}, nil
 	}
-	return grpcSubscription(ctx, s.d.Service, subscription), nil
+	out := grpcSubscription(ctx, s.d.Service, subscription)
+	if out != nil {
+		if level, err := s.subs.PerkLevel(ctx, accountID); err == nil {
+			out.PerkLevel = int32(level)
+		}
+	}
+	return out, nil
 }
 
 func (s *dySubscriptionGRPC) GetPerkSubscriptions(ctx context.Context, req *gen.DyGetPerkSubscriptionsRequest) (*gen.DyGetPerkSubscriptionsResponse, error) {
@@ -1001,11 +1007,17 @@ func (s *dySubscriptionGRPC) GetPerkSubscriptions(ctx context.Context, req *gen.
 		return nil, grpcError(err)
 	}
 	response := &gen.DyGetPerkSubscriptionsResponse{}
-	for _, subscription := range subscriptions {
+	for accountID, subscription := range subscriptions {
 		if subscription == nil {
 			continue
 		}
-		response.Subscriptions = append(response.Subscriptions, grpcSubscription(ctx, s.d.Service, subscription))
+		out := grpcSubscription(ctx, s.d.Service, subscription)
+		if out != nil {
+			if level, err := s.subs.PerkLevel(ctx, accountID); err == nil {
+				out.PerkLevel = int32(level)
+			}
+		}
+		response.Subscriptions = append(response.Subscriptions, out)
 	}
 	return response, nil
 }

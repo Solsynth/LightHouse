@@ -65,14 +65,22 @@ func TestAccessTokenExpiredExemptsApiKeys(t *testing.T) {
 	}
 }
 
-// stubPerkProvider returns a fixed subscription or error.
+// stubPerkProvider returns a fixed subscription/level or error.
 type stubPerkProvider struct {
-	sub *model.SnSubscriptionReferenceObject
-	err error
+	sub   *model.SnSubscriptionReferenceObject
+	level int
+	err   error
 }
 
 func (p stubPerkProvider) GetPerkSubscription(context.Context, string) (*model.SnSubscriptionReferenceObject, error) {
 	return p.sub, p.err
+}
+
+func (p stubPerkProvider) PerkLevel(context.Context, string) (int, error) {
+	if p.err != nil {
+		return 0, p.err
+	}
+	return p.level, nil
 }
 
 // TestHydratePerkWireContract pins the gRPC account wire contract for perk:
@@ -111,7 +119,7 @@ func TestHydratePerkWireContract(t *testing.T) {
 
 	t.Run("subscription hydrates perk level", func(t *testing.T) {
 		lvl := int32(2)
-		proto := run(t, stubPerkProvider{sub: &model.SnSubscriptionReferenceObject{
+		proto := run(t, stubPerkProvider{level: 2, sub: &model.SnSubscriptionReferenceObject{
 			Id: subID, Identifier: "dy_plus", PerkLevel: 2, IsActive: true, IsAvailable: true,
 			BasePrice: "19.99", FinalPrice: "14.99", AccountId: accountID,
 		}}, &lvl)

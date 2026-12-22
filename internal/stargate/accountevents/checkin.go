@@ -500,11 +500,11 @@ func (s *Service) perkMultiplier(ctx context.Context, accountID string) float64 
 	if s.deps.Perks == nil || !s.deps.Perks.Available() {
 		return 1
 	}
-	subscription, err := s.deps.Perks.Subscription(ctx, accountID)
-	if err != nil || subscription == nil {
+	level, err := s.deps.Perks.Level(ctx, accountID)
+	if err != nil {
 		return 1
 	}
-	switch subscription.PerkLevel {
+	switch level {
 	case 1:
 		return 1.5
 	case 2:

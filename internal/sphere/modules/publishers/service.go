@@ -13,6 +13,7 @@ import (
 	"gorm.io/gorm"
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/models"
+	sharedperks "src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
@@ -27,6 +28,20 @@ import (
 
 func (i *instance) publisherByName(ctx context.Context, name string) (*store.PublisherEntity, error) {
 	return i.store.PublisherByNameCI(ctx, name)
+}
+
+// perkLevel reads the permission-backed perks.level node, falling back to the
+// hydrated account proto only when no permission client is wired.
+func (i *instance) perkLevel(ctx context.Context, account *gen.DyAccount) int {
+	if account == nil {
+		return 0
+	}
+	if i.core != nil && i.core.Clients != nil && i.core.Clients.Permission != nil {
+		if level, err := sharedperks.Level(ctx, i.core.Clients.Permission, account.GetId()); err == nil {
+			return level
+		}
+	}
+	return int(account.GetPerkLevel())
 }
 
 func (i *instance) accountRef(account *gen.DyAccount) any {
@@ -884,7 +899,7 @@ func (i *instance) quota(ctx context.Context, account *gen.DyAccount) (publisher
 	if profile != nil {
 		level = int(profile.GetLevel())
 	}
-	perkLevel := int(account.GetPerkLevel())
+	perkLevel := i.perkLevel(ctx, account)
 
 	var direct []store.PublisherEntity
 	if err := i.store.DB.WithContext(ctx).Where("account_id = ?", accountID).Find(&direct).Error; err != nil {

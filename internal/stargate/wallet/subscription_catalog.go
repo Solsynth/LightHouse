@@ -1103,7 +1103,14 @@ func (s *Subscriptions) EnsureSeeded(ctx context.Context) error {
 	if changed > 0 {
 		s.svc.Log.Info("synchronized subscription catalog definitions from settings", "changed", changed)
 	}
-	return nil
+	var definitions []WalletSubscriptionDefinitionEntity
+	if err := s.catalogDB(ctx).Order("identifier").Find(&definitions).Error; err != nil {
+		return err
+	}
+	if err := s.syncAllDefinitionPermissionGroups(ctx, definitions); err != nil {
+		return err
+	}
+	return s.BackfillSubscriptionPermissionGroups(ctx)
 }
 
 func buildDefinitionEntity(seed SubscriptionCatalogSeedDefinition) *WalletSubscriptionDefinitionEntity {
@@ -1360,6 +1367,9 @@ func (s *Subscriptions) UpsertDefinition(ctx context.Context, in SubscriptionDef
 		if err := s.catalogDB(ctx).Save(existing).Error; err != nil {
 			return nil, false, err
 		}
+		if err := s.syncDefinitionPermissionGroup(ctx, existing); err != nil {
+			return nil, false, err
+		}
 		return existing, false, nil
 	}
 	created := buildDefinitionEntity(SubscriptionCatalogSeedDefinition{
@@ -1379,6 +1389,9 @@ func (s *Subscriptions) UpsertDefinition(ctx context.Context, in SubscriptionDef
 		AppIdentifier:        in.AppIdentifier,
 	})
 	if err := s.catalogDB(ctx).Create(created).Error; err != nil {
+		return nil, false, err
+	}
+	if err := s.syncDefinitionPermissionGroup(ctx, created); err != nil {
 		return nil, false, err
 	}
 	return created, true, nil
@@ -1423,6 +1436,9 @@ func (s *Subscriptions) RegisterAppDefinition(ctx context.Context, identifier, a
 		if err := s.catalogDB(ctx).Save(existing).Error; err != nil {
 			return false, err
 		}
+		if err := s.syncDefinitionPermissionGroup(ctx, existing); err != nil {
+			return false, err
+		}
 		return false, nil
 	}
 	created := &WalletSubscriptionDefinitionEntity{
@@ -1438,6 +1454,9 @@ func (s *Subscriptions) RegisterAppDefinition(ctx context.Context, identifier, a
 		PerkLevel:        0,
 	}
 	if err := s.catalogDB(ctx).Create(created).Error; err != nil {
+		return false, err
+	}
+	if err := s.syncDefinitionPermissionGroup(ctx, created); err != nil {
 		return false, err
 	}
 	return true, nil

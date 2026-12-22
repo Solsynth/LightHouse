@@ -743,7 +743,7 @@ func (i *instance) reactMessage(c *gin.Context) {
 		failValidation(c, "symbol", "The symbol field is required.", "")
 		return
 	}
-	if !isDefaultReaction(request.Symbol) && user.GetPerkSubscription() == nil {
+	if !isDefaultReaction(request.Symbol) && !i.hasPerkSubscription(ctx, user) {
 		failBadRequest(c, "CHAT_REACTION_SUBSCRIPTION_REQUIRED", "You need subscription to send custom reactions")
 		return
 	}
@@ -1098,7 +1098,7 @@ func (i *instance) searchMessages(c *gin.Context) {
 		httpx.Unauthorized(c)
 		return
 	}
-	if user.GetPerkLevel() < 1 {
+	if i.perkLevel(ctx, user) < 1 {
 		failForbidden(c, "Perk level 1 is required to search cloud messages.")
 		return
 	}

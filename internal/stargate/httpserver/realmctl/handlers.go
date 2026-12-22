@@ -48,7 +48,7 @@ func (d Deps) getQuota(c *gin.Context) {
 		return
 	}
 	account = d.callerWithProfile(c, account)
-	quota, err := d.Service.Quota(c.Request.Context(), id, profileLevel(account), account.PerkLevel)
+	quota, err := d.Service.Quota(c.Request.Context(), id, profileLevel(account), d.accountPerkLevel(c.Request.Context(), account))
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
@@ -159,7 +159,7 @@ func (d Deps) createRealm(c *gin.Context) {
 		return
 	}
 	account = d.callerWithProfile(c, account)
-	quota, err := d.Service.Quota(c.Request.Context(), accountID, profileLevel(account), account.PerkLevel)
+	quota, err := d.Service.Quota(c.Request.Context(), accountID, profileLevel(account), d.accountPerkLevel(c.Request.Context(), account))
 	if err != nil {
 		internalError(c, d.Log, err)
 		return
@@ -439,7 +439,7 @@ func (d Deps) updateMembershipProfile(c *gin.Context) {
 	if account == nil {
 		return
 	}
-	if account.PerkLevel < 2 {
+	if d.accountPerkLevel(c.Request.Context(), account) < 2 {
 		forbidden(c, "Perk level 2 is required to customize realm profile.")
 		return
 	}

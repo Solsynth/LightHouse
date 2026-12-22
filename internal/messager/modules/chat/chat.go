@@ -13,6 +13,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -110,6 +111,32 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 func (i *instance) Stop(context.Context) error { return nil }
 
 func (i *instance) auth() gin.HandlerFunc { return authn.RequireAuth() }
+
+// perkLevel resolves the permission-backed perks.level node, falling back to
+// the account proto only when no permission client is configured.
+func (i *instance) perkLevel(ctx context.Context, account *gen.DyAccount) int {
+	if account == nil {
+		return 0
+	}
+	if i.host != nil && i.host.Core != nil && i.host.Core.Clients != nil && i.host.Core.Clients.Permission != nil {
+		if level, err := perks.Level(ctx, i.host.Core.Clients.Permission, account.GetId()); err == nil {
+			return level
+		}
+	}
+	return int(account.GetPerkLevel())
+}
+
+func (i *instance) hasPerkSubscription(ctx context.Context, account *gen.DyAccount) bool {
+	if account == nil {
+		return false
+	}
+	if i.host != nil && i.host.Core != nil && i.host.Core.Clients != nil && i.host.Core.Clients.Permission != nil {
+		if active, err := perks.HasSubscription(ctx, i.host.Core.Clients.Permission, account.GetId()); err == nil {
+			return active
+		}
+	}
+	return account.GetPerkSubscription() != nil
+}
 
 func (i *instance) perm(key string) gin.HandlerFunc {
 	return i.host.Core.Auth.RequirePermission(key)

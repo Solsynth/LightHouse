@@ -16,12 +16,13 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	sharedperks "src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 )
 
 // ModuleID is the translation module's registry ID.
@@ -110,7 +111,13 @@ func (i *instance) translate(c *gin.Context) {
 		httpx.Unauthorized(c)
 		return
 	}
-	if user.GetPerkLevel() == 0 {
+	perkLevel := int(user.GetPerkLevel())
+	if i.core != nil && i.core.Clients != nil && i.core.Clients.Permission != nil {
+		if level, err := sharedperks.Level(c.Request.Context(), i.core.Clients.Permission, user.GetId()); err == nil {
+			perkLevel = level
+		}
+	}
+	if perkLevel == 0 {
 		httpx.Fail(c, errs.Forbidden("You need a subscription to use this feature."))
 		return
 	}

@@ -10,11 +10,11 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 func (i *instance) handleListFeatures(c *gin.Context) {
@@ -124,7 +124,7 @@ func (i *instance) handleAddFeature(c *gin.Context) {
 	}
 	if request.Flag == flagFollowRequiresApproval || request.Flag == flagPostsRequireFollow {
 		if publisher.AccountID != nil {
-			if account := i.getAccount(ctx, publisher.AccountID.String()); account != nil && int(account.GetPerkLevel()) < minPerkLevel {
+			if account := i.getAccount(ctx, publisher.AccountID.String()); account != nil && i.perkLevel(ctx, account) < minPerkLevel {
 				i.forbidden(c, "This feature requires PerkLevel >= "+itoa(minPerkLevel))
 				return
 			}

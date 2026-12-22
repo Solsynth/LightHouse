@@ -353,6 +353,186 @@ func (s *Service) findPermissionNode(ctx context.Context, actor string, groupIDs
 	return bestValue, bestKey != "", nil
 }
 
+// GetPermissionValue resolves the effective permission-node value for an
+// account, including numeric values. Exact matches win; when several groups
+// grant the same key, integer values merge by maximum and booleans by OR so
+// overlapping subscription groups resolve deterministically. Wildcards follow
+// the same most-specific-pattern rule as HasPermission.
+func (s *Service) GetPermissionValue(ctx context.Context, accountID uuid.UUID, key string) (any, bool, error) {
+	if key == "" {
+		return nil, false, errors.New("permission: key cannot be empty")
+	}
+	actor := accountID.String()
+	now := time.Now().UTC()
+
+	blocked, err := s.blockedPermissions(ctx, actor, now)
+	if err != nil {
+		return nil, false, err
+	}
+	if isPermissionBlocked(blocked, key) {
+		return nil, false, nil
+	}
+	groupIDs, err := s.effectiveGroupIDs(ctx, actor, now)
+	if err != nil {
+		return nil, false, err
+	}
+
+	var exact []store.PermissionNodeEntity
+	q := applyActorScope(
+		s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).Select("value").Where(`"key" = ?`, key),
+		actor,
+		groupIDs,
+	).
+		Where("(expired_at IS NULL OR expired_at > ?)", now).
+		Where("(affected_at IS NULL OR affected_at <= ?)", now)
+	if err := q.Find(&exact).Error; err != nil {
+		return nil, false, fmt.Errorf("permission: value query: %w", err)
+	}
+	if len(exact) > 0 {
+		values := make([]any, 0, len(exact))
+		for _, node := range exact {
+			decoded, err := decodePermissionRaw(node.Value)
+			if err != nil {
+				return nil, false, err
+			}
+			values = append(values, decoded)
+		}
+		value, ok := mergePermissionValues(values)
+		return value, ok, nil
+	}
+
+	var candidates []store.PermissionNodeEntity
+	wildQ := applyActorScope(
+		s.DB.WithContext(ctx).Model(&store.PermissionNodeEntity{}).Select("key", "value").Where(`"key" LIKE ?`, "%*%"),
+		actor,
+		groupIDs,
+	).
+		Where("(expired_at IS NULL OR expired_at > ?)", now).
+		Where("(affected_at IS NULL OR affected_at <= ?)", now).
+		Order("key").
+		Limit(100)
+	if err := wildQ.Find(&candidates).Error; err != nil {
+		return nil, false, fmt.Errorf("permission: wildcard query: %w", err)
+	}
+
+	bestScore := -1
+	var bestValues []any
+	for _, candidate := range candidates {
+		score := calculatePatternMatchScore(candidate.Key, key)
+		if score < 1 {
+			continue
+		}
+		decoded, err := decodePermissionRaw(candidate.Value)
+		if err != nil {
+			return nil, false, err
+		}
+		if score > bestScore {
+			bestScore = score
+			bestValues = bestValues[:0]
+		}
+		if score == bestScore {
+			bestValues = append(bestValues, decoded)
+		}
+	}
+	if len(bestValues) == 0 {
+		return nil, false, nil
+	}
+	value, ok := mergePermissionValues(bestValues)
+	return value, ok, nil
+}
+
+// GetPermissionInt resolves an integer-valued permission node for an account.
+// It returns the highest effective numeric value when several groups grant
+// the key (e.g. overlapping subscription tiers).
+func (s *Service) GetPermissionInt(ctx context.Context, accountID uuid.UUID, key string) (int, bool, error) {
+	value, found, err := s.GetPermissionValue(ctx, accountID, key)
+	if err != nil || !found {
+		return 0, found, err
+	}
+	switch typed := value.(type) {
+	case int64:
+		return int(typed), true, nil
+	case int:
+		return typed, true, nil
+	case float64:
+		return int(typed), true, nil
+	case bool:
+		if typed {
+			return 1, true, nil
+		}
+		return 0, true, nil
+	}
+	return 0, false, nil
+}
+
+func decodePermissionRaw(raw datatypes.JSON) (any, error) {
+	var value any
+	if err := json.Unmarshal(raw, &value); err != nil {
+		return nil, fmt.Errorf("permission: decode value: %w", err)
+	}
+	return normalizePermissionRaw(value), nil
+}
+
+func normalizePermissionRaw(value any) any {
+	switch typed := value.(type) {
+	case float64:
+		if math.Trunc(typed) == typed && typed >= math.MinInt64 && typed <= math.MaxInt64 {
+			return int64(typed)
+		}
+		return typed
+	case map[string]any:
+		for key, item := range typed {
+			typed[key] = normalizePermissionRaw(item)
+		}
+		return typed
+	case []any:
+		for index, item := range typed {
+			typed[index] = normalizePermissionRaw(item)
+		}
+		return typed
+	default:
+		return value
+	}
+}
+
+func mergePermissionValues(values []any) (any, bool) {
+	var (
+		bestInt  int64
+		hasInt   bool
+		anyBool  bool
+		hasBool  bool
+		fallback any
+		hasOther bool
+	)
+	for _, value := range values {
+		switch typed := value.(type) {
+		case int64:
+			if !hasInt || typed > bestInt {
+				bestInt = typed
+			}
+			hasInt = true
+		case bool:
+			anyBool = anyBool || typed
+			hasBool = true
+		default:
+			if !hasOther {
+				fallback = value
+				hasOther = true
+			}
+		}
+	}
+	if hasInt {
+		return bestInt, true
+	}
+	if hasBool {
+		return anyBool, true
+	}
+	if hasOther {
+		return fallback, true
+	}
+	return nil, false
+}
+
 // queryPermissionValue runs the prepared node lookup (already scoped, ordered
 // and limited by the caller, and already carrying the request context) and
 // decodes the single jsonb value column into a bool (seeded nodes store
@@ -374,13 +554,22 @@ func queryPermissionValue(query *gorm.DB) (bool, bool, error) {
 	return value, true, nil
 }
 
-// decodePermissionValue decodes a permission_nodes.value jsonb literal.
+// decodePermissionValue decodes a permission_nodes.value jsonb literal into a
+// boolean decision. Booleans map directly; integer values are supported as
+// truthy when non-zero, matching the node model's typed JSON values.
 func decodePermissionValue(raw datatypes.JSON) (bool, error) {
-	var value bool
+	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return false, err
 	}
-	return value, nil
+	switch typed := value.(type) {
+	case bool:
+		return typed, nil
+	case float64:
+		return typed != 0, nil
+	default:
+		return false, errors.New("permission value is not a boolean")
+	}
 }
 
 // calculatePatternMatchScore mirrors PermissionService.CalculatePatternMatchScore:

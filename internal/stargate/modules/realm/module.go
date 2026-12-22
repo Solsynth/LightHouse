@@ -13,7 +13,6 @@ import (
 	"src.solsynth.dev/sosys/stargate/core"
 	"src.solsynth.dev/sosys/stargate/httpserver/realmctl"
 	"src.solsynth.dev/sosys/stargate/httpserver/statusctl"
-	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/ports"
 	"src.solsynth.dev/sosys/stargate/realm"
 )
@@ -82,6 +81,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		Payments:      paymentsPort(set),
 		Timeline:      set.Timeline,
 		Perm:          host.Core.Perm,
+		PermService:   host.Core.Perm,
 		Logs:          host.Core.Logs,
 		Log:           log,
 	}
@@ -145,8 +145,8 @@ type perksLookup struct {
 	perks ports.Perks
 }
 
-func (p perksLookup) GetPerkSubscription(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error) {
-	return p.perks.Subscription(ctx, accountID)
+func (p perksLookup) PerkLevel(ctx context.Context, accountID string) (int, error) {
+	return p.perks.Level(ctx, accountID)
 }
 
 func fileResolver(set *ports.Set) realm.FileResolver {

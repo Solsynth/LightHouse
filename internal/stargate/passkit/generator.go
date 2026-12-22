@@ -152,8 +152,8 @@ func programLabel(account *model.Account) string {
 	if subscription.DisplayName != nil && strings.TrimSpace(*subscription.DisplayName) != "" {
 		return strings.TrimSpace(*subscription.DisplayName)
 	}
-	if subscription.PerkLevel > 0 {
-		return fmt.Sprintf("Level %d", subscription.PerkLevel)
+	if account.PerkLevel > 0 {
+		return fmt.Sprintf("Level %d", account.PerkLevel)
 	}
 	if strings.TrimSpace(subscription.Identifier) != "" {
 		return subscription.Identifier

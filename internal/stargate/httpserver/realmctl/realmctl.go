@@ -50,10 +50,11 @@ type Deps struct {
 	// Payments opens the wallet order a boost purchase is charged on.
 	Payments realm.Payments
 	// Timeline folds realm milestones into the account timeline. Nil omits them.
-	Timeline TimelineRecorder
-	Perm     middleware.PermissionChecker
-	Logs     ActionLogSink
-	Log      *slog.Logger
+	Timeline    TimelineRecorder
+	Perm        middleware.PermissionChecker
+	PermService *permission.Service
+	Logs        ActionLogSink
+	Log         *slog.Logger
 }
 
 // publishTimeline emits one realm timeline event; failures log and never

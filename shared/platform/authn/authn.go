@@ -16,9 +16,11 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/structpb"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/auth"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/cache"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	sharedperks "src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
@@ -181,6 +183,54 @@ func RequireInteractive() gin.HandlerFunc {
 		}
 		c.Next()
 	}
+}
+
+// PermissionValue resolves an account's permission node value (including
+// integer values) through Stargate's DyPermissionService.
+func (s *Service) PermissionValue(ctx context.Context, accountID, key string) (*structpb.Value, bool, error) {
+	accountID = strings.TrimSpace(accountID)
+	if accountID == "" || s == nil || s.permissions == nil {
+		return nil, false, nil
+	}
+	response, err := s.permissions.GetPermission(ctx, &gen.DyGetPermissionRequest{
+		Actor: accountID,
+		Key:   key,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	if response == nil || response.GetValue() == nil {
+		return nil, false, nil
+	}
+	return response.GetValue(), true, nil
+}
+
+// PermissionInt resolves an integer-valued permission node, returning the
+// integer when present.
+func (s *Service) PermissionInt(ctx context.Context, accountID, key string) (int, bool, error) {
+	value, found, err := s.PermissionValue(ctx, accountID, key)
+	if err != nil || !found {
+		return 0, found, err
+	}
+	return sharedperks.LevelFromValue(value), true, nil
+}
+
+// PerkLevel resolves the account's permission-backed perk level node.
+func (s *Service) PerkLevel(ctx context.Context, accountID string) (int, error) {
+	return sharedperks.Level(ctx, s.permissionClient(), accountID)
+}
+
+// HasPerkSubscription reports whether the account holds the subscription
+// permission node.
+func (s *Service) HasPerkSubscription(ctx context.Context, accountID string) (bool, error) {
+	return sharedperks.HasSubscription(ctx, s.permissionClient(), accountID)
+}
+
+func (s *Service) permissionClient() gen.DyPermissionServiceClient {
+	if s == nil {
+		return nil
+	}
+	return s.permissions
 }
 
 // HasPermission reports whether an account holds a permission node.

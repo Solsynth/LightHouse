@@ -73,6 +73,7 @@ func TestBuildPassDocumentShape(t *testing.T) {
 		Profile: &model.Profile{
 			CreatedAt: model.NewTime(time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)),
 		},
+		PerkLevel: 2,
 		PerkSubscription: &model.SnSubscriptionReferenceObject{
 			Identifier: "stellar",
 			PerkLevel:  2,
@@ -204,6 +205,7 @@ func TestBuildLastUpdatedTag(t *testing.T) {
 		Profile: &model.Profile{
 			UpdatedAt: model.NewTime(time.Unix(1_700_000_100, 0).UTC()),
 		},
+		PerkLevel:        2,
 		PerkSubscription: &model.SnSubscriptionReferenceObject{Identifier: "stellar", PerkLevel: 2},
 	}
 	tag := service.BuildLastUpdatedTag(account)

@@ -225,11 +225,10 @@ func (s *Service) BuildLastUpdatedTag(account *model.Account) string {
 		profileUpdated = unixTicks(account.Profile.UpdatedAt)
 	}
 	identifier := ""
-	level := "0"
 	if account.PerkSubscription != nil {
 		identifier = account.PerkSubscription.Identifier
-		level = strconv.Itoa(account.PerkSubscription.PerkLevel)
 	}
+	level := strconv.Itoa(account.PerkLevel)
 	raw := strings.Join([]string{
 		unixTicks(account.UpdatedAt),
 		profileUpdated,
@@ -309,20 +308,23 @@ func (s *Service) hydratePerk(ctx context.Context, account *model.Account) {
 	if s.perks == nil || !s.perks.Available() {
 		return
 	}
+	account.PerkLevel = 0
+	if level, err := s.perks.Level(ctx, account.Id); err != nil {
+		s.log.Warn("passkit: hydrate perk level", "account", account.Id, "error", err)
+	} else {
+		account.PerkLevel = level
+	}
 	subscription, err := s.perks.Subscription(ctx, account.Id)
 	if err != nil {
 		s.log.Warn("passkit: hydrate perk subscription", "account", account.Id, "error", err)
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	if subscription == nil {
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	account.PerkSubscription = subscription
-	account.PerkLevel = subscription.PerkLevel
 }
 
 func (s *Service) profileURL(account *model.Account) string {

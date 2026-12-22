@@ -12,6 +12,7 @@ import (
 	"log/slog"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 	"google.golang.org/protobuf/encoding/protojson"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/models"
@@ -23,6 +24,7 @@ import (
 	"src.solsynth.dev/sosys/stargate/core"
 	"src.solsynth.dev/sosys/stargate/grpcclient"
 	"src.solsynth.dev/sosys/stargate/model"
+	"src.solsynth.dev/sosys/stargate/permission"
 	"src.solsynth.dev/sosys/stargate/ports"
 )
 
@@ -84,7 +86,7 @@ func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Servic
 		}
 	case "app.solian.wallet.remote":
 		if c.Clients != nil && c.Clients.Wallet != nil {
-			module.Provide[ports.Perks](host.Ports, ports.PortPerks, i.id, module.KindIntegration, &perksAdapter{client: c.Clients.Wallet})
+			module.Provide[ports.Perks](host.Ports, ports.PortPerks, i.id, module.KindIntegration, &perksAdapter{client: c.Clients.Wallet, perm: c.Perm})
 		}
 		if c.Clients != nil && c.Clients.Payment != nil {
 			module.Provide[ports.Payments](host.Ports, ports.PortPayments, i.id, module.KindIntegration, &paymentsAdapter{client: c.Clients.Payment})
@@ -146,6 +148,7 @@ func (a *filesAdapter) Resolve(ctx context.Context, fileID string) (*model.SnClo
 
 type perksAdapter struct {
 	client gen.DySubscriptionServiceClient
+	perm   *permission.Service
 }
 
 func (a *perksAdapter) Available() bool { return a != nil && a.client != nil }
@@ -154,8 +157,20 @@ func (a *perksAdapter) Subscription(ctx context.Context, accountID string) (*mod
 	if !a.Available() {
 		return nil, ports.ErrUnavailable
 	}
-	provider := &grpcclient.WalletPerkProvider{Client: a.client}
+	provider := &grpcclient.WalletPerkProvider{Client: a.client, Permission: a.perm}
 	return provider.GetPerkSubscription(ctx, accountID)
+}
+
+func (a *perksAdapter) Level(ctx context.Context, accountID string) (int, error) {
+	if a == nil || a.perm == nil {
+		return 0, ports.ErrUnavailable
+	}
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return 0, err
+	}
+	level, _, err := a.perm.GetPermissionInt(ctx, id, permission.PerksLevel)
+	return level, err
 }
 
 // ── payments ───────────────────────────────────────────────────────────────

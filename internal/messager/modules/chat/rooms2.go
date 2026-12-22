@@ -461,7 +461,7 @@ func (i *instance) updateRoomIdentity(c *gin.Context) {
 		return
 	}
 	user := currentUser(c)
-	if user.GetPerkLevel() < 2 {
+	if i.perkLevel(ctx, user) < 2 {
 		failForbidden(c, "Perk level 2 is required to customize chat profile.")
 		return
 	}

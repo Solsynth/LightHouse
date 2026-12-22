@@ -67,11 +67,18 @@ func (s *dyPermissionService) hasPermission(ctx context.Context, actor, key stri
 	if err != nil || !found {
 		return false, err
 	}
-	var value bool
+	var value any
 	if err := json.Unmarshal(raw, &value); err != nil {
 		return false, err
 	}
-	return value, nil
+	switch typed := value.(type) {
+	case bool:
+		return typed, nil
+	case float64:
+		return typed != 0, nil
+	default:
+		return false, nil
+	}
 }
 
 // GetPermission mirrors PermissionServiceGrpc.GetPermission: returns the raw
@@ -79,6 +86,29 @@ func (s *dyPermissionService) hasPermission(ctx context.Context, actor, key stri
 // key (blocked keys included).
 func (s *dyPermissionService) GetPermission(ctx context.Context, req *gen.DyGetPermissionRequest) (*gen.DyGetPermissionResponse, error) {
 	nodeType := convertActorType(req.Type)
+	if nodeType == 0 && s.d.Perm != nil {
+		if accountID, err := uuid.Parse(req.Actor); err == nil {
+			value, found, err := s.d.Perm.GetPermissionValue(ctx, accountID, req.Key)
+			if err != nil {
+				s.d.Log.Error("failed to retrieve permission", "error", err)
+				return nil, status.Error(codes.Internal, "Failed to retrieve permission")
+			}
+			if !found {
+				return &gen.DyGetPermissionResponse{}, nil
+			}
+			raw, err := json.Marshal(value)
+			if err != nil {
+				s.d.Log.Error("failed to retrieve permission", "error", err)
+				return nil, status.Error(codes.Internal, "Failed to retrieve permission")
+			}
+			protoValue, err := jsonToProtoValue(raw)
+			if err != nil {
+				s.d.Log.Error("failed to parse permission value", "error", err)
+				return nil, status.Error(codes.Internal, "Failed to retrieve permission")
+			}
+			return &gen.DyGetPermissionResponse{Value: protoValue}, nil
+		}
+	}
 	now := timeNow()
 	if nodeType == 0 {
 		blocked, err := s.d.Store.GetBlockedPermissionKeys(ctx, req.Actor, now)

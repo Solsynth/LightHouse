@@ -16,6 +16,7 @@ import (
 	"unicode"
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	sharedperks "src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
@@ -91,6 +92,32 @@ func newHandler(host *module.Host[core.Services]) *handler {
 		views:     map[uuid.UUID]*viewBucket{},
 		viewDedup: map[string]time.Time{},
 	}
+}
+
+// perkLevel resolves the account's permission-backed perk level node. The
+// proto field is only a fallback for deployments without a permission client.
+func (h *handler) perkLevel(ctx context.Context, account *gen.DyAccount) int {
+	if account == nil {
+		return 0
+	}
+	if h.core != nil && h.core.Clients != nil && h.core.Clients.Permission != nil {
+		if level, err := sharedperks.Level(ctx, h.core.Clients.Permission, account.GetId()); err == nil {
+			return level
+		}
+	}
+	return int(account.GetPerkLevel())
+}
+
+func (h *handler) hasPerkSubscription(ctx context.Context, account *gen.DyAccount) bool {
+	if account == nil {
+		return false
+	}
+	if h.core != nil && h.core.Clients != nil && h.core.Clients.Permission != nil {
+		if active, err := sharedperks.HasSubscription(ctx, h.core.Clients.Permission, account.GetId()); err == nil {
+			return active
+		}
+	}
+	return account.GetPerkSubscription() != nil
 }
 
 func (h *handler) maxTake() int {

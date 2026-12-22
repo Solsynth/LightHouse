@@ -1,6 +1,7 @@
 package realmctl
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/model"
+	"src.solsynth.dev/sosys/stargate/permission"
 	"src.solsynth.dev/sosys/stargate/realm"
 )
 
@@ -214,8 +216,40 @@ func (d Deps) callerWithProfile(c *gin.Context, account *model.Account) *model.A
 		}
 		return account
 	}
-	if loaded.PerkLevel == 0 && account.PerkLevel > 0 {
+	if level := d.perkLevel(c.Request.Context(), loaded.Id); level > 0 {
+		loaded.PerkLevel = level
+	} else if loaded.PerkLevel == 0 && account.PerkLevel > 0 {
 		loaded.PerkLevel = account.PerkLevel
 	}
 	return loaded
+}
+
+func (d Deps) accountPerkLevel(ctx context.Context, account *model.Account) int {
+	if account == nil {
+		return 0
+	}
+	if d.PermService != nil {
+		return d.perkLevel(ctx, account.Id)
+	}
+	return account.PerkLevel
+}
+
+// perkLevel resolves the account perk level from the permission node
+// (perks.level) when the permission service is wired, falling back to the
+// hydrated account value for lightweight test fixtures.
+func (d Deps) perkLevel(ctx context.Context, accountID string) int {
+	if d.PermService != nil {
+		id, err := uuid.Parse(accountID)
+		if err != nil {
+			return 0
+		}
+		level, _, err := d.PermService.GetPermissionInt(ctx, id, permission.PerksLevel)
+		if err == nil {
+			return level
+		}
+		if d.Log != nil {
+			d.Log.Warn("resolve realm perk level", "account", accountID, "error", err)
+		}
+	}
+	return 0
 }

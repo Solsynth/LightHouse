@@ -59,9 +59,9 @@ func (s *Store) InvalidateCreditCache(context.Context) error { return nil }
 func (s *Store) AddExperience(ctx context.Context, accountID uuid.UUID, reasonType, reason string, delta int64) (*ExperienceRecord, error) {
 	multiplier := 1.0
 	if s.Perks != nil && s.Perks.Available() {
-		subscription, err := s.Perks.Subscription(ctx, accountID.String())
-		if err == nil && subscription != nil {
-			switch subscription.PerkLevel {
+		level, err := s.Perks.Level(ctx, accountID.String())
+		if err == nil {
+			switch level {
 			case 1:
 				multiplier = 1.5
 			case 2:

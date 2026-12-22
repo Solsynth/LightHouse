@@ -8,15 +8,13 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-
-	"src.solsynth.dev/sosys/stargate/model"
 )
 
-// PerkProvider reports an account's perk level so XP grants can apply the C#
-// bonus multiplier and the realm quota can add perk slots. *ports.Perks and
-// auth.PerkProvider both satisfy it; a nil provider means "no subscription".
+// PerkProvider reports an account's permission-backed perk level so XP grants
+// can apply the C# bonus multiplier and the realm quota can add perk slots. A
+// nil provider means "no subscription".
 type PerkProvider interface {
-	GetPerkSubscription(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error)
+	PerkLevel(ctx context.Context, accountID string) (int, error)
 }
 
 // BoostContribution is one paid boost to record.
@@ -201,11 +199,11 @@ func (s *Service) perkMultiplier(ctx context.Context, accountID uuid.UUID) float
 	if s.Perks == nil {
 		return 1
 	}
-	subscription, err := s.Perks.GetPerkSubscription(ctx, accountID.String())
-	if err != nil || subscription == nil {
+	level, err := s.Perks.PerkLevel(ctx, accountID.String())
+	if err != nil {
 		return 1
 	}
-	switch subscription.PerkLevel {
+	switch level {
 	case 1:
 		return 1.5
 	case 2:

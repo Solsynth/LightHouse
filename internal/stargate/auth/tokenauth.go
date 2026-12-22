@@ -86,6 +86,13 @@ type PerkProvider interface {
 	GetPerkSubscription(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error)
 }
 
+// PerkLevelProvider resolves the permission-backed perk level. Providers that
+// implement it keep Account.PerkLevel derived from the integer perks.level
+// permission node instead of the wallet subscription row.
+type PerkLevelProvider interface {
+	PerkLevel(ctx context.Context, accountID string) (int, error)
+}
+
 // CustomAppProvider resolves the OIDC client an OAuth session is bound to.
 // It consults deployment configuration and Develop.
 type CustomAppProvider interface {
@@ -448,27 +455,34 @@ func (t *TokenAuthService) AutoRenewable(token, refreshToken string) bool {
 	return sid != "" && sid == refreshSid
 }
 
-// HydratePerk populates PerkSubscription/PerkLevel from the wallet service,
-// mirroring Padlock's HydratePerkAsync try/catch (degrade to no perk on
-// failure). A nil provider (wallet target unconfigured) is a no-op.
+// HydratePerk populates PerkSubscription from the wallet subscription and
+// PerkLevel from the integer perks.level permission node. Failures degrade to
+// no subscription / level zero, mirroring Padlock's try/catch. A nil provider
+// (wallet target unconfigured) is a no-op.
 func (t *TokenAuthService) HydratePerk(ctx context.Context, account *model.Account) {
 	if account == nil || t.perk == nil {
 		return
+	}
+	account.PerkLevel = 0
+	if levelProvider, ok := t.perk.(PerkLevelProvider); ok {
+		level, err := levelProvider.PerkLevel(ctx, account.Id)
+		if err != nil {
+			t.log.Warn("hydrate perk level", "account", account.Id, "error", err)
+		} else {
+			account.PerkLevel = level
+		}
 	}
 	sub, err := t.perk.GetPerkSubscription(ctx, account.Id)
 	if err != nil {
 		t.log.Warn("hydrate perk", "account", account.Id, "error", err)
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	if sub == nil {
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	account.PerkSubscription = sub
-	account.PerkLevel = sub.PerkLevel
 }
 
 // applyScopesFromToken overrides the session scopes with the token's scopes.
@@ -567,7 +581,7 @@ func accountFromProto(p *gen.DyAccount) *model.Account {
 			Id:          sub.Id,
 			Identifier:  sub.Identifier,
 			DisplayName: sub.DisplayName,
-			PerkLevel:   int(sub.PerkLevel),
+			PerkLevel:   int(p.GetPerkLevel()),
 			IsActive:    sub.IsActive,
 			IsAvailable: sub.IsAvailable,
 			IsFreeTrial: sub.IsFreeTrial,

@@ -371,17 +371,20 @@ func (s *Service) loadAccount(ctx context.Context, accountID uuid.UUID) (*model.
 		account.Profile = profile
 	}
 	if s.perks != nil && s.perks.Available() {
+		account.PerkLevel = 0
+		if level, err := s.perks.Level(ctx, account.Id); err != nil {
+			s.log.Warn("nfc: hydrate perk level", "account", account.Id, "error", err)
+		} else {
+			account.PerkLevel = level
+		}
 		subscription, err := s.perks.Subscription(ctx, account.Id)
 		if err != nil {
 			s.log.Warn("nfc: hydrate perk subscription", "account", account.Id, "error", err)
 			account.PerkSubscription = nil
-			account.PerkLevel = 0
 		} else if subscription != nil {
 			account.PerkSubscription = subscription
-			account.PerkLevel = subscription.PerkLevel
 		} else {
 			account.PerkSubscription = nil
-			account.PerkLevel = 0
 		}
 	}
 	if s.badges != nil && s.badges.Available() {

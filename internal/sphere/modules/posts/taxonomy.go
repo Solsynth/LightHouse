@@ -10,13 +10,13 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 type createTagRequest struct {
@@ -714,7 +714,7 @@ func (h *handler) protectedTagQuota(ctx context.Context, publisher *store.Publis
 				if account.GetProfile() != nil {
 					level = int(account.GetProfile().GetLevel())
 				}
-				perkLevel = int(account.GetPerkLevel())
+				perkLevel = h.perkLevel(ctx, account)
 			}
 		}
 	}

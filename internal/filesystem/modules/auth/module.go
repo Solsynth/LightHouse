@@ -86,6 +86,7 @@ func (i *instance) Prepare(_ context.Context, services *core.Services) ([]gin.Ha
 		services.Identity.Synthesized = identity
 		// No permission provider: every RequireAccountPermission call allows.
 		services.Files.SetPermissionChecker(nil)
+		services.Quota.SetPermissionClient(nil)
 		services.SetAuthenticator(i.middleware.Handler())
 		logging.Log.Info("auth provider absent; every request resolves to the synthesized account", "accountId", identity.ID, "superuser", identity.Superuser)
 	} else {
@@ -160,6 +161,7 @@ func dialClients(cfg config.AuthConfig, grpcCfg config.GRPCConfig, services *cor
 	}
 	conns.permission = permissionConn
 	services.Files.SetPermissionClient(permissionClient)
+	services.Quota.SetPermissionClient(permissionClient)
 
 	profileClient, profileConn, err := service.NewProfileClient(cfg, files)
 	if err != nil {

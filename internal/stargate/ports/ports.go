@@ -66,10 +66,13 @@ type Verification interface {
 	Get(ctx context.Context, accountID string) (*model.SnVerificationMark, error)
 }
 
-// Perks returns an account's subscription/perk level.
+// Perks returns an account's subscription reference and permission-backed perk
+// level. Level reads the integer perks.level permission node so subscription
+// group membership is the single source of truth.
 type Perks interface {
 	Available() bool
 	Subscription(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error)
+	Level(ctx context.Context, accountID string) (int, error)
 }
 
 // EmailMessage is the transport-neutral email payload.

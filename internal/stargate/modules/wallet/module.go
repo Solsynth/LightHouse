@@ -120,6 +120,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 
 	subscriptions := wallet.NewSubscriptions(svc)
 	subscriptions.Configure(deps.Settings, log)
+	subscriptions.SetPermissionService(host.Core.Perm)
 	// Passport called EnsureSeededAsync during startup; without it the
 	// configured (or default Stellar) definitions never reach the table and
 	// perk subscriptions cannot resolve.
@@ -188,12 +189,35 @@ func (p *perksProvider) Subscription(ctx context.Context, accountID string) (*mo
 	if err != nil {
 		return nil, err
 	}
-	return wallet.PerkReference(subscription), nil
+	ref := wallet.PerkReference(subscription)
+	if ref != nil {
+		if level, levelErr := p.subs.PerkLevel(ctx, id); levelErr == nil {
+			ref.PerkLevel = level
+		}
+	}
+	return ref, nil
 }
 
 // GetPerkSubscription satisfies auth.PerkProvider.
 func (p *perksProvider) GetPerkSubscription(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error) {
 	return p.Subscription(ctx, accountID)
+}
+
+// Level satisfies ports.Perks and PerkLevelProvider from the permission node
+// maintained by the subscription-group sync.
+func (p *perksProvider) Level(ctx context.Context, accountID string) (int, error) {
+	if !p.Available() {
+		return 0, ports.ErrUnavailable
+	}
+	id, err := uuid.Parse(accountID)
+	if err != nil {
+		return 0, err
+	}
+	return p.subs.PerkLevel(ctx, id)
+}
+
+func (p *perksProvider) PerkLevel(ctx context.Context, accountID string) (int, error) {
+	return p.Level(ctx, accountID)
 }
 
 // developResolver maps a Develop app to its owning publisher through gRPC.

@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"time"
 
@@ -334,8 +335,19 @@ func (s *Store) PermissionNodeGet(ctx context.Context, groupID uuid.UUID, key st
 	return permissionNodeFromEntity(&entity), nil
 }
 
-// PermissionNodeUpsert inserts or updates a node.
+// PermissionNodeUpsert inserts or updates a node. The permission_nodes table
+// has no unique constraint on (group_id, key), so an update is attempted first
+// and the insert only runs when no live row exists; this keeps repeated boot
+// seeding and catalog syncs from stacking duplicate nodes whose stale values
+// would still evaluate.
 func (s *Store) PermissionNodeUpsert(ctx context.Context, groupID uuid.UUID, key string, value []byte, actor string, nodeType int, expiredAt, affectedAt *model.Time) (*PermissionNode, error) {
+	updated, err := s.updatePermissionNode(ctx, groupID, key, value, expiredAt, affectedAt)
+	if err == nil {
+		return updated, nil
+	}
+	if !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	entity := &PermissionNodeEntity{
 		ID:         uuid.New(),
@@ -353,7 +365,6 @@ func (s *Store) PermissionNodeUpsert(ctx context.Context, groupID uuid.UUID, key
 		return nil, result.Error
 	}
 	if result.RowsAffected == 0 {
-		// Conflict: update the existing row.
 		return s.updatePermissionNode(ctx, groupID, key, value, expiredAt, affectedAt)
 	}
 	return permissionNodeFromEntity(entity), nil

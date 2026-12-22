@@ -215,7 +215,7 @@ func accountFromProto(p *gen.DyAccount) *model.Account {
 			Id:          sub.Id,
 			Identifier:  sub.Identifier,
 			DisplayName: sub.DisplayName,
-			PerkLevel:   int(sub.PerkLevel),
+			PerkLevel:   int(p.GetPerkLevel()),
 			IsActive:    sub.IsActive,
 			IsAvailable: sub.IsAvailable,
 			IsFreeTrial: sub.IsFreeTrial,
@@ -237,7 +237,7 @@ func accountFromProto(p *gen.DyAccount) *model.Account {
 		if account.PerkSubscription.UpdatedAt == nil {
 			account.PerkSubscription.UpdatedAt = account.PerkSubscription.CreatedAt
 		}
-		account.PerkLevel = int(sub.PerkLevel)
+		account.PerkLevel = int(p.GetPerkLevel())
 	}
 	// SnAccount.createdAt/updatedAt are non-nullable in the Dart SDK; a proto
 	// that omits them must still produce parseable instants.

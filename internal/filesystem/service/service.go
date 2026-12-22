@@ -35,6 +35,7 @@ import (
 	"google.golang.org/grpc/credentials"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/types/known/structpb"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -3551,6 +3552,7 @@ type QuotaService struct {
 	db                    *database.DB
 	cache                 sharedcache.CacheService
 	accountClient         accountGetter
+	permissionClient      gen.DyPermissionServiceClient
 	workspaceClient       gen.DyWorkspaceServiceClient
 	sharedQuotaClient     gen.DyQuotaServiceClient
 	workspaceGroupFetcher WorkspaceGroupFetcher
@@ -3569,6 +3571,31 @@ func (s *QuotaService) SetCache(cache sharedcache.CacheService) {
 
 func (s *QuotaService) SetAccountClient(client accountGetter) {
 	s.accountClient = client
+}
+
+// SetPermissionClient wires Stargate's permission service so perk quota comes
+// from the integer perks.level permission node.
+func (s *QuotaService) SetPermissionClient(client gen.DyPermissionServiceClient) {
+	s.permissionClient = client
+}
+
+func (s *QuotaService) perkLevel(ctx context.Context, account *gen.DyAccount) int {
+	if account == nil {
+		return 0
+	}
+	if s != nil && s.permissionClient != nil {
+		response, err := s.permissionClient.GetPermission(ctx, &gen.DyGetPermissionRequest{
+			Actor: account.GetId(),
+			Key:   "perks.level",
+		})
+		if err == nil && response != nil && response.GetValue() != nil {
+			if number, ok := response.GetValue().GetKind().(*structpb.Value_NumberValue); ok {
+				return int(number.NumberValue)
+			}
+			return 0
+		}
+	}
+	return int(account.GetPerkLevel())
 }
 
 // SetWorkspaceClient configures the Valve workspace client. Group lookups use
@@ -3986,7 +4013,7 @@ func (s *QuotaService) workspaceUsage(ctx context.Context, workspaceID, accountI
 				return WorkspaceUsageSummary{}, fmt.Errorf("resolve account for individual workspace quota: %w", acctErr)
 			}
 			leveling := levelingQuotaFromAccount(account, s.levelingCfg)
-			perk := perkQuotaFromAccount(account)
+			perk := perkQuotaFromLevel(s.perkLevel(ctx, account))
 			totalBytes = (leveling + perk) * quotaUnitBytes
 		}
 
@@ -4054,7 +4081,7 @@ func (s *QuotaService) GetSummary(account *gen.DyAccount) (QuotaSummary, error) 
 
 func (s *QuotaService) getSummaryForAccount(ctx context.Context, account *gen.DyAccount) (QuotaSummary, error) {
 	levelingQuota := levelingQuotaFromAccount(account, s.levelingCfg)
-	perkQuota := perkQuotaFromAccount(account)
+	perkQuota := perkQuotaFromLevel(s.perkLevel(ctx, account))
 	basedQuota := levelingQuota + perkQuota
 
 	// The account quota (leveling + perk + extra) is owned by the Valve service;
@@ -4129,14 +4156,14 @@ func levelingQuotaFromAccount(account *gen.DyAccount, cfg config.LevelingQuotaCo
 }
 
 func perkQuotaFromAccount(account *gen.DyAccount) int64 {
-	perkLevel := int32(0)
+	level := 0
 	if account != nil {
-		if sub := account.GetPerkSubscription(); sub != nil {
-			perkLevel = sub.GetPerkLevel()
-		} else {
-			perkLevel = account.GetPerkLevel()
-		}
+		level = int(account.GetPerkLevel())
 	}
+	return perkQuotaFromLevel(level)
+}
+
+func perkQuotaFromLevel(perkLevel int) int64 {
 	switch perkLevel {
 	case 1:
 		return 10 * 1024

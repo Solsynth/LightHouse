@@ -249,6 +249,14 @@ const (
 	// ── Quotes ──
 	QuoteAuthorizationManage = "quotes.authorization.manage"
 
+	// ── Perks (subscription-derived permission nodes) ──
+	// PerksLevel carries the account's effective perk level as an integer node
+	// value. PerksSubscription marks an active perk-bearing subscription.
+	// Both are granted by the permission groups generated from the wallet's
+	// subscription catalog rather than seeded into a fixed group.
+	PerksLevel        = "perks.level"
+	PerksSubscription = "perks.subscription"
+
 	// ── Wallet ──
 	WalletsManage                 = "wallets.manage"
 	WalletsBalanceModify          = "wallets.balance.modify"
@@ -520,6 +528,9 @@ var AllKeys = []string{
 	AccountsPasskeysView,
 	AccountsPasskeysManage,
 	AccountsRelationshipsView,
+
+	PerksLevel,
+	PerksSubscription,
 
 	TestsTake,
 	TestsManage,

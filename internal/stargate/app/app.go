@@ -133,7 +133,8 @@ func Run(parent context.Context, log *slog.Logger, factories []module.Factory[co
 		"develop": resolution.Enabled["app.solian.develop"],
 	})
 
-	perkProvider := &grpcclient.WalletPerkProvider{Client: clients.Wallet, Log: log}
+	permService := permission.New(database)
+	perkProvider := &grpcclient.WalletPerkProvider{Client: clients.Wallet, Permission: permService, Log: log}
 	appProvider := &grpcclient.DevelopAppProvider{Client: clients.Develop, Cfg: cfg, Log: log}
 
 	presence := auth.NewDevicePresence(st, clients.Blade, log)
@@ -155,7 +156,6 @@ func Run(parent context.Context, log *slog.Logger, factories []module.Factory[co
 	authService := auth.NewAuthService(st, rc, cfg, geoService, jwtService, tokenAuth, nc, logs, log)
 	middleware.SetSudoChecker(authService)
 
-	permService := permission.New(database)
 	toucher := middleware.NewLastSeenToucher(st, log)
 	defer toucher.Close()
 

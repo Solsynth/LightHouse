@@ -250,23 +250,42 @@ func (d Deps) hydrateBoard(ctx context.Context, account *model.Account) {
 	account.Profile.Board = items
 }
 
-// hydratePerk populates PerkSubscription/PerkLevel from the wallet service,
-// mirroring the C# try/catch (degrade on failure).
+// hydratePerk populates PerkSubscription from the wallet service and
+// PerkLevel from the permission-backed perks.level node, mirroring the C#
+// try/catch (degrade on failure).
 func (d Deps) hydratePerk(ctx context.Context, account *model.Account) {
+	account.PerkLevel = 0
+	if level, err := d.perkLevelOf(ctx, account.Id); err != nil {
+		d.Log.Warn("perk level hydration", "account", account.Id, "error", err)
+	} else {
+		account.PerkLevel = level
+	}
 	perk, err := d.perkOf(ctx, account.Id)
 	if err != nil {
 		d.Log.Warn("perk hydration", "account", account.Id, "error", err)
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	if perk == nil {
 		account.PerkSubscription = nil
-		account.PerkLevel = 0
 		return
 	}
 	account.PerkSubscription = perk
-	account.PerkLevel = perk.PerkLevel
+}
+
+func (d Deps) perkLevelOf(ctx context.Context, accountID string) (int, error) {
+	if d.Ports != nil && d.Ports.Perks != nil && d.Ports.Perks.Available() {
+		return d.Ports.Perks.Level(ctx, accountID)
+	}
+	if d.Perm == nil {
+		return 0, nil
+	}
+	accountUUID, err := uuid.Parse(accountID)
+	if err != nil {
+		return 0, err
+	}
+	level, _, err := d.Perm.GetPermissionInt(ctx, accountUUID, permission.PerksLevel)
+	return level, err
 }
 
 func (d Deps) perkOf(ctx context.Context, accountID string) (*model.SnSubscriptionReferenceObject, error) {

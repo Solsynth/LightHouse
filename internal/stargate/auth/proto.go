@@ -59,7 +59,7 @@ func AccountToProto(a *model.Account) *gen.DyAccount {
 			Id:          sub.Id,
 			Identifier:  sub.Identifier,
 			DisplayName: sub.DisplayName,
-			PerkLevel:   int32(sub.PerkLevel),
+			PerkLevel:   int32(a.PerkLevel),
 			BegunAt:     toProtoTime(sub.BegunAt),
 			EndedAt:     toProtoTime(sub.EndedAt),
 			RenewalAt:   toProtoTime(sub.RenewalAt),
@@ -73,7 +73,7 @@ func AccountToProto(a *model.Account) *gen.DyAccount {
 			CreatedAt:   toProtoTime(sub.CreatedAt),
 			UpdatedAt:   toProtoTime(sub.UpdatedAt),
 		}
-		perkLevel := int32(sub.PerkLevel)
+		perkLevel := int32(a.PerkLevel)
 		proto.PerkLevel = &perkLevel
 	}
 	for i := range a.Contacts {
