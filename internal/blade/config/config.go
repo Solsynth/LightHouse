@@ -233,6 +233,8 @@ func Load(configPath string) (*Config, error) {
 		{Path: "/.well-known/webfinger", Service: "sphere", Target: "/fediverse/.well-known/webfinger", Prefix: false},
 		{Path: "/activitypub", Service: "sphere", Target: "/activitypub", Prefix: true},
 		{Path: "/api/activitypub", Service: "sphere", Target: "/activitypub", Prefix: true},
+		// Legacy filesystem prefix used by older Solian clients.
+		{Path: "/fs", Service: "drive", Target: "/api", Prefix: true},
 	})
 
 	if err := viper.ReadInConfig(); err != nil {

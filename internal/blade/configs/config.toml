@@ -158,6 +158,13 @@ service = "sphere"
 target = "/activitypub"
 prefix = true
 
+# Legacy filesystem prefix used by older Solian clients.
+[[routes]]
+path = "/fs"
+service = "drive"
+target = "/api"
+prefix = true
+
 [[routes]]
 path = "/pulsar"
 service = "pulsar"
