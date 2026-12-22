@@ -1,0 +1,19 @@
+/*
+ * @solsynth/ui — complete stylesheet entry.
+ *
+ * Brings Tailwind CSS 4, daisyUI 5 (without its optional indicator/status
+ * plugins), the console themes, tokens, base chrome and component classes.
+ * An app replaces the shared half of its own CSS with one import:
+ *
+ *   @import "@solsynth/ui/styles.css";
+ *   @import "@fontsource/nunito/400.css"; ... (fonts stay app-owned)
+ *
+ * ...and keeps only app-specific sections after it.
+ */
+@import "tailwindcss";
+@import "./theme.css";
+
+@plugin "daisyui" {
+  themes: false;
+  exclude: indicator, status;
+}

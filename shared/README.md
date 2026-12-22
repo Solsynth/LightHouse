@@ -44,6 +44,15 @@ Workspace builds resolve the local `shared/` directory through `go.work`.
 | `platform/httpx`   | Gin engine, API errors and pagination                   |
 | `platform/jobs`    | Interval and Quartz-cron scheduler                      |
 
+## Web UI (`ui/`)
+
+The fleet's console design system is an npm package at [`ui/`](ui/)
+(`@solsynth/ui`): theme tokens, base CSS and shared Vue 3 components for the
+web consoles in Lighthouse, LightBeam and FloatLand. It is not part of the Go
+module; see [`ui/README.md`](ui/README.md) and
+[`ui/docs/ui-guidelines.md`](ui/docs/ui-guidelines.md) for usage, the catalog
+and the migration map.
+
 ## Module Kernel
 
 `platform/module` is the single compile-time module kernel for the fleet. A
