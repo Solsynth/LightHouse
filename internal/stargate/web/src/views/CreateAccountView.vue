@@ -2,7 +2,14 @@
 import { computed, nextTick, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
-import { View16, ViewOff16 } from '@carbon/icons-vue'
+import {
+  Checkmark16,
+  Download16,
+  Earth16,
+  Launch16,
+  View16,
+  ViewOff16,
+} from '@carbon/icons-vue'
 
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
@@ -32,13 +39,20 @@ const notice = useNoticeStore()
 const modules = useModulesStore()
 const session = useSessionStore()
 
-const step = ref<'email' | 'details'>('email')
+const WEB_APP_URL = 'https://web.solian.app'
+const DOWNLOAD_APP_URL = 'https://solsynth.dev/products/solar-network'
+
+const step = ref<'email' | 'details' | 'done'>('email')
 const showPassword = ref(false)
+const showInviteCode = ref(false)
 const leaving = ref(false)
 const checkingEmail = ref(false)
 const nameField = ref<InstanceType<typeof TextField> | null>(null)
 const emailField = ref<InstanceType<typeof TextField> | null>(null)
+const inviteField = ref<InstanceType<typeof TextField> | null>(null)
 const captchaWidget = ref<InstanceType<typeof CaptchaWidget> | null>(null)
+
+const createdAccount = ref<{ name: string; email: string } | null>(null)
 
 const form = ref({
   email: '',
@@ -159,6 +173,40 @@ const passwordProblem = computed(() => {
   return ''
 })
 
+const passwordStrength = computed<0 | 1 | 2 | 3>(() => {
+  const v = form.value.password
+  if (!v) return 0
+  if (v.length < 8) return 1
+  let score = 1
+  if (v.length >= 12) score += 1
+  const classes = [/[a-z]/, /[A-Z]/, /\d/, /[^A-Za-z0-9]/].filter((re) => re.test(v)).length
+  if (classes >= 2) score += 1
+  return Math.min(3, score) as 1 | 2 | 3
+})
+
+const passwordStrengthLabel = computed(() => {
+  if (passwordStrength.value === 1) return t('createAccount.passwordWeak')
+  if (passwordStrength.value === 2) return t('createAccount.passwordFair')
+  if (passwordStrength.value === 3) return t('createAccount.passwordStrong')
+  return ''
+})
+
+const usernameHint = computed(() => {
+  if (nameProblem.value) return nameProblem.value
+  if (fieldErrors.value.name?.[0]) return fieldErrors.value.name[0]
+  const trimmed = form.value.name.trim()
+  if (trimmed.length >= 2) return t('createAccount.usernamePreview', { name: trimmed })
+  return ''
+})
+
+const signInAfterCreateTo = computed(() => ({
+  name: 'sign-in',
+  query: {
+    ...landingQuery(route.query),
+    ...(createdAccount.value?.name ? { account: createdAccount.value.name } : {}),
+  },
+}))
+
 const captchaError = computed(() => fieldErrors.value.captcha_token?.[0] ?? '')
 
 const valid = computed(
@@ -236,6 +284,12 @@ async function editEmail() {
   emailField.value?.focus()
 }
 
+async function revealInviteCode() {
+  showInviteCode.value = true
+  await nextTick()
+  inviteField.value?.focus()
+}
+
 function onCaptchaVerified(token: string) {
   captchaToken.value = token
   if (fieldErrors.value.captcha_token) {
@@ -276,8 +330,9 @@ async function submit() {
       language,
       captcha_token: captchaToken.value,
     })
+    createdAccount.value = { name, email }
     notice.ok(t('createAccount.noticeCreated'))
-    await router.push({ name: 'sign-in', query: landingQuery(route.query) })
+    step.value = 'done'
   } catch (caught) {
     const reason = extractFailureReason(caught)
     submitError.value = reason
@@ -305,6 +360,7 @@ async function submit() {
         !nextFields.name &&
         !nextFields.password
       ) {
+        if (nextFields.affiliation_spell) showInviteCode.value = true
         step.value = 'email'
       }
     }
@@ -322,6 +378,15 @@ async function submit() {
 }
 
 onMounted(async () => {
+  const queryInvite =
+    (typeof route.query.invite === 'string' && route.query.invite.trim()) ||
+    (typeof route.query.spell === 'string' && route.query.spell.trim()) ||
+    (typeof route.query.affiliation_spell === 'string' && route.query.affiliation_spell.trim()) ||
+    ''
+  if (queryInvite) {
+    form.value.affiliationSpell = queryInvite
+    showInviteCode.value = true
+  }
   if (typeof route.query.captcha_tk === 'string') {
     captchaToken.value = route.query.captcha_tk
     await router.replace({ name: 'create-account', query: landingQuery(route.query) })
@@ -338,8 +403,18 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="mb-8">
-      <h1 class="title mt-2 text-2xl text-base-content">
+    <div v-if="step !== 'done'" class="mb-7">
+      <div class="mb-3 flex items-center gap-2" aria-hidden="true">
+        <span class="h-1 flex-1 rounded-full bg-primary transition-colors" />
+        <span
+          class="h-1 flex-1 rounded-full transition-colors"
+          :class="step === 'details' ? 'bg-primary' : 'bg-base-300'"
+        />
+        <span class="ml-1 font-mono text-2xs text-faint">
+          {{ t('createAccount.stepOf', { current: step === 'details' ? 2 : 1, total: 2 }) }}
+        </span>
+      </div>
+      <h1 class="title text-2xl text-base-content">
         {{ step === 'details' ? t('createAccount.finishTitle') : t('createAccount.title') }}
       </h1>
       <p class="voice mt-2">
@@ -414,19 +489,32 @@ onMounted(async () => {
             :hint="emailProblem || fieldErrors.email?.[0]"
           />
 
-          <TextField
-            id="affiliation-spell"
-            v-model="form.affiliationSpell"
-            :label="t('createAccount.affiliationSpell')"
-            size="md"
-            autocomplete="off"
-            autocapitalize="characters"
-            spellcheck="false"
-            :placeholder="t('createAccount.affiliationSpellPlaceholder')"
-            :disabled="busy || checkingEmail"
-            :invalid="Boolean(fieldErrors.affiliation_spell)"
-            :hint="fieldErrors.affiliation_spell?.[0] || t('createAccount.affiliationSpellHint')"
-          />
+          <div v-if="showInviteCode || hasAffiliationSpell">
+            <TextField
+              id="affiliation-spell"
+              ref="inviteField"
+              v-model="form.affiliationSpell"
+              :label="t('createAccount.affiliationSpell')"
+              size="md"
+              autocomplete="off"
+              autocapitalize="characters"
+              spellcheck="false"
+              :placeholder="t('createAccount.affiliationSpellPlaceholder')"
+              :disabled="busy || checkingEmail"
+              :invalid="Boolean(fieldErrors.affiliation_spell)"
+              :hint="fieldErrors.affiliation_spell?.[0] || t('createAccount.affiliationSpellHint')"
+            />
+          </div>
+          <div v-else class="flex justify-end">
+            <button
+              type="button"
+              class="text-2xs text-dim transition-colors hover:text-base-content"
+              :disabled="busy || checkingEmail"
+              @click="revealInviteCode"
+            >
+              {{ t('createAccount.haveInviteCode') }}
+            </button>
+          </div>
 
           <button
             type="submit"
@@ -440,16 +528,24 @@ onMounted(async () => {
       </div>
 
       <!-- Step 2: Username + password + verification -->
-      <form v-else key="details" class="space-y-3.5" @submit.prevent="submit">
+      <form v-else-if="step === 'details'" key="details" class="space-y-3.5" @submit.prevent="submit">
         <header
           class="flex items-center justify-between gap-3 rounded-chip bg-base-200/70 px-3.5 py-2"
         >
-          <span class="truncate text-xs text-base-content">
-            {{
-              form.email.trim() ||
-              t('createAccount.inviteCodeChip', { code: form.affiliationSpell.trim() })
-            }}
-          </span>
+          <div class="min-w-0">
+            <p class="truncate text-xs text-base-content">
+              {{
+                form.email.trim() ||
+                t('createAccount.inviteCodeChip', { code: form.affiliationSpell.trim() })
+              }}
+            </p>
+            <p
+              v-if="form.email.trim() && hasAffiliationSpell"
+              class="truncate font-mono text-2xs text-faint"
+            >
+              {{ t('createAccount.inviteCodeChip', { code: form.affiliationSpell.trim() }) }}
+            </p>
+          </div>
           <button
             type="button"
             class="shrink-0 text-2xs text-dim hover:text-base-content"
@@ -472,34 +568,60 @@ onMounted(async () => {
           placeholder="littlesheep"
           :disabled="busy"
           :invalid="Boolean(nameProblem || fieldErrors.name)"
-          :hint="nameProblem || fieldErrors.name?.[0]"
+          :hint="usernameHint"
         />
 
-        <TextField
-          id="password"
-          v-model="form.password"
-          :label="t('createAccount.password')"
-          size="md"
-          :type="showPassword ? 'text' : 'password'"
-          autocomplete="new-password"
-          :disabled="busy"
-          :invalid="Boolean(passwordProblem || fieldErrors.password)"
-          :hint="passwordProblem || fieldErrors.password?.[0]"
-        >
-          <template #action>
-            <button
-              type="button"
-              class="field-action"
-              :aria-label="
-                showPassword ? t('createAccount.hidePassword') : t('createAccount.showPassword')
-              "
-              @click="showPassword = !showPassword"
-            >
-              <ViewOff16 v-if="showPassword" aria-hidden="true" />
-              <View16 v-else aria-hidden="true" />
-            </button>
-          </template>
-        </TextField>
+        <div>
+          <TextField
+            id="password"
+            v-model="form.password"
+            :label="t('createAccount.password')"
+            size="md"
+            :type="showPassword ? 'text' : 'password'"
+            autocomplete="new-password"
+            :disabled="busy"
+            :invalid="Boolean(passwordProblem || fieldErrors.password)"
+            :hint="passwordProblem || fieldErrors.password?.[0]"
+          >
+            <template #action>
+              <button
+                type="button"
+                class="field-action"
+                :aria-label="
+                  showPassword ? t('createAccount.hidePassword') : t('createAccount.showPassword')
+                "
+                @click="showPassword = !showPassword"
+              >
+                <ViewOff16 v-if="showPassword" aria-hidden="true" />
+                <View16 v-else aria-hidden="true" />
+              </button>
+            </template>
+          </TextField>
+
+          <div
+            v-if="form.password.length > 0 && !passwordProblem && !fieldErrors.password"
+            class="mt-2 space-y-1"
+            aria-live="polite"
+          >
+            <div class="flex gap-1" aria-hidden="true">
+              <span
+                v-for="bar in 3"
+                :key="bar"
+                class="h-1 flex-1 rounded-full transition-colors"
+                :class="
+                  bar <= passwordStrength
+                    ? passwordStrength === 1
+                      ? 'bg-warning'
+                      : passwordStrength === 2
+                        ? 'bg-primary'
+                        : 'bg-success'
+                    : 'bg-base-300'
+                "
+              />
+            </div>
+            <p class="text-2xs text-faint">{{ passwordStrengthLabel }}</p>
+          </div>
+        </div>
 
         <div v-if="captcha" class="pt-1">
           <p class="field-label">{{ t('createAccount.verification') }}</p>
@@ -514,7 +636,10 @@ onMounted(async () => {
           </p>
         </div>
 
-        <p v-if="submitError && !captchaError && !fieldErrors.name && !fieldErrors.password" class="note note-error">
+        <p
+          v-if="submitError && !captchaError && !fieldErrors.name && !fieldErrors.password"
+          class="note note-error"
+        >
           {{ submitError }}
         </p>
 
@@ -523,9 +648,72 @@ onMounted(async () => {
           {{ busy ? t('createAccount.creating') : t('createAccount.submit') }}
         </button>
       </form>
+
+      <!-- Step 3: Account ready + Solar Network guide -->
+      <div v-else key="done" class="space-y-5">
+        <div class="space-y-2">
+          <span
+            class="inline-grid size-10 place-items-center rounded-chip bg-success/15 text-success"
+            aria-hidden="true"
+          >
+            <Checkmark16 />
+          </span>
+          <h1 class="title pt-1 text-2xl text-base-content">
+            {{ t('createAccount.doneTitle') }}
+          </h1>
+          <p class="voice">
+            {{ t('createAccount.doneIntro', { name: createdAccount?.name ?? '' }) }}
+          </p>
+        </div>
+
+        <p v-if="createdAccount?.email" class="note">
+          {{ t('createAccount.verifyEmailNote', { email: createdAccount.email }) }}
+        </p>
+
+        <RouterLink :to="signInAfterCreateTo" class="btn btn-primary w-full">
+          {{ landingRequested ? t('createAccount.signInToContinue') : t('createAccount.signInNow') }}
+        </RouterLink>
+
+        <section class="rounded-card bg-tint/70 p-4 space-y-3">
+          <div>
+            <h2 class="text-xs font-semibold text-base-content">
+              {{ t('createAccount.guideTitle') }}
+            </h2>
+            <p class="mt-1 text-2xs leading-relaxed text-dim">
+              {{ t('createAccount.guideBody') }}
+            </p>
+          </div>
+          <div class="grid gap-2 sm:grid-cols-2">
+            <a
+              :href="WEB_APP_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline btn-sm justify-between gap-2 text-base-content"
+            >
+              <span class="inline-flex items-center gap-1.5 truncate">
+                <Earth16 class="shrink-0 text-primary" aria-hidden="true" />
+                <span class="truncate">{{ t('createAccount.openWebApp') }}</span>
+              </span>
+              <Launch16 class="shrink-0 text-faint" aria-hidden="true" />
+            </a>
+            <a
+              :href="DOWNLOAD_APP_URL"
+              target="_blank"
+              rel="noopener noreferrer"
+              class="btn btn-outline btn-sm justify-between gap-2 text-base-content"
+            >
+              <span class="inline-flex items-center gap-1.5 truncate">
+                <Download16 class="shrink-0 text-primary" aria-hidden="true" />
+                <span class="truncate">{{ t('createAccount.downloadApp') }}</span>
+              </span>
+              <Launch16 class="shrink-0 text-faint" aria-hidden="true" />
+            </a>
+          </div>
+        </section>
+      </div>
     </Transition>
 
-    <p v-if="!leaving" class="voice mt-6 text-[12px]">
+    <p v-if="!leaving && step !== 'done'" class="voice mt-6 text-[12px]">
       {{ t('createAccount.alreadyRegistered') }}
       <RouterLink :to="{ name: 'sign-in', query: landingQuery(route.query) }" class="link-quiet">{{
         t('signIn.title')

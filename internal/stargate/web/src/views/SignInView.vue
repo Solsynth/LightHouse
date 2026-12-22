@@ -458,6 +458,9 @@ function restart() {
 onMounted(async () => {
   startPolling()
   void loadProviders()
+  if (typeof route.query.account === 'string' && route.query.account.trim() && !account.value) {
+    account.value = route.query.account.trim()
+  }
   // A provider sign-in the server found risky comes back here with the
   // challenge holding the steps still owed.
   const resumeId = route.query.challenge

@@ -24,6 +24,7 @@ declare module '@carbon/icons-vue' {
   export const Close16: DefineComponent
   export const Copy16: DefineComponent
   export const Devices16: DefineComponent
+  export const Download16: DefineComponent
   export const Edit16: DefineComponent
   export const Favorite16: DefineComponent
   export const FavoriteFilled16: DefineComponent
