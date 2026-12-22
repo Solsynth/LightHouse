@@ -240,3 +240,5 @@ src.solsynth.dev/sosys/lighthouse/shared v0.2.22 h1:xx1g+KEH03fAqelxZ2whr34cM1qJ
 src.solsynth.dev/sosys/lighthouse/shared v0.2.22/go.mod h1:GXbjNc4aa6Vv+YLbVb0q2aCE6vIxoU3Tr/+yKVOjgr4=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.24 h1:WQEZuanyegUHBf28ZpT/BwlctR5DkX4N/+7v6up/iYs=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.24/go.mod h1:GXbjNc4aa6Vv+YLbVb0q2aCE6vIxoU3Tr/+yKVOjgr4=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.25 h1:dXcKJjg0WTSRg9b/0AfwKq1Cx8Ab7ZvLJL9nzJ/nYO0=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.25/go.mod h1:GXbjNc4aa6Vv+YLbVb0q2aCE6vIxoU3Tr/+yKVOjgr4=
