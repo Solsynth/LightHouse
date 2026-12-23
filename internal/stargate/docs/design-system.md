@@ -11,8 +11,8 @@ choices already encoded in `web/src/assets/main.css`,
 
 > **Shared system.** The tokens, theme CSS and the components repeated across
 > the consoles now ship as `@solsynth/island-ui` from the separate
-> `island-ui` repository (`git@protocol.solsynth.dev:SoSYS/island-ui.git`,
-> installed as a pinned Git dependency). The canonical rules, component API
+> [`Solsynth/island-ui`](https://github.com/Solsynth/island-ui) repository,
+> installed as a pinned Git dependency. The canonical rules, component API
 > and migration map live in that repository's `docs/ui-guidelines.md`.
 > The radius and field-height numbers in §3.1 and §5 below predate the shared
 > field implementation: the shipped stylesheet uses 16 px controls and
