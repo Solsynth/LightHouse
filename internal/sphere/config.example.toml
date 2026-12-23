@@ -148,11 +148,12 @@ apiSecret = ""
 playbackUrl = ""
 
 [translation]
-provider = ""
-region = "ap-hongkong"
-projectId = "0"
-secretId = ""
-secretKey = ""
+# The Persona agent that answers text translations over
+# DyPersonalityService/Complete. Create an agent in Persona whose system prompt
+# asks for translation. Empty disables the translation endpoint.
+agentId = ""
+# Optional model override for that agent. Empty keeps the agent's model.
+model = ""
 
 [security]
 trustedProxyHops = 1

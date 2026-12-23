@@ -95,13 +95,10 @@ type Config struct {
 		PlaybackURL string `toml:"playbackUrl"`
 	} `toml:"liveStream"`
 
-	// Translation selects the outbound translation provider.
+	// Translation configures the Persona agent that translates text.
 	Translation struct {
-		Provider  string `toml:"provider"`
-		Region    string `toml:"region"`
-		ProjectID string `toml:"projectId"`
-		SecretID  string `toml:"secretId"`
-		SecretKey string `toml:"secretKey"`
+		AgentID string `toml:"agentId"`
+		Model   string `toml:"model"`
 	} `toml:"translation"`
 
 	// Automod seeds the automod_rules table on boot.
@@ -285,7 +282,8 @@ func applyEnv(cfg *Config) {
 	config.SetStr("SPHERE_LIVESTREAM_APIKEY", &cfg.LiveStream.APIKey)
 	config.SetStr("SPHERE_LIVESTREAM_APISECRET", &cfg.LiveStream.APISecret)
 	config.SetStr("SPHERE_LIVESTREAM_PLAYBACKURL", &cfg.LiveStream.PlaybackURL)
-	config.SetStr("SPHERE_TRANSLATION_PROVIDER", &cfg.Translation.Provider)
+	config.SetStr("SPHERE_TRANSLATION_AGENTID", &cfg.Translation.AgentID)
+	config.SetStr("SPHERE_TRANSLATION_MODEL", &cfg.Translation.Model)
 	config.SetInt("SPHERE_SECURITY_TRUSTEDPROXYHOPS", &cfg.Security.TrustedProxyHops)
 	config.SetInt("SPHERE_SECURITY_MAXTAKE", &cfg.Security.MaxTake)
 	config.SetBool("SPHERE_DISCOVERY_ENABLED", &cfg.Discovery.Enabled)
