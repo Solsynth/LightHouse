@@ -10,10 +10,10 @@ choices already encoded in `web/src/assets/main.css`,
 `web/src/locales/`, and the shared components — not an aspirational style.
 
 > **Shared system.** The tokens, theme CSS and the components repeated across
-> the consoles now ship as `@solsynth/ui` in
-> [`shared/ui`](../../../shared/ui). The canonical rules, component API and
-> migration map live in
-> [`shared/ui/docs/ui-guidelines.md`](../../../shared/ui/docs/ui-guidelines.md).
+> the consoles now ship as `@solsynth/island-ui` from the separate
+> `island-ui` repository (`git@protocol.solsynth.dev:SoSYS/island-ui.git`,
+> installed as a pinned Git dependency). The canonical rules, component API
+> and migration map live in that repository's `docs/ui-guidelines.md`.
 > The radius and field-height numbers in §3.1 and §5 below predate the shared
 > field implementation: the shipped stylesheet uses 16 px controls and
 > 44/40/32 px fields with FloatLand's notched outline, and the shared
@@ -784,7 +784,7 @@ same verb through the flow, and state outcomes plainly.
 
 | Concern | File |
 | --- | --- |
-| shared tokens, themes, base chrome, components | `shared/ui/` (`@solsynth/ui`) |
+| shared tokens, themes, base chrome, components | `island-ui` repository (`@solsynth/island-ui`) |
 | tokens, themes, base chrome | `web/src/assets/main.css` |
 | theme/locale persistence | `web/src/lib/prefs.ts`, `web/src/stores/ui.ts` |
 | i18n instance and helpers | `web/src/lib/i18n.ts` |
