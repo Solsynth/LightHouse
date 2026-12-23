@@ -11,7 +11,7 @@ choices already encoded in `web/src/assets/main.css`,
 
 > **Shared system.** The tokens, theme CSS and the components repeated across
 > the consoles now ship as `@solsynth/island-ui` from the separate
-> [`Solsynth/island-ui`](https://github.com/Solsynth/island-ui) repository,
+> [`Solsynth/IslandUI`](https://github.com/Solsynth/IslandUI) repository,
 > installed as a pinned Git dependency. The canonical rules, component API
 > and migration map live in that repository's `docs/ui-guidelines.md`.
 > The radius and field-height numbers in §3.1 and §5 below predate the shared
@@ -784,7 +784,7 @@ same verb through the flow, and state outcomes plainly.
 
 | Concern | File |
 | --- | --- |
-| shared tokens, themes, base chrome, components | `island-ui` repository (`@solsynth/island-ui`) |
+| shared tokens, themes, base chrome, components | `IslandUI` repository (`@solsynth/island-ui`) |
 | tokens, themes, base chrome | `web/src/assets/main.css` |
 | theme/locale persistence | `web/src/lib/prefs.ts`, `web/src/stores/ui.ts` |
 | i18n instance and helpers | `web/src/lib/i18n.ts` |

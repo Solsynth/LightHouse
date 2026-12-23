@@ -46,7 +46,7 @@ Workspace builds resolve the local `shared/` directory through `go.work`.
 
 ## Web UI
 
-The fleet's console design system is the separate [`island-ui`](../../island-ui)
+The fleet's console design system is the separate [`IslandUI`](../../IslandUI)
 repository (npm package `@solsynth/island-ui`, installed as a pinned Git
 dependency): theme tokens, base CSS and shared Vue 3 components for the web
 consoles in Lighthouse, LightBeam and FloatLand. It is not part of the Go
