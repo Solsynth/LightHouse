@@ -13,7 +13,10 @@ choices already encoded in `web/src/assets/main.css`,
 > the consoles now ship as `@solsynth/island-ui` from the separate
 > [`SoSYS/IslandUI`](https://src.solsynth.dev/SoSYS/IslandUI) repository (mirrored at [Solsynth/IslandUI](https://github.com/Solsynth/IslandUI)),
 > installed as a pinned Git dependency. The canonical rules, component API
-> and migration map live in that repository's `docs/ui-guidelines.md`.
+> and migration map live in that repository's `docs/ui-guidelines.md`,
+> whose §6 records the three layout exemplars: LightBeam's Express console
+> for large sidebar tools, this Stargate console for a minimal sheet, and
+> FloatLand for reader-facing sites.
 > The radius and field-height numbers in §3.1 and §5 below predate the shared
 > field implementation: the shipped stylesheet uses 16 px controls and
 > 44/40/32 px fields with FloatLand's notched outline, and the shared
