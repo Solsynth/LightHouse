@@ -35,6 +35,7 @@ func (d Deps) getCalendar(c *gin.Context) {
 		RegionCode:         regionOf(user),
 		IncludeNotableDays: boolQuery(c, "includeNotableDays", false),
 		Layer:              layer,
+		Location:           requesterLocation(c),
 	})
 	if err != nil {
 		internalError(c, err)
@@ -60,6 +61,7 @@ func (d Deps) getMergedCalendar(c *gin.Context) {
 		ViewerID:   currentViewer(c),
 		RegionCode: regionOf(user),
 		Layer:      layer,
+		Location:   requesterLocation(c),
 	})
 	if err != nil {
 		internalError(c, err)
@@ -238,7 +240,7 @@ func (d Deps) getGeneratedNotableDay(c *gin.Context) {
 		return
 	}
 	key := c.Param("occurrenceKey")
-	day, err := d.Notable.GetGeneratedNotableDay(c.Request.Context(), key)
+	day, err := d.Notable.GetGeneratedNotableDay(c.Request.Context(), key, requesterLocation(c))
 	if err != nil {
 		internalError(c, err)
 		return
@@ -289,7 +291,7 @@ func (d Deps) searchCalendar(c *gin.Context) {
 	offset, take := pagination(c, 50)
 
 	items, total, err := d.Service.Search(c.Request.Context(), accountID, region,
-		c.Query("query"), filterAccount, startTime, endTime, c.QueryArray("tags"), notableTag, offset, take)
+		c.Query("query"), filterAccount, startTime, endTime, c.QueryArray("tags"), notableTag, offset, take, requesterLocation(c))
 	if err != nil {
 		internalError(c, err)
 		return
@@ -308,7 +310,7 @@ func (d Deps) getCountdown(c *gin.Context) {
 	layer, _ := queryInt(c, "layer")
 
 	items, total, err := d.Service.Countdown(c.Request.Context(), user, currentViewer(c), regionOf(user),
-		boolQuery(c, "includeNotableDays", true), tag, take, offset, layer)
+		boolQuery(c, "includeNotableDays", true), tag, take, offset, layer, requesterLocation(c))
 	if err != nil {
 		internalError(c, err)
 		return
@@ -441,6 +443,7 @@ func (d Deps) getAccountCalendar(c *gin.Context) {
 		IncludeNotableDays: boolQuery(c, "includeNotableDays", false),
 		Layer:              layer,
 		ReplaceInvisible:   true,
+		Location:           requesterLocation(c),
 	})
 	if err != nil {
 		internalError(c, err)
@@ -467,6 +470,7 @@ func (d Deps) getAccountMergedCalendar(c *gin.Context) {
 		RegionCode:       regionOf(account),
 		Layer:            layer,
 		ReplaceInvisible: true,
+		Location:         requesterLocation(c),
 	})
 	if err != nil {
 		internalError(c, err)
@@ -484,7 +488,7 @@ func (d Deps) getAccountCountdown(c *gin.Context) {
 	tag, _ := parseTag(c.Query("tag"))
 	layer, _ := queryInt(c, "layer")
 	items, total, err := d.Service.Countdown(c.Request.Context(), account, currentViewer(c), regionOf(account),
-		boolQuery(c, "includeNotableDays", true), tag, take, offset, layer)
+		boolQuery(c, "includeNotableDays", true), tag, take, offset, layer, requesterLocation(c))
 	if err != nil {
 		internalError(c, err)
 		return

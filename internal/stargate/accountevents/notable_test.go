@@ -127,6 +127,58 @@ func TestGeneratePeriodDaysDynamicFestivalNames(t *testing.T) {
 	}
 }
 
+func TestGeneratedFestivalAnchoredToRequesterMidnight(t *testing.T) {
+	shanghai, err := time.LoadLocation("Asia/Shanghai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	springPattern := "01-01"
+	springKey := "SpringFestival"
+	springLocal := "春节"
+	meta, _ := json.Marshal(map[string]any{"calendar": "lunar", "priority": 1})
+	tags, _ := json.Marshal([]NotableDayTag{NotableHoliday, NotableFestival})
+	entity := &NotableDayEntity{
+		Name:              "Spring Festival",
+		LocalName:         &springLocal,
+		LocalizableKey:    &springKey,
+		StartDate:         time.Date(2024, 2, 10, 0, 0, 0, 0, time.UTC),
+		EndDate:           time.Date(2024, 2, 12, 0, 0, 0, 0, time.UTC),
+		Region:            "CN",
+		Tags:              tags,
+		Meta:              meta,
+		IsRecurring:       true,
+		RecurrencePattern: &springPattern,
+		IsPeriod:          true,
+	}
+
+	days := generatePeriodDays(entity, 2027, shanghai)
+	if len(days) != 1 {
+		t.Fatalf("expected one generated day, got %d", len(days))
+	}
+	day := days[0]
+	if got, want := day.Date.Time(), time.Date(2027, 2, 5, 16, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("SpringFestival Date = %s, want local midnight (2027-02-05T16:00:00Z)", got)
+	}
+	if got, want := notableDayEnd(day), time.Date(2027, 2, 7, 16, 0, 0, 0, time.UTC); !got.Equal(want) {
+		t.Errorf("SpringFestival End = %s, want local midnight after 2 days", got)
+	}
+	if got, want := optionalString(day.OccurrenceKey), "cn|2027-02-06|springfestival"; got != want {
+		t.Errorf("OccurrenceKey = %q, want %q", got, want)
+	}
+
+	for _, holiday := range GetGlobalHolidays(2027, "cn", shanghai) {
+		if optionalString(holiday.LocalizableKey) != "Christmas" {
+			continue
+		}
+		if got, want := holiday.Date.Time(), time.Date(2027, 12, 24, 16, 0, 0, 0, time.UTC); !got.Equal(want) {
+			t.Errorf("Christmas Date = %s, want local midnight (2027-12-24T16:00:00Z)", got)
+		}
+		if got, want := optionalString(holiday.OccurrenceKey), "cn|2027-12-25|christmas"; got != want {
+			t.Errorf("Christmas OccurrenceKey = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestCountdownFromNotableDayRespectsLocale(t *testing.T) {
 	local := "二零二七农历新年"
 	global := "2027 Lunar New Year"

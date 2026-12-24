@@ -78,6 +78,61 @@ func (s *Service) now() time.Time { return s.deps.Now().UTC() }
 
 func (s *Service) log() *slog.Logger { return s.deps.Log }
 
+// TimeZoneLocation resolves an IANA time zone name to a Location. A nil or
+// invalid name yields nil so callers fall back to UTC.
+func TimeZoneLocation(zone *string) *time.Location {
+	if zone == nil {
+		return nil
+	}
+	name := strings.TrimSpace(*zone)
+	if name == "" {
+		return nil
+	}
+	location, err := time.LoadLocation(name)
+	if err != nil {
+		return nil
+	}
+	return location
+}
+
+// requesterLocation resolves the all-day anchor zone for a calendar request:
+// the authenticated requester's profile zone when present, otherwise the
+// account's zone (public anonymous views), otherwise UTC.
+func (s *Service) requesterLocation(ctx context.Context, viewerID *uuid.UUID, account *model.Account) *time.Location {
+	if viewerID != nil {
+		if account != nil && account.Profile != nil {
+			if id, err := uuid.Parse(account.Id); err == nil && id == *viewerID {
+				if location := TimeZoneLocation(account.Profile.TimeZone); location != nil {
+					return location
+				}
+			}
+		}
+		if s.deps.Accounts != nil {
+			if profile, err := s.deps.Accounts.GetOrCreateAccountProfile(ctx, *viewerID); err == nil && profile != nil {
+				if location := TimeZoneLocation(profile.TimeZone); location != nil {
+					return location
+				}
+			}
+		}
+		return time.UTC
+	}
+	if account != nil {
+		if account.Profile != nil {
+			if location := TimeZoneLocation(account.Profile.TimeZone); location != nil {
+				return location
+			}
+		}
+		if accountID, err := uuid.Parse(account.Id); err == nil && s.deps.Accounts != nil {
+			if profile, err := s.deps.Accounts.GetOrCreateAccountProfile(ctx, accountID); err == nil && profile != nil {
+				if location := TimeZoneLocation(profile.TimeZone); location != nil {
+					return location
+				}
+			}
+		}
+	}
+	return time.UTC
+}
+
 // accountLock serializes check-ins per account. Passing the same keyed mutex
 // through the insert keeps concurrent requests from double-writing a day.
 func (s *Service) accountLock(accountID uuid.UUID) *sync.Mutex {

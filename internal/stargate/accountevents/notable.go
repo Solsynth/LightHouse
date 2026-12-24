@@ -30,8 +30,9 @@ func NewNotableService(store *Store) *NotableService { return &NotableService{st
 
 // GetNotableDays returns every notable day of the region for the year:
 // generated recurring occurrences plus the built-in global holidays.
-func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCode string, tag *NotableDayTag, maxPriority *int) ([]NotableDay, error) {
+func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCode string, tag *NotableDayTag, maxPriority *int, locations ...*time.Location) ([]NotableDay, error) {
 	regionCode = NormalizeRegionCode(regionCode)
+	location := resolvedLocation(locations...)
 	entities, err := n.store.ListNotableDaysForYear(ctx, year, regionCode, tag)
 	if err != nil {
 		return nil, err
@@ -42,9 +43,9 @@ func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCod
 		entity := &entities[i]
 		switch {
 		case entity.IsPeriod && entity.IsRecurring:
-			days = append(days, generatePeriodDays(entity, year)...)
+			days = append(days, generatePeriodDays(entity, year, location)...)
 		case entity.IsRecurring:
-			if day := generateRecurringDay(entity, year); day != nil {
+			if day := generateRecurringDay(entity, year, location); day != nil {
 				days = append(days, *day)
 			}
 		case entity.StartDate.UTC().Year() == year:
@@ -52,7 +53,7 @@ func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCod
 		}
 	}
 
-	for _, globalDay := range GetGlobalHolidays(year, regionCode) {
+	for _, globalDay := range GetGlobalHolidays(year, regionCode, location) {
 		if tag != nil && !containsTag(globalDay.Tags, *tag) {
 			continue
 		}
@@ -75,12 +76,12 @@ func (n *NotableService) GetNotableDays(ctx context.Context, year int, regionCod
 }
 
 // GetGeneratedNotableDay resolves an occurrence key back to its generated day.
-func (n *NotableService) GetGeneratedNotableDay(ctx context.Context, occurrenceKey string) (*NotableDay, error) {
+func (n *NotableService) GetGeneratedNotableDay(ctx context.Context, occurrenceKey string, locations ...*time.Location) (*NotableDay, error) {
 	regionCode, date, ok := parseOccurrenceKey(occurrenceKey)
 	if !ok {
 		return nil, nil
 	}
-	days, err := n.GetNotableDays(ctx, date.Year(), regionCode, nil, nil)
+	days, err := n.GetNotableDays(ctx, date.Year(), regionCode, nil, nil, locations...)
 	if err != nil {
 		return nil, err
 	}
@@ -122,11 +123,12 @@ func (n *NotableService) ListStoredNotableDays(ctx context.Context, year int, re
 }
 
 // SearchNotableDays filters the generated days of every year in the range.
-func (n *NotableService) SearchNotableDays(ctx context.Context, regionCode string, startTime, endTime *time.Time, query string, tag *NotableDayTag, offset, take int) ([]NotableDay, int, error) {
+func (n *NotableService) SearchNotableDays(ctx context.Context, regionCode string, startTime, endTime *time.Time, query string, tag *NotableDayTag, offset, take int, locations ...*time.Location) ([]NotableDay, int, error) {
 	regionCode = NormalizeRegionCode(regionCode)
+	location := resolvedLocation(locations...)
 	all := make([]NotableDay, 0)
-	for _, year := range searchYears(startTime, endTime) {
-		days, err := n.GetNotableDays(ctx, year, regionCode, tag, nil)
+	for _, year := range searchYears(startTime, endTime, location) {
+		days, err := n.GetNotableDays(ctx, year, regionCode, tag, nil, location)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -222,9 +224,20 @@ func BuildOccurrenceKey(regionCode string, date time.Time, sourceIdentity string
 }
 
 func attachOccurrenceKey(day NotableDay, regionCode string) NotableDay {
-	key := BuildOccurrenceKey(regionCode, day.Date.Time(), sourceIdentity(day))
+	key := BuildOccurrenceKey(regionCode, calendarDate(day), sourceIdentity(day))
 	day.OccurrenceKey = &key
 	return day
+}
+
+// calendarDate returns the all-day calendar date the occurrence belongs to,
+// independent of the UTC offset of the anchored instant.
+func calendarDate(day NotableDay) time.Time {
+	instant := day.Date.Time()
+	if day.location == nil {
+		return instant.UTC()
+	}
+	local := instant.In(day.location)
+	return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
 }
 
 func sourceIdentity(day NotableDay) string {
@@ -280,14 +293,15 @@ func storedEntityToNotableDay(entity *NotableDayEntity) NotableDay {
 	return day
 }
 
-func generateRecurringDay(entity *NotableDayEntity, year int) *NotableDay {
+func generateRecurringDay(entity *NotableDayEntity, year int, locations ...*time.Location) *NotableDay {
 	resolved, ok := resolveRecurrenceDate(entity, year)
 	if !ok {
 		return nil
 	}
+	location := resolvedLocation(locations...)
 	tags := decodeTags(entity.Tags)
 	day := NotableDay{
-		Date:           modelTime(resolved),
+		Date:           modelTime(localMidnight(resolved, location)),
 		DurationDays:   1,
 		LocalName:      firstNonNil(entity.LocalName, new(entity.Name)),
 		GlobalName:     new(entity.Name),
@@ -298,15 +312,17 @@ func generateRecurringDay(entity *NotableDayEntity, year int) *NotableDay {
 		Tags:           tags,
 	}
 	filejson.Decode(entity.Meta, &day.Meta)
+	day.location = location
 	localizeGeneratedNotableDay(&day, year)
 	return &day
 }
 
-func generatePeriodDays(entity *NotableDayEntity, year int) []NotableDay {
+func generatePeriodDays(entity *NotableDayEntity, year int, locations ...*time.Location) []NotableDay {
 	festival, ok := resolveRecurrenceDate(entity, year)
 	if !ok {
 		return nil
 	}
+	location := resolvedLocation(locations...)
 	referenceYear := entity.StartDate.UTC().Year()
 	referenceFestival, ok := resolveRecurrenceDate(entity, referenceYear)
 	if !ok {
@@ -327,7 +343,7 @@ func generatePeriodDays(entity *NotableDayEntity, year int) []NotableDay {
 	}
 	isHoliday := containsTag(decodeTags(entity.Tags), NotableHoliday)
 	day := NotableDay{
-		Date:           modelTime(adjustedStart),
+		Date:           modelTime(localMidnight(adjustedStart, location)),
 		DurationDays:   durationDays,
 		LocalName:      firstNonNil(entity.LocalName, new(entity.Name)),
 		GlobalName:     new(entity.Name),
@@ -341,6 +357,7 @@ func generatePeriodDays(entity *NotableDayEntity, year int) []NotableDay {
 	if isHoliday {
 		day.Holidays = []NotableHolidayType{HolidayPublic}
 	}
+	day.location = location
 	localizeGeneratedNotableDay(&day, year)
 	return []NotableDay{attachOccurrenceKey(day, entity.Region)}
 }
@@ -352,7 +369,28 @@ func notableDayEnd(day NotableDay) time.Time {
 	if durationDays < 1 {
 		durationDays = 1
 	}
+	if day.location != nil {
+		start = start.In(day.location)
+		return start.AddDate(0, 0, durationDays).UTC()
+	}
 	return start.AddDate(0, 0, durationDays)
+}
+
+// resolvedLocation picks the explicit requester location, defaulting to UTC
+// like the service's other all-day calculations.
+func resolvedLocation(locations ...*time.Location) *time.Location {
+	if len(locations) > 0 && locations[0] != nil {
+		return locations[0]
+	}
+	return time.UTC
+}
+
+// localMidnight anchors a calendar date to 00:00 in the requester's zone.
+func localMidnight(date time.Time, location *time.Location) time.Time {
+	if location == nil {
+		location = time.UTC
+	}
+	return time.Date(date.Year(), date.Month(), date.Day(), 0, 0, 0, 0, location)
 }
 
 // resolveRecurrenceDate resolves "MM-DD" against the requested year.
@@ -448,39 +486,43 @@ func resolveLunarDate(year, lunarMonth, lunarDay int) (time.Time, bool) {
 }
 
 // GetGlobalHolidays mirrors NotableDaysService.GetGlobalHolidays.
-func GetGlobalHolidays(year int, regionCode string) []NotableDay {
+func GetGlobalHolidays(year int, regionCode string, locations ...*time.Location) []NotableDay {
+	location := resolvedLocation(locations...)
 	global := make([]NotableDay, 0, 3)
 
 	newYear := NotableDay{
-		Date:           modelTime(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC)),
+		Date:           modelTime(localMidnight(time.Date(year, 1, 1, 0, 0, 0, 0, time.UTC), location)),
 		LocalName:      new("New Year's Day"),
 		GlobalName:     new("New Year's Day"),
 		LocalizableKey: new("NewYear"),
 		Holidays:       []NotableHolidayType{HolidayPublic},
 		Tags:           []NotableDayTag{NotableHoliday},
+		location:       location,
 	}
 	localizeGeneratedNotableDay(&newYear, year)
 	global = append(global, attachOccurrenceKey(newYear, regionCode))
 
 	christmas := NotableDay{
-		Date:           modelTime(time.Date(year, 12, 25, 0, 0, 0, 0, time.UTC)),
+		Date:           modelTime(localMidnight(time.Date(year, 12, 25, 0, 0, 0, 0, time.UTC), location)),
 		LocalName:      new("Christmas"),
 		GlobalName:     new("Christmas"),
 		LocalizableKey: new("Christmas"),
 		Holidays:       []NotableHolidayType{HolidayPublic},
 		Tags:           []NotableDayTag{NotableHoliday},
+		location:       location,
 	}
 	localizeGeneratedNotableDay(&christmas, year)
 	global = append(global, attachOccurrenceKey(christmas, regionCode))
 
 	anniversary := year - 2024
 	global = append(global, attachOccurrenceKey(NotableDay{
-		Date:           modelTime(time.Date(year, 3, 16, 0, 0, 0, 0, time.UTC)),
+		Date:           modelTime(localMidnight(time.Date(year, 3, 16, 0, 0, 0, 0, time.UTC), location)),
 		LocalName:      new(fmt.Sprintf("Solar Network %d 周年", anniversary)),
 		GlobalName:     new(fmt.Sprintf("Solar Network %dth anniversary", anniversary)),
 		LocalizableKey: new("Anniversary"),
 		Holidays:       []NotableHolidayType{},
 		Tags:           []NotableDayTag{NotableAnniversary},
+		location:       location,
 	}, regionCode))
 	return global
 }
@@ -530,7 +572,10 @@ func localizeGeneratedNotableDay(day *NotableDay, year int) {
 	}
 }
 
-func searchYears(startTime, endTime *time.Time) []int {
+func searchYears(startTime, endTime *time.Time, location *time.Location) []int {
+	if location == nil {
+		location = time.UTC
+	}
 	if startTime != nil || endTime != nil {
 		start := startTime
 		end := endTime
@@ -540,7 +585,7 @@ func searchYears(startTime, endTime *time.Time) []int {
 		if end == nil {
 			end = startTime
 		}
-		first, last := start.UTC().Year(), end.UTC().Year()
+		first, last := start.In(location).Year(), end.In(location).Year()
 		if last < first {
 			first, last = last, first
 		}
@@ -550,7 +595,7 @@ func searchYears(startTime, endTime *time.Time) []int {
 		}
 		return years
 	}
-	current := time.Now().UTC().Year()
+	current := time.Now().In(location).Year()
 	return []int{current, current + 1}
 }
 

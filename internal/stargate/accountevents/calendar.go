@@ -44,6 +44,10 @@ type CalendarOptions struct {
 	IncludeNotableDays bool
 	Layer              *int
 	ReplaceInvisible   bool
+	// Location anchors generated notable-day occurrences to local midnight.
+	// Nil resolves the requester's profile time zone (falling back to the
+	// account's, then UTC).
+	Location *time.Location
 }
 
 // ─────────────────────────── calendar aggregation ───────────────────────────
@@ -58,6 +62,10 @@ func (s *Service) Calendar(ctx context.Context, account *model.Account, opts Cal
 	year, month := opts.Year, opts.Month
 	if year == 0 {
 		year = s.now().Year()
+	}
+	location := opts.Location
+	if location == nil {
+		location = s.requesterLocation(ctx, opts.ViewerID, account)
 	}
 	startOfMonth := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
 	endOfMonth := startOfMonth.AddDate(0, 1, 0)
@@ -161,15 +169,15 @@ func (s *Service) Calendar(ctx context.Context, account *model.Account, opts Cal
 
 	notableByDate := make(map[string][]NotableDay)
 	if opts.IncludeNotableDays && strings.TrimSpace(opts.RegionCode) != "" && s.deps.Notable != nil {
-		days, err := s.deps.Notable.GetNotableDays(ctx, year, opts.RegionCode, nil, opts.Layer)
+		days, err := s.deps.Notable.GetNotableDays(ctx, year, opts.RegionCode, nil, opts.Layer, location)
 		if err != nil {
 			return nil, err
 		}
-		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, location)
 		monthEnd := monthStart.AddDate(0, 1, 0)
 		for _, day := range days {
-			start := day.Date.Time().UTC()
-			end := notableDayEnd(day).UTC()
+			start := day.Date.Time().In(location)
+			end := notableDayEnd(day).In(location)
 			if !start.Before(monthEnd) || !end.After(monthStart) {
 				continue
 			}
@@ -219,6 +227,10 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 	if year == 0 {
 		year = s.now().Year()
 	}
+	location := opts.Location
+	if location == nil {
+		location = s.requesterLocation(ctx, opts.ViewerID, account)
+	}
 	baseOpts := opts
 	baseOpts.IncludeNotableDays = false
 	calendar, err := s.Calendar(ctx, account, baseOpts)
@@ -228,15 +240,15 @@ func (s *Service) MergedCalendar(ctx context.Context, account *model.Account, op
 
 	notableDays := make([]NotableDay, 0)
 	if strings.TrimSpace(opts.RegionCode) != "" && s.deps.Notable != nil {
-		days, err := s.deps.Notable.GetNotableDays(ctx, year, opts.RegionCode, nil, opts.Layer)
+		days, err := s.deps.Notable.GetNotableDays(ctx, year, opts.RegionCode, nil, opts.Layer, location)
 		if err != nil {
 			return nil, err
 		}
-		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, time.UTC)
+		monthStart := time.Date(year, time.Month(month), 1, 0, 0, 0, 0, location)
 		monthEnd := monthStart.AddDate(0, 1, 0)
 		for _, day := range days {
-			start := day.Date.Time().UTC()
-			end := notableDayEnd(day).UTC()
+			start := day.Date.Time().In(location)
+			end := notableDayEnd(day).In(location)
 			if start.Before(monthEnd) && end.After(monthStart) {
 				notableDays = append(notableDays, day)
 			}
@@ -654,7 +666,7 @@ func (s *Service) Subscribers(ctx context.Context, targetID uuid.UUID) ([]uuid.U
 // ─────────────────────────── countdown ───────────────────────────
 
 // Countdown mirrors GetCountdownEventsAsync.
-func (s *Service) Countdown(ctx context.Context, account *model.Account, viewerID *uuid.UUID, regionCode string, includeNotableDays bool, tag *NotableDayTag, take, offset int, layer *int) ([]EventCountdownItem, int, error) {
+func (s *Service) Countdown(ctx context.Context, account *model.Account, viewerID *uuid.UUID, regionCode string, includeNotableDays bool, tag *NotableDayTag, take, offset int, layer *int, locations ...*time.Location) ([]EventCountdownItem, int, error) {
 	accountID, err := uuid.Parse(account.Id)
 	if err != nil {
 		return nil, 0, err
@@ -721,9 +733,16 @@ func (s *Service) Countdown(ctx context.Context, account *model.Account, viewerI
 
 	if includeNotableDays && strings.TrimSpace(regionCode) != "" && s.deps.Notable != nil {
 		chinese := account != nil && isChineseLanguage(account.Language)
-		currentYear := now.Year()
+		var location *time.Location
+		if len(locations) > 0 {
+			location = locations[0]
+		}
+		if location == nil {
+			location = s.requesterLocation(ctx, viewerID, account)
+		}
+		currentYear := now.In(location).Year()
 		for _, year := range []int{currentYear - 1, currentYear, currentYear + 1, currentYear + 2} {
-			days, err := s.deps.Notable.GetNotableDays(ctx, year, regionCode, tag, layer)
+			days, err := s.deps.Notable.GetNotableDays(ctx, year, regionCode, tag, layer, location)
 			if err != nil {
 				return nil, 0, err
 			}
@@ -821,14 +840,21 @@ func notableDayTitle(day NotableDay, chinese bool) string {
 
 // Search mirrors SearchCalendarAsync: accessible user events merged with
 // notable days, ordered by start time.
-func (s *Service) Search(ctx context.Context, viewerID uuid.UUID, regionCode string, query string, accountID *uuid.UUID, startTime, endTime *time.Time, tags []string, notableTag *NotableDayTag, offset, take int) ([]CalendarSearchResultItem, int, error) {
+func (s *Service) Search(ctx context.Context, viewerID uuid.UUID, regionCode string, query string, accountID *uuid.UUID, startTime, endTime *time.Time, tags []string, notableTag *NotableDayTag, offset, take int, locations ...*time.Location) ([]CalendarSearchResultItem, int, error) {
 	events, _, err := s.AccessibleEvents(ctx, viewerID, accountID, startTime, endTime, query, tags, 0, math.MaxInt32)
 	if err != nil {
 		return nil, 0, err
 	}
 	notableDays := make([]NotableDay, 0)
 	if s.deps.Notable != nil {
-		notableDays, _, err = s.deps.Notable.SearchNotableDays(ctx, regionCode, startTime, endTime, query, notableTag, 0, math.MaxInt32)
+		var location *time.Location
+		if len(locations) > 0 {
+			location = locations[0]
+		}
+		if location == nil {
+			location = s.requesterLocation(ctx, &viewerID, nil)
+		}
+		notableDays, _, err = s.deps.Notable.SearchNotableDays(ctx, regionCode, startTime, endTime, query, notableTag, 0, math.MaxInt32, location)
 		if err != nil {
 			return nil, 0, err
 		}

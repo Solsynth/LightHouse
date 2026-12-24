@@ -112,6 +112,17 @@ func requireCurrentUser(c *gin.Context) *model.Account {
 	return user
 }
 
+// requesterLocation resolves the authenticated requester's profile time zone.
+// Nil (anonymous or no time zone) lets the service fall back to the account's
+// zone or UTC.
+func requesterLocation(c *gin.Context) *time.Location {
+	user := middleware.CurrentUser(c.Request.Context())
+	if user == nil || user.Profile == nil {
+		return nil
+	}
+	return accountevents.TimeZoneLocation(user.Profile.TimeZone)
+}
+
 func currentViewer(c *gin.Context) *uuid.UUID {
 	user := middleware.CurrentUser(c.Request.Context())
 	if user == nil {

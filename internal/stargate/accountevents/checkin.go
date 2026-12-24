@@ -337,10 +337,11 @@ func (s *Service) buildFortuneContext(
 			region = "cn"
 		}
 		chinese := isChineseLanguage(account.Language)
-		dayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, time.UTC)
-		dayEnd := dayStart.Add(24 * time.Hour)
-		upcomingEnd := dayStart.Add(checkInFortuneUpcomingDays * 24 * time.Hour)
-		if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayStart, &dayEnd, "", nil, 0, checkInFortuneNotableTake); err == nil {
+		localDayStart := time.Date(localNow.Year(), localNow.Month(), localNow.Day(), 0, 0, 0, 0, location)
+		dayStart := localDayStart.UTC()
+		dayEnd := localDayStart.AddDate(0, 0, 1).UTC()
+		upcomingEnd := localDayStart.AddDate(0, 0, checkInFortuneUpcomingDays).UTC()
+		if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayStart, &dayEnd, "", nil, 0, checkInFortuneNotableTake, location); err == nil {
 			// The built-in global festival presets share the day with
 			// region-seeded rows and used to be crowded out of the capped
 			// list; presets take the first slots so they always surface.
@@ -369,11 +370,11 @@ func (s *Service) buildFortuneContext(
 		// lookahead window (regional day or global preset) fills the single
 		// upcoming slot.
 		if len(fortuneCtx.UpcomingEvents) == 0 {
-			if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayEnd, &upcomingEnd, "", nil, 0, 1); err == nil && len(notable) > 0 {
+			if notable, _, err := s.deps.Notable.SearchNotableDays(ctx, region, &dayEnd, &upcomingEnd, "", nil, 0, 1, location); err == nil && len(notable) > 0 {
 				next := notable[0]
 				if name := notableDayName(next, chinese); name != "" && !slices.Contains(fortuneCtx.NotableDays, name) {
 					fortuneCtx.UpcomingEvents = append(fortuneCtx.UpcomingEvents,
-						formatUpcomingEvent(name, next.Date.Time(), dayStart, location, chinese))
+						formatUpcomingEvent(name, next.Date.Time(), localDayStart, location, chinese))
 				}
 			}
 		}
@@ -448,8 +449,14 @@ func notableDayName(day NotableDay, chinese bool) string {
 // formatUpcomingEvent renders the countdown on the local calendar: an event
 // tomorrow reads as "in 1d" / "（1天后）".
 func formatUpcomingEvent(title string, start, dayStart time.Time, location *time.Location, chinese bool) string {
-	local := start.In(location)
-	days := int(time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC).Sub(dayStart).Hours() / 24)
+	if location == nil {
+		location = time.UTC
+	}
+	localDate := func(value time.Time) time.Time {
+		local := value.In(location)
+		return time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, time.UTC)
+	}
+	days := int(localDate(start).Sub(localDate(dayStart)).Hours() / 24)
 	if days < 1 {
 		days = 1
 	}

@@ -2,6 +2,7 @@ package accountevents
 
 import (
 	"encoding/json"
+	"time"
 
 	"src.solsynth.dev/sosys/stargate/model"
 )
@@ -191,6 +192,11 @@ type NotableDay struct {
 	OccurrenceKey  *string              `json:"occurrence_key,omitempty"`
 	Holidays       []NotableHolidayType `json:"holidays"`
 	Tags           []NotableDayTag      `json:"tags"`
+
+	// location is the requester timezone the generated occurrence is anchored
+	// to; its all-day boundaries are local midnights in this zone. Nil means
+	// UTC (stored rows and legacy callers).
+	location *time.Location
 }
 
 // StoredNotableDay is the raw `notable_days` row served by /api/notable-days
