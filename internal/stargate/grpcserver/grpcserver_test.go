@@ -56,6 +56,36 @@ func TestGetCapabilitiesRegistry(t *testing.T) {
 	}
 }
 
+func TestGetCapabilitiesIncludesEnabledModuleCapabilities(t *testing.T) {
+	svc := &dyCapabilitiesService{
+		capabilities: []string{"auth", "affiliations", "tickets"},
+	}
+	resp, err := svc.GetCapabilities(context.Background(), &emptypb.Empty{})
+	if err != nil {
+		t.Fatalf("GetCapabilities: %v", err)
+	}
+	byName := map[string]*gen.DyCapabilityState{}
+	for _, c := range resp.Capabilities {
+		byName[c.Name] = c
+	}
+	for _, want := range []string{"auth", "affiliations", "tickets"} {
+		state, ok := byName[want]
+		if !ok {
+			t.Errorf("capability %q missing from response", want)
+			continue
+		}
+		if !state.Enabled || state.Revision != 1 {
+			t.Errorf("capability %q = enabled:%v revision:%d, want enabled:true revision:1",
+				want, state.Enabled, state.Revision)
+		}
+	}
+	for _, unwanted := range []string{"auth.challenge", "e2ee", "friends"} {
+		if _, ok := byName[unwanted]; ok {
+			t.Errorf("disabled/unlisted capability %q leaked into response", unwanted)
+		}
+	}
+}
+
 // --- permission evaluation helpers ---
 
 func TestWildcardMatch(t *testing.T) {

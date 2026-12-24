@@ -101,6 +101,12 @@ func capabilityEnumByName(name string) gen.DyCapability {
 // grouped by capability name; each group reports the max revision, enabled
 // when it has features, experimental when ALL of its features are
 // experimental. api_revision is the highest revision across groups.
+//
+// When the module registry supplies the enabled set, every enabled module
+// capability is reported: names in the static registry keep their metadata,
+// and capabilities declared only by modules (for example purchases'
+// "affiliations") are appended at revision 1. Blade's /meta aggregator then
+// exposes the full capability set to clients.
 func (s *dyCapabilitiesService) GetCapabilities(ctx context.Context, req *emptypb.Empty) (*gen.DyCapabilitiesResponse, error) {
 	response := &gen.DyCapabilitiesResponse{MinimumRevision: 0}
 
@@ -132,6 +138,24 @@ func (s *dyCapabilitiesService) GetCapabilities(ctx context.Context, req *emptyp
 		}
 		if !f.experimental {
 			state.Experimental = false
+		}
+	}
+
+	if len(allowed) > 0 {
+		for _, name := range s.capabilities {
+			if name == "" {
+				continue
+			}
+			if _, ok := index[name]; ok {
+				continue
+			}
+			response.Capabilities = append(response.Capabilities, &gen.DyCapabilityState{
+				Capability: capabilityEnumByName(name),
+				Name:       name,
+				Enabled:    true,
+				Revision:   1,
+			})
+			index[name] = len(response.Capabilities) - 1
 		}
 	}
 
