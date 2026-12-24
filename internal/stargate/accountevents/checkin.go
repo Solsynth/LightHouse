@@ -478,11 +478,6 @@ func (s *Service) isBirthday(ctx context.Context, accountID uuid.UUID, now time.
 	if profile.Birthday == nil {
 		return false
 	}
-	// The birthday is the calendar date shown on the profile (models.Time
-	// serializes as UTC, and the web UI renders that UTC date); only "today"
-	// is resolved in the preferred zone. Shifting the stored instant into the
-	// zone would move the birthday a day for negative offsets.
-	birthday := profile.Birthday.Time().UTC()
 	location := time.UTC
 	if profile.TimeZone != nil {
 		if loaded, err := time.LoadLocation(*profile.TimeZone); err == nil {
@@ -491,6 +486,10 @@ func (s *Service) isBirthday(ctx context.Context, accountID uuid.UUID, now time.
 			s.log().Warn("invalid profile time zone", "account", accountID, "zone", *profile.TimeZone, "error", err)
 		}
 	}
+	// The birthday is stored as a UTC instant; converting it back to the
+	// account's zone restores the calendar date the user entered. Comparing
+	// the UTC date against local "today" fires a day early east of UTC.
+	birthday := profile.Birthday.Time().In(location)
 	localNow := now.In(location)
 	return birthday.Month() == localNow.Month() && birthday.Day() == localNow.Day()
 }

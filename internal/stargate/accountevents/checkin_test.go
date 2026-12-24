@@ -79,12 +79,10 @@ func (s profileStub) ListActivitiesForTimeline(ctx context.Context, id uuid.UUID
 }
 
 // TestIsBirthdayRespectsPreferredTimeZone pins the birthday detection to the
-// profile-displayed calendar date (models.Time serializes as UTC) compared
-// against "today" resolved in the account's preferred zone: a May 5 birthday
-// must fire on May 5 local, including for western-hemisphere zones where
-// shifting the stored UTC instant into the zone moves it to May 4.
+// calendar date in the account's preferred zone: a May 5 birthday stored as
+// the UTC instant of local midnight must fire on May 5 local, not May 4 UTC.
 func TestIsBirthdayRespectsPreferredTimeZone(t *testing.T) {
-	birthday := model.NewTime(time.Date(2000, 5, 5, 0, 0, 0, 0, time.UTC))
+	birthday := model.NewTime(time.Date(2000, 5, 5, 4, 0, 0, 0, time.UTC)) // May 5 00:00 EDT
 	zone := "America/New_York"
 	service := NewService(Deps{
 		Accounts: profileStub{profile: &model.Profile{Birthday: birthday, TimeZone: &zone}},
@@ -114,9 +112,9 @@ func TestIsBirthdayRespectsPreferredTimeZone(t *testing.T) {
 
 // TestIsBirthdayFiresAfterLocalMidnight checks the eastern-hemisphere side:
 // the detection must fire once the preferred zone crosses into the birthday
-// date, not before.
+// date, not before. A May 5 birthday entered in CST is stored as May 4 16:00Z.
 func TestIsBirthdayFiresAfterLocalMidnight(t *testing.T) {
-	birthday := model.NewTime(time.Date(2000, 5, 5, 0, 0, 0, 0, time.UTC))
+	birthday := model.NewTime(time.Date(2000, 5, 4, 16, 0, 0, 0, time.UTC)) // May 5 00:00 CST
 	zone := "Asia/Shanghai"
 	service := NewService(Deps{
 		Accounts: profileStub{profile: &model.Profile{Birthday: birthday, TimeZone: &zone}},
