@@ -11,7 +11,7 @@ choices already encoded in `web/src/assets/main.css`,
 
 > **Shared system.** The tokens, theme CSS and the components repeated across
 > the consoles now ship as `@solsynth/island-ui` from the separate
-> [`Solsynth/IslandUI`](https://github.com/Solsynth/IslandUI) repository,
+> [`SoSYS/IslandUI`](https://src.solsynth.dev/SoSYS/IslandUI) repository (mirrored at [Solsynth/IslandUI](https://github.com/Solsynth/IslandUI)),
 > installed as a pinned Git dependency. The canonical rules, component API
 > and migration map live in that repository's `docs/ui-guidelines.md`.
 > The radius and field-height numbers in §3.1 and §5 below predate the shared
