@@ -98,6 +98,11 @@ contract `proto.DyInvoiceService` on Stargate instead of HTTP Basic:
   and `items` (`description`, `amount`). It is idempotent by
   `(app_id, account_id, reference)` and reports insufficient funds as
   `payment_error = "insufficient_funds"` without failing the call.
+- `SyncInvoice(DySyncInvoiceRequest) returns (DyInvoiceResponse)` creates an
+  invoice or updates the open one in place for the same
+  `(app_id, account_id, reference)`. It accepts the same item, description,
+  due-date, and metadata fields without charging; a paid or void invoice is
+  returned unchanged so the issuer can reconcile its local state.
 - `ChargeInvoice(DyChargeInvoiceRequest) returns (DyInvoiceResponse)` accepts
   `app_id` and `invoice_id`, retries an open invoice, and returns the paid view
   for an already-paid invoice.
@@ -174,9 +179,11 @@ Status values:
 | `void` | Cancelled by the issuer, or an expired order (invoices do not expire at `due_at`; see below) |
 | `refunded` | A paid order with its transaction reversed (no public refund route is exposed for invoices) |
 
-`due_at` is informational. Invoices do not expire when `due_at` passes, and
-the background order-expiration job and the payment path ignore the internal
-expiry column for invoice rows.
+`due_at` is informational to Stargate. Invoices do not expire when `due_at`
+passes, and the background order-expiration job and the payment path ignore the
+internal expiry column for invoice rows. The issuing app decides when to
+attempt collection at the due date (Persona's daily pass calls `ChargeInvoice`),
+so an unpaid invoice remains open until the user pays or the issuer settles it.
 
 ## Idempotency and concurrency
 

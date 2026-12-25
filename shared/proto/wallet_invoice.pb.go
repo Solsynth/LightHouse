@@ -187,6 +187,106 @@ func (x *DyCreateInvoiceRequest) GetItems() []*DyInvoiceItem {
 	return nil
 }
 
+type DySyncInvoiceRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
+	AccountId     string                 `protobuf:"bytes,2,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Reference     string                 `protobuf:"bytes,3,opt,name=reference,proto3" json:"reference,omitempty"`
+	Currency      string                 `protobuf:"bytes,4,opt,name=currency,proto3" json:"currency,omitempty"`
+	Description   *string                `protobuf:"bytes,5,opt,name=description,proto3,oneof" json:"description,omitempty"`
+	DueAt         *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=due_at,json=dueAt,proto3,oneof" json:"due_at,omitempty"`
+	Metadata      []byte                 `protobuf:"bytes,7,opt,name=metadata,proto3,oneof" json:"metadata,omitempty"`
+	Items         []*DyInvoiceItem       `protobuf:"bytes,8,rep,name=items,proto3" json:"items,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DySyncInvoiceRequest) Reset() {
+	*x = DySyncInvoiceRequest{}
+	mi := &file_wallet_invoice_proto_msgTypes[2]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DySyncInvoiceRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DySyncInvoiceRequest) ProtoMessage() {}
+
+func (x *DySyncInvoiceRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_wallet_invoice_proto_msgTypes[2]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DySyncInvoiceRequest.ProtoReflect.Descriptor instead.
+func (*DySyncInvoiceRequest) Descriptor() ([]byte, []int) {
+	return file_wallet_invoice_proto_rawDescGZIP(), []int{2}
+}
+
+func (x *DySyncInvoiceRequest) GetAppId() string {
+	if x != nil {
+		return x.AppId
+	}
+	return ""
+}
+
+func (x *DySyncInvoiceRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DySyncInvoiceRequest) GetReference() string {
+	if x != nil {
+		return x.Reference
+	}
+	return ""
+}
+
+func (x *DySyncInvoiceRequest) GetCurrency() string {
+	if x != nil {
+		return x.Currency
+	}
+	return ""
+}
+
+func (x *DySyncInvoiceRequest) GetDescription() string {
+	if x != nil && x.Description != nil {
+		return *x.Description
+	}
+	return ""
+}
+
+func (x *DySyncInvoiceRequest) GetDueAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.DueAt
+	}
+	return nil
+}
+
+func (x *DySyncInvoiceRequest) GetMetadata() []byte {
+	if x != nil {
+		return x.Metadata
+	}
+	return nil
+}
+
+func (x *DySyncInvoiceRequest) GetItems() []*DyInvoiceItem {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
 type DyChargeInvoiceRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AppId         string                 `protobuf:"bytes,1,opt,name=app_id,json=appId,proto3" json:"app_id,omitempty"`
@@ -197,7 +297,7 @@ type DyChargeInvoiceRequest struct {
 
 func (x *DyChargeInvoiceRequest) Reset() {
 	*x = DyChargeInvoiceRequest{}
-	mi := &file_wallet_invoice_proto_msgTypes[2]
+	mi := &file_wallet_invoice_proto_msgTypes[3]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -209,7 +309,7 @@ func (x *DyChargeInvoiceRequest) String() string {
 func (*DyChargeInvoiceRequest) ProtoMessage() {}
 
 func (x *DyChargeInvoiceRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_invoice_proto_msgTypes[2]
+	mi := &file_wallet_invoice_proto_msgTypes[3]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -222,7 +322,7 @@ func (x *DyChargeInvoiceRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyChargeInvoiceRequest.ProtoReflect.Descriptor instead.
 func (*DyChargeInvoiceRequest) Descriptor() ([]byte, []int) {
-	return file_wallet_invoice_proto_rawDescGZIP(), []int{2}
+	return file_wallet_invoice_proto_rawDescGZIP(), []int{3}
 }
 
 func (x *DyChargeInvoiceRequest) GetAppId() string {
@@ -263,7 +363,7 @@ type DyInvoice struct {
 
 func (x *DyInvoice) Reset() {
 	*x = DyInvoice{}
-	mi := &file_wallet_invoice_proto_msgTypes[3]
+	mi := &file_wallet_invoice_proto_msgTypes[4]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -275,7 +375,7 @@ func (x *DyInvoice) String() string {
 func (*DyInvoice) ProtoMessage() {}
 
 func (x *DyInvoice) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_invoice_proto_msgTypes[3]
+	mi := &file_wallet_invoice_proto_msgTypes[4]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -288,7 +388,7 @@ func (x *DyInvoice) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyInvoice.ProtoReflect.Descriptor instead.
 func (*DyInvoice) Descriptor() ([]byte, []int) {
-	return file_wallet_invoice_proto_rawDescGZIP(), []int{3}
+	return file_wallet_invoice_proto_rawDescGZIP(), []int{4}
 }
 
 func (x *DyInvoice) GetId() string {
@@ -414,7 +514,7 @@ type DyInvoiceResponse struct {
 
 func (x *DyInvoiceResponse) Reset() {
 	*x = DyInvoiceResponse{}
-	mi := &file_wallet_invoice_proto_msgTypes[4]
+	mi := &file_wallet_invoice_proto_msgTypes[5]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -426,7 +526,7 @@ func (x *DyInvoiceResponse) String() string {
 func (*DyInvoiceResponse) ProtoMessage() {}
 
 func (x *DyInvoiceResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_wallet_invoice_proto_msgTypes[4]
+	mi := &file_wallet_invoice_proto_msgTypes[5]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -439,7 +539,7 @@ func (x *DyInvoiceResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyInvoiceResponse.ProtoReflect.Descriptor instead.
 func (*DyInvoiceResponse) Descriptor() ([]byte, []int) {
-	return file_wallet_invoice_proto_rawDescGZIP(), []int{4}
+	return file_wallet_invoice_proto_rawDescGZIP(), []int{5}
 }
 
 func (x *DyInvoiceResponse) GetInvoice() *DyInvoice {
@@ -485,6 +585,19 @@ const file_wallet_invoice_proto_rawDesc = "" +
 	"\x05items\x18\t \x03(\v2\x14.proto.DyInvoiceItemR\x05itemsB\x0e\n" +
 	"\f_descriptionB\t\n" +
 	"\a_due_atB\v\n" +
+	"\t_metadata\"\xda\x02\n" +
+	"\x14DySyncInvoiceRequest\x12\x15\n" +
+	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x02 \x01(\tR\taccountId\x12\x1c\n" +
+	"\treference\x18\x03 \x01(\tR\treference\x12\x1a\n" +
+	"\bcurrency\x18\x04 \x01(\tR\bcurrency\x12%\n" +
+	"\vdescription\x18\x05 \x01(\tH\x00R\vdescription\x88\x01\x01\x126\n" +
+	"\x06due_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampH\x01R\x05dueAt\x88\x01\x01\x12\x1f\n" +
+	"\bmetadata\x18\a \x01(\fH\x02R\bmetadata\x88\x01\x01\x12*\n" +
+	"\x05items\x18\b \x03(\v2\x14.proto.DyInvoiceItemR\x05itemsB\x0e\n" +
+	"\f_descriptionB\t\n" +
+	"\a_due_atB\v\n" +
 	"\t_metadata\"N\n" +
 	"\x16DyChargeInvoiceRequest\x12\x15\n" +
 	"\x06app_id\x18\x01 \x01(\tR\x05appId\x12\x1d\n" +
@@ -520,9 +633,10 @@ const file_wallet_invoice_proto_rawDesc = "" +
 	"\ainvoice\x18\x01 \x01(\v2\x10.proto.DyInvoiceR\ainvoice\x12(\n" +
 	"\rpayment_error\x18\x02 \x01(\tH\x00R\fpaymentError\x88\x01\x01\x12\x18\n" +
 	"\acreated\x18\x03 \x01(\bR\acreatedB\x10\n" +
-	"\x0e_payment_error2\xa6\x01\n" +
+	"\x0e_payment_error2\xec\x01\n" +
 	"\x10DyInvoiceService\x12H\n" +
-	"\rCreateInvoice\x12\x1d.proto.DyCreateInvoiceRequest\x1a\x18.proto.DyInvoiceResponse\x12H\n" +
+	"\rCreateInvoice\x12\x1d.proto.DyCreateInvoiceRequest\x1a\x18.proto.DyInvoiceResponse\x12D\n" +
+	"\vSyncInvoice\x12\x1b.proto.DySyncInvoiceRequest\x1a\x18.proto.DyInvoiceResponse\x12H\n" +
 	"\rChargeInvoice\x12\x1d.proto.DyChargeInvoiceRequest\x1a\x18.proto.DyInvoiceResponseB6Z4src.solsynth.dev/sosys/lighthouse/shared/proto;protob\x06proto3"
 
 var (
@@ -537,32 +651,37 @@ func file_wallet_invoice_proto_rawDescGZIP() []byte {
 	return file_wallet_invoice_proto_rawDescData
 }
 
-var file_wallet_invoice_proto_msgTypes = make([]protoimpl.MessageInfo, 5)
+var file_wallet_invoice_proto_msgTypes = make([]protoimpl.MessageInfo, 6)
 var file_wallet_invoice_proto_goTypes = []any{
 	(*DyInvoiceItem)(nil),          // 0: proto.DyInvoiceItem
 	(*DyCreateInvoiceRequest)(nil), // 1: proto.DyCreateInvoiceRequest
-	(*DyChargeInvoiceRequest)(nil), // 2: proto.DyChargeInvoiceRequest
-	(*DyInvoice)(nil),              // 3: proto.DyInvoice
-	(*DyInvoiceResponse)(nil),      // 4: proto.DyInvoiceResponse
-	(*timestamppb.Timestamp)(nil),  // 5: google.protobuf.Timestamp
+	(*DySyncInvoiceRequest)(nil),   // 2: proto.DySyncInvoiceRequest
+	(*DyChargeInvoiceRequest)(nil), // 3: proto.DyChargeInvoiceRequest
+	(*DyInvoice)(nil),              // 4: proto.DyInvoice
+	(*DyInvoiceResponse)(nil),      // 5: proto.DyInvoiceResponse
+	(*timestamppb.Timestamp)(nil),  // 6: google.protobuf.Timestamp
 }
 var file_wallet_invoice_proto_depIdxs = []int32{
-	5, // 0: proto.DyCreateInvoiceRequest.due_at:type_name -> google.protobuf.Timestamp
-	0, // 1: proto.DyCreateInvoiceRequest.items:type_name -> proto.DyInvoiceItem
-	0, // 2: proto.DyInvoice.items:type_name -> proto.DyInvoiceItem
-	5, // 3: proto.DyInvoice.due_at:type_name -> google.protobuf.Timestamp
-	5, // 4: proto.DyInvoice.created_at:type_name -> google.protobuf.Timestamp
-	5, // 5: proto.DyInvoice.updated_at:type_name -> google.protobuf.Timestamp
-	3, // 6: proto.DyInvoiceResponse.invoice:type_name -> proto.DyInvoice
-	1, // 7: proto.DyInvoiceService.CreateInvoice:input_type -> proto.DyCreateInvoiceRequest
-	2, // 8: proto.DyInvoiceService.ChargeInvoice:input_type -> proto.DyChargeInvoiceRequest
-	4, // 9: proto.DyInvoiceService.CreateInvoice:output_type -> proto.DyInvoiceResponse
-	4, // 10: proto.DyInvoiceService.ChargeInvoice:output_type -> proto.DyInvoiceResponse
-	9, // [9:11] is the sub-list for method output_type
-	7, // [7:9] is the sub-list for method input_type
-	7, // [7:7] is the sub-list for extension type_name
-	7, // [7:7] is the sub-list for extension extendee
-	0, // [0:7] is the sub-list for field type_name
+	6,  // 0: proto.DyCreateInvoiceRequest.due_at:type_name -> google.protobuf.Timestamp
+	0,  // 1: proto.DyCreateInvoiceRequest.items:type_name -> proto.DyInvoiceItem
+	6,  // 2: proto.DySyncInvoiceRequest.due_at:type_name -> google.protobuf.Timestamp
+	0,  // 3: proto.DySyncInvoiceRequest.items:type_name -> proto.DyInvoiceItem
+	0,  // 4: proto.DyInvoice.items:type_name -> proto.DyInvoiceItem
+	6,  // 5: proto.DyInvoice.due_at:type_name -> google.protobuf.Timestamp
+	6,  // 6: proto.DyInvoice.created_at:type_name -> google.protobuf.Timestamp
+	6,  // 7: proto.DyInvoice.updated_at:type_name -> google.protobuf.Timestamp
+	4,  // 8: proto.DyInvoiceResponse.invoice:type_name -> proto.DyInvoice
+	1,  // 9: proto.DyInvoiceService.CreateInvoice:input_type -> proto.DyCreateInvoiceRequest
+	2,  // 10: proto.DyInvoiceService.SyncInvoice:input_type -> proto.DySyncInvoiceRequest
+	3,  // 11: proto.DyInvoiceService.ChargeInvoice:input_type -> proto.DyChargeInvoiceRequest
+	5,  // 12: proto.DyInvoiceService.CreateInvoice:output_type -> proto.DyInvoiceResponse
+	5,  // 13: proto.DyInvoiceService.SyncInvoice:output_type -> proto.DyInvoiceResponse
+	5,  // 14: proto.DyInvoiceService.ChargeInvoice:output_type -> proto.DyInvoiceResponse
+	12, // [12:15] is the sub-list for method output_type
+	9,  // [9:12] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_wallet_invoice_proto_init() }
@@ -571,15 +690,16 @@ func file_wallet_invoice_proto_init() {
 		return
 	}
 	file_wallet_invoice_proto_msgTypes[1].OneofWrappers = []any{}
-	file_wallet_invoice_proto_msgTypes[3].OneofWrappers = []any{}
+	file_wallet_invoice_proto_msgTypes[2].OneofWrappers = []any{}
 	file_wallet_invoice_proto_msgTypes[4].OneofWrappers = []any{}
+	file_wallet_invoice_proto_msgTypes[5].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_wallet_invoice_proto_rawDesc), len(file_wallet_invoice_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   5,
+			NumMessages:   6,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

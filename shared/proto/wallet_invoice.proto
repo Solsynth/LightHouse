@@ -17,6 +17,10 @@ service DyInvoiceService {
   // With auto_charge it attempts payment and reports insufficient funds as
   // payment_error instead of failing the call.
   rpc CreateInvoice(DyCreateInvoiceRequest) returns (DyInvoiceResponse);
+  // SyncInvoice creates an invoice or updates an open one in place for the
+  // same (app, payer, reference). A paid or void invoice is returned unchanged
+  // so the issuer can settle its local state.
+  rpc SyncInvoice(DySyncInvoiceRequest) returns (DyInvoiceResponse);
   // ChargeInvoice retries payment on an open invoice, returning the paid view
   // when it was already paid.
   rpc ChargeInvoice(DyChargeInvoiceRequest) returns (DyInvoiceResponse);
@@ -37,6 +41,17 @@ message DyCreateInvoiceRequest {
   bool auto_charge = 7;
   optional bytes metadata = 8;
   repeated DyInvoiceItem items = 9;
+}
+
+message DySyncInvoiceRequest {
+  string app_id = 1;
+  string account_id = 2;
+  string reference = 3;
+  string currency = 4;
+  optional string description = 5;
+  optional google.protobuf.Timestamp due_at = 6;
+  optional bytes metadata = 7;
+  repeated DyInvoiceItem items = 8;
 }
 
 message DyChargeInvoiceRequest {

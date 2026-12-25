@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
@@ -88,60 +89,21 @@ func (s *Service) CreateInvoice(ctx context.Context, in InvoiceInput) (*Invoice,
 	if in.AppID == uuid.Nil || in.PayerAccountID == uuid.Nil {
 		return nil, false, "", fmt.Errorf("%w: app_id and account_id are required", ErrInvalidInvoice)
 	}
-	reference := strings.TrimSpace(in.Reference)
-	if reference == "" || utf8.RuneCountInString(reference) > 128 {
-		return nil, false, "", fmt.Errorf("%w: reference must be 1-128 characters", ErrInvalidInvoice)
+	reference, currency, err := normalizeInvoiceReferenceCurrency(in.Reference, in.Currency)
+	if err != nil {
+		return nil, false, "", err
 	}
-	currency := strings.TrimSpace(in.Currency)
-	if currency == "" || utf8.RuneCountInString(currency) > 32 {
-		return nil, false, "", fmt.Errorf("%w: currency must be 1-32 characters", ErrInvalidInvoice)
+	items, total, err := normalizeInvoiceItems(in.Items)
+	if err != nil {
+		return nil, false, "", err
 	}
-	if len(in.Items) < 1 || len(in.Items) > 100 {
-		return nil, false, "", fmt.Errorf("%w: items must contain 1-100 entries", ErrInvalidInvoice)
+	description, err := normalizeInvoiceDescription(in.Description)
+	if err != nil {
+		return nil, false, "", err
 	}
-
-	total := decimal.Zero
-	items := make([]InvoiceItemInput, 0, len(in.Items))
-	for _, item := range in.Items {
-		desc := strings.TrimSpace(item.Description)
-		if desc == "" || utf8.RuneCountInString(desc) > 500 {
-			return nil, false, "", fmt.Errorf("%w: item description must be 1-500 characters", ErrInvalidInvoice)
-		}
-		if item.Amount.LessThanOrEqual(decimal.Zero) {
-			return nil, false, "", fmt.Errorf("%w: item amount must be positive", ErrInvalidInvoice)
-		}
-		if !item.Amount.Truncate(3).Equal(item.Amount) {
-			return nil, false, "", fmt.Errorf("%w: item amount supports at most 3 decimal places", ErrInvalidInvoice)
-		}
-		amount := item.Amount.Truncate(3)
-		total = total.Add(amount)
-		items = append(items, InvoiceItemInput{Description: desc, Amount: amount})
-	}
-	if total.LessThanOrEqual(decimal.Zero) {
-		return nil, false, "", fmt.Errorf("%w: total must be positive", ErrInvalidInvoice)
-	}
-
-	var description *string
-	if in.Description != nil {
-		text := strings.TrimSpace(*in.Description)
-		if utf8.RuneCountInString(text) > 2000 {
-			return nil, false, "", fmt.Errorf("%w: description must be at most 2000 characters", ErrInvalidInvoice)
-		}
-		if text != "" {
-			description = &text
-		}
-	}
-
-	var orderMeta map[string]any
-	if in.Metadata != nil {
-		raw, err := json.Marshal(in.Metadata)
-		if err != nil {
-			return nil, false, "", fmt.Errorf("%w: metadata must be JSON-encodable", ErrInvalidInvoice)
-		}
-		if len(raw) > 16*1024 {
-			return nil, false, "", fmt.Errorf("%w: metadata must be at most 16 KiB", ErrInvalidInvoice)
-		}
-		orderMeta = map[string]any{"invoice": in.Metadata}
+	orderMeta, err := normalizeInvoiceMetadata(in.Metadata)
+	if err != nil {
+		return nil, false, "", err
 	}
 
 	payerWallet, _, err := s.GetAccountWallet(ctx, in.PayerAccountID)
@@ -231,7 +193,6 @@ func (s *Service) CreateInvoice(ctx context.Context, in InvoiceInput) (*Invoice,
 		}
 		return nil, false, "", err
 	}
-
 	view, err := s.invoiceView(ctx, order)
 	if err != nil {
 		return nil, false, "", err
@@ -245,6 +206,188 @@ func (s *Service) CreateInvoice(ctx context.Context, in InvoiceInput) (*Invoice,
 		return paidView, true, paymentError, nil
 	}
 	return view, true, "", nil
+}
+
+// SyncInvoice creates an invoice or updates the open one with the same (app,
+// payer, reference) so an issuer can keep a running invoice current as usage
+// accrues. It never charges; a paid or void invoice is returned unchanged for
+// the issuer to reconcile.
+func (s *Service) SyncInvoice(ctx context.Context, in InvoiceInput) (*Invoice, bool, error) {
+	if in.AppID == uuid.Nil || in.PayerAccountID == uuid.Nil {
+		return nil, false, fmt.Errorf("%w: app_id and account_id are required", ErrInvalidInvoice)
+	}
+	reference, currency, err := normalizeInvoiceReferenceCurrency(in.Reference, in.Currency)
+	if err != nil {
+		return nil, false, err
+	}
+	items, total, err := normalizeInvoiceItems(in.Items)
+	if err != nil {
+		return nil, false, err
+	}
+	description, err := normalizeInvoiceDescription(in.Description)
+	if err != nil {
+		return nil, false, err
+	}
+	orderMeta, err := normalizeInvoiceMetadata(in.Metadata)
+	if err != nil {
+		return nil, false, err
+	}
+	var dueAt *time.Time
+	if in.DueAt != nil {
+		utc := in.DueAt.UTC()
+		dueAt = &utc
+	}
+
+	payerWallet, _, err := s.GetAccountWallet(ctx, in.PayerAccountID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) || errors.Is(err, ErrNotFound) {
+			return nil, false, ErrNotFound
+		}
+		return nil, false, err
+	}
+	appIdentifier := invoiceAppIdentifierPrefix + in.AppID.String()
+	existing, err := s.findInvoiceByReference(ctx, appIdentifier, payerWallet.ID, reference)
+	if err != nil {
+		return nil, false, err
+	}
+	if existing != nil {
+		if existing.Currency != currency {
+			return nil, false, fmt.Errorf("%w: currency cannot change for an existing invoice", ErrInvalidInvoice)
+		}
+		var updated WalletOrderEntity
+		err = s.DB.WithContext(ctx).Transaction(func(db *gorm.DB) error {
+			if err := db.Clauses(clause.Locking{Strength: "UPDATE"}).
+				First(&updated, "id = ?", existing.ID).Error; err != nil {
+				if errors.Is(err, gorm.ErrRecordNotFound) {
+					return ErrInvoiceNotFound
+				}
+				return err
+			}
+			if updated.Status != OrderUnpaid {
+				return nil
+			}
+			now := time.Now().UTC()
+			updates := map[string]any{
+				"amount":     truncate3(total),
+				"remarks":    description,
+				"meta":       datatypes.JSON(mustJSON(orderMeta)),
+				"updated_at": now,
+			}
+			if dueAt != nil {
+				updates["due_at"] = *dueAt
+				updates["expired_at"] = *dueAt
+			}
+			if err := db.Model(&WalletOrderEntity{}).Where("id = ?", updated.ID).Updates(updates).Error; err != nil {
+				return err
+			}
+			if err := db.Where("order_id = ?", updated.ID).Delete(&WalletOrderItemEntity{}).Error; err != nil {
+				return err
+			}
+			for _, item := range items {
+				desc := item.Description
+				row := WalletOrderItemEntity{
+					ID:                newID(),
+					OrderID:           updated.ID,
+					ProductIdentifier: "",
+					Quantity:          1,
+					UnitPrice:         item.Amount,
+					Currency:          currency,
+					Description:       &desc,
+				}
+				if err := db.Create(&row).Error; err != nil {
+					return err
+				}
+			}
+			return db.First(&updated, "id = ?", updated.ID).Error
+		})
+		if err != nil {
+			return nil, false, err
+		}
+		view, err := s.invoiceView(ctx, &updated)
+		return view, false, err
+	}
+	view, created, _, err := s.CreateInvoice(ctx, InvoiceInput{
+		AppID:          in.AppID,
+		PayerAccountID: in.PayerAccountID,
+		Reference:      reference,
+		Currency:       currency,
+		Description:    description,
+		DueAt:          dueAt,
+		AutoCharge:     false,
+		Metadata:       in.Metadata,
+		Items:          items,
+	})
+	if err != nil {
+		return nil, false, err
+	}
+	return view, created, nil
+}
+
+func normalizeInvoiceReferenceCurrency(reference, currency string) (string, string, error) {
+	reference = strings.TrimSpace(reference)
+	if reference == "" || utf8.RuneCountInString(reference) > 128 {
+		return "", "", fmt.Errorf("%w: reference must be 1-128 characters", ErrInvalidInvoice)
+	}
+	currency = strings.TrimSpace(currency)
+	if currency == "" || utf8.RuneCountInString(currency) > 32 {
+		return "", "", fmt.Errorf("%w: currency must be 1-32 characters", ErrInvalidInvoice)
+	}
+	return reference, currency, nil
+}
+
+func normalizeInvoiceItems(raw []InvoiceItemInput) ([]InvoiceItemInput, decimal.Decimal, error) {
+	if len(raw) < 1 || len(raw) > 100 {
+		return nil, decimal.Zero, fmt.Errorf("%w: items must contain 1-100 entries", ErrInvalidInvoice)
+	}
+	total := decimal.Zero
+	items := make([]InvoiceItemInput, 0, len(raw))
+	for _, item := range raw {
+		desc := strings.TrimSpace(item.Description)
+		if desc == "" || utf8.RuneCountInString(desc) > 500 {
+			return nil, decimal.Zero, fmt.Errorf("%w: item description must be 1-500 characters", ErrInvalidInvoice)
+		}
+		if item.Amount.LessThanOrEqual(decimal.Zero) {
+			return nil, decimal.Zero, fmt.Errorf("%w: item amount must be positive", ErrInvalidInvoice)
+		}
+		if !item.Amount.Truncate(3).Equal(item.Amount) {
+			return nil, decimal.Zero, fmt.Errorf("%w: item amount supports at most 3 decimal places", ErrInvalidInvoice)
+		}
+		amount := item.Amount.Truncate(3)
+		total = total.Add(amount)
+		items = append(items, InvoiceItemInput{Description: desc, Amount: amount})
+	}
+	if total.LessThanOrEqual(decimal.Zero) {
+		return nil, decimal.Zero, fmt.Errorf("%w: total must be positive", ErrInvalidInvoice)
+	}
+	return items, total, nil
+}
+
+func normalizeInvoiceDescription(raw *string) (*string, error) {
+	if raw == nil {
+		return nil, nil
+	}
+	text := strings.TrimSpace(*raw)
+	if utf8.RuneCountInString(text) > 2000 {
+		return nil, fmt.Errorf("%w: description must be at most 2000 characters", ErrInvalidInvoice)
+	}
+	if text == "" {
+		return nil, nil
+	}
+	return &text, nil
+}
+
+func normalizeInvoiceMetadata(metadata map[string]any) (map[string]any, error) {
+	if metadata == nil {
+		return nil, nil
+	}
+	raw, err := json.Marshal(metadata)
+	if err != nil {
+		return nil, fmt.Errorf("%w: metadata must be JSON-encodable", ErrInvalidInvoice)
+	}
+	if len(raw) > 16*1024 {
+		return nil, fmt.Errorf("%w: metadata must be at most 16 KiB", ErrInvalidInvoice)
+	}
+	return map[string]any{"invoice": metadata}, nil
 }
 
 // ChargeInvoice retries payment of an open invoice as its issuer app.

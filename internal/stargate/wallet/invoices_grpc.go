@@ -85,6 +85,63 @@ func (s *dyInvoiceGRPC) CreateInvoice(ctx context.Context, req *gen.DyCreateInvo
 	return grpcInvoiceResponse(invoice, paymentError, created), nil
 }
 
+func (s *dyInvoiceGRPC) SyncInvoice(ctx context.Context, req *gen.DySyncInvoiceRequest) (*gen.DyInvoiceResponse, error) {
+	appID, err := grpcParseUUID(req.GetAppId(), "app_id")
+	if err != nil {
+		return nil, err
+	}
+	accountID, err := grpcParseUUID(req.GetAccountId(), "account_id")
+	if err != nil {
+		return nil, err
+	}
+	if err := authorizeInvoiceGRPCAccount(ctx, s.d, accountID, appID); err != nil {
+		return nil, err
+	}
+
+	var metadata map[string]any
+	if len(req.GetMetadata()) > 0 {
+		if err := json.Unmarshal(req.GetMetadata(), &metadata); err != nil {
+			return nil, status.Error(codes.InvalidArgument, "metadata must be a JSON object")
+		}
+	}
+	items := make([]InvoiceItemInput, 0, len(req.GetItems()))
+	for _, item := range req.GetItems() {
+		if item == nil {
+			continue
+		}
+		amount, parseErr := grpcParseDecimal(item.GetAmount(), "items.amount")
+		if parseErr != nil {
+			return nil, parseErr
+		}
+		items = append(items, InvoiceItemInput{Description: item.GetDescription(), Amount: amount})
+	}
+	var dueAt *time.Time
+	if req.GetDueAt() != nil {
+		value := req.GetDueAt().AsTime().UTC()
+		dueAt = &value
+	}
+	var description *string
+	if req.Description != nil {
+		value := *req.Description
+		description = &value
+	}
+
+	invoice, created, err := s.d.Service.SyncInvoice(ctx, InvoiceInput{
+		AppID:          appID,
+		PayerAccountID: accountID,
+		Reference:      req.GetReference(),
+		Currency:       req.GetCurrency(),
+		Description:    description,
+		DueAt:          dueAt,
+		Metadata:       metadata,
+		Items:          items,
+	})
+	if err != nil {
+		return nil, invoiceGRPCError(err)
+	}
+	return grpcInvoiceResponse(invoice, "", created), nil
+}
+
 func (s *dyInvoiceGRPC) ChargeInvoice(ctx context.Context, req *gen.DyChargeInvoiceRequest) (*gen.DyInvoiceResponse, error) {
 	appID, err := grpcParseUUID(req.GetAppId(), "app_id")
 	if err != nil {

@@ -25,6 +25,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	DyInvoiceService_CreateInvoice_FullMethodName = "/proto.DyInvoiceService/CreateInvoice"
+	DyInvoiceService_SyncInvoice_FullMethodName   = "/proto.DyInvoiceService/SyncInvoice"
 	DyInvoiceService_ChargeInvoice_FullMethodName = "/proto.DyInvoiceService/ChargeInvoice"
 )
 
@@ -39,6 +40,10 @@ type DyInvoiceServiceClient interface {
 	// With auto_charge it attempts payment and reports insufficient funds as
 	// payment_error instead of failing the call.
 	CreateInvoice(ctx context.Context, in *DyCreateInvoiceRequest, opts ...grpc.CallOption) (*DyInvoiceResponse, error)
+	// SyncInvoice creates an invoice or updates an open one in place for the
+	// same (app, payer, reference). A paid or void invoice is returned unchanged
+	// so the issuer can settle its local state.
+	SyncInvoice(ctx context.Context, in *DySyncInvoiceRequest, opts ...grpc.CallOption) (*DyInvoiceResponse, error)
 	// ChargeInvoice retries payment on an open invoice, returning the paid view
 	// when it was already paid.
 	ChargeInvoice(ctx context.Context, in *DyChargeInvoiceRequest, opts ...grpc.CallOption) (*DyInvoiceResponse, error)
@@ -56,6 +61,16 @@ func (c *dyInvoiceServiceClient) CreateInvoice(ctx context.Context, in *DyCreate
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(DyInvoiceResponse)
 	err := c.cc.Invoke(ctx, DyInvoiceService_CreateInvoice_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *dyInvoiceServiceClient) SyncInvoice(ctx context.Context, in *DySyncInvoiceRequest, opts ...grpc.CallOption) (*DyInvoiceResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DyInvoiceResponse)
+	err := c.cc.Invoke(ctx, DyInvoiceService_SyncInvoice_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -83,6 +98,10 @@ type DyInvoiceServiceServer interface {
 	// With auto_charge it attempts payment and reports insufficient funds as
 	// payment_error instead of failing the call.
 	CreateInvoice(context.Context, *DyCreateInvoiceRequest) (*DyInvoiceResponse, error)
+	// SyncInvoice creates an invoice or updates an open one in place for the
+	// same (app, payer, reference). A paid or void invoice is returned unchanged
+	// so the issuer can settle its local state.
+	SyncInvoice(context.Context, *DySyncInvoiceRequest) (*DyInvoiceResponse, error)
 	// ChargeInvoice retries payment on an open invoice, returning the paid view
 	// when it was already paid.
 	ChargeInvoice(context.Context, *DyChargeInvoiceRequest) (*DyInvoiceResponse, error)
@@ -98,6 +117,9 @@ type UnimplementedDyInvoiceServiceServer struct{}
 
 func (UnimplementedDyInvoiceServiceServer) CreateInvoice(context.Context, *DyCreateInvoiceRequest) (*DyInvoiceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method CreateInvoice not implemented")
+}
+func (UnimplementedDyInvoiceServiceServer) SyncInvoice(context.Context, *DySyncInvoiceRequest) (*DyInvoiceResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SyncInvoice not implemented")
 }
 func (UnimplementedDyInvoiceServiceServer) ChargeInvoice(context.Context, *DyChargeInvoiceRequest) (*DyInvoiceResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ChargeInvoice not implemented")
@@ -141,6 +163,24 @@ func _DyInvoiceService_CreateInvoice_Handler(srv interface{}, ctx context.Contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DyInvoiceService_SyncInvoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DySyncInvoiceRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DyInvoiceServiceServer).SyncInvoice(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DyInvoiceService_SyncInvoice_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DyInvoiceServiceServer).SyncInvoice(ctx, req.(*DySyncInvoiceRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 func _DyInvoiceService_ChargeInvoice_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(DyChargeInvoiceRequest)
 	if err := dec(in); err != nil {
@@ -169,6 +209,10 @@ var DyInvoiceService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "CreateInvoice",
 			Handler:    _DyInvoiceService_CreateInvoice_Handler,
+		},
+		{
+			MethodName: "SyncInvoice",
+			Handler:    _DyInvoiceService_SyncInvoice_Handler,
 		},
 		{
 			MethodName: "ChargeInvoice",
