@@ -12,8 +12,8 @@ choices already encoded in `web/src/assets/main.css`,
 > **Shared system.** The tokens, theme CSS and the components repeated across
 > the consoles now ship as `@solsynth/island-ui` from the separate
 > [`SoSYS/IslandUI`](https://src.solsynth.dev/SoSYS/IslandUI) repository (mirrored at [Solsynth/IslandUI](https://github.com/Solsynth/IslandUI)),
-> published to GitHub Packages (with a pinned Git tag as the credential-free
-> fallback). The canonical rules, component API
+> published to GitHub Packages (with a GitHub Release tarball as the
+> credential-free fallback). The canonical rules, component API
 > and migration map live in that repository's `docs/ui-guidelines.md`,
 > whose §6 records the three layout exemplars: LightBeam's Express console
 > for large sidebar tools, this Stargate console for a minimal sheet, and
