@@ -87,7 +87,13 @@ func (s *server) handleInbox(c *gin.Context) {
 		httpx.BadRequest(c, "ACTIVITYPUB_MISSING_ACTIVITY_TYPE", "Missing activity type")
 		return
 	}
-	result := s.processInbox(c.Request.Context(), c.Request, body, activity, nil)
+	var localActor *store.PublisherEntity
+	if username := c.Param("username"); username != "" {
+		if publisher, loadErr := s.loadPublisher(c.Request.Context(), username); loadErr == nil {
+			localActor = publisher
+		}
+	}
+	result := s.processInbox(c.Request.Context(), c.Request, body, activity, localActor)
 	s.writeInboxResult(c, result)
 }
 

@@ -116,13 +116,16 @@ type Realms interface {
 	GetRealmBySlug(ctx context.Context, slug string) (*RealmInfo, error)
 }
 
-// Federation publishes post lifecycle activities to the fediverse.
+// Federation publishes post lifecycle and follow-decision activities to the fediverse.
 type Federation interface {
 	// PublishPost enqueues the ActivityPub activities for a post. event is
 	// "created", "updated" or "deleted".
 	PublishPost(ctx context.Context, postID string, event string) error
 	// Enabled reports whether the post's publisher federates.
 	Enabled(ctx context.Context, postID string) (bool, error)
+	// RespondFollowRequest delivers an ActivityPub Accept (approved=true) or
+	// Reject (approved=false) to a remote follower's inbox.
+	RespondFollowRequest(ctx context.Context, publisherID, followerPublisherID uuid.UUID, approved bool) error
 }
 
 // PostSignals lets sibling modules record interaction signals on posts without

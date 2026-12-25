@@ -253,7 +253,7 @@ func (s *server) handleRealmInbox(c *gin.Context) {
 			return
 		}
 		if actor.InboxURI != nil {
-			s.delivery.sendAccept(ctx, nil, communityURL, *actor.InboxURI, senderURI)
+			s.delivery.sendAccept(ctx, nil, communityURL, *actor.InboxURI, senderURI, activity)
 		}
 		httpx.OK(c, gin.H{"status": "accepted"})
 	case "Undo":

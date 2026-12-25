@@ -89,22 +89,51 @@ func parseSignatureHeader(raw string) (*signatureHeader, error) {
 
 // verifyIncoming validates an inbox request (supporting both RFC 9421 HTTP
 // Message Signatures and draft-cavage) and returns the actor URI the signature
-// belongs to.
+// belongs to. When a sender includes both RFC 9421 and draft-cavage headers
+// (as Mastodon 4.3+ does), a failed RFC 9421 attempt falls back to draft-cavage
+// if a draft-cavage Signature header is present.
 func (s *server) verifyIncoming(r *http.Request, body []byte) (bool, string, error) {
 	if r.Header.Get("Signature-Input") != "" && r.Header.Get("Signature") != "" {
-		return s.verifyIncomingRFC9421(r, body)
+		valid, actorURI, err := s.verifyIncomingRFC9421(r, body)
+		if valid && err == nil {
+			return true, actorURI, nil
+		}
+		if hasCavageSignatureHeader(r.Header.Values("Signature")) {
+			if cValid, cActor, cErr := s.verifyIncomingCavage(r, body); cValid && cErr == nil {
+				return true, cActor, nil
+			}
+		}
+		return false, "", err
 	}
 	return s.verifyIncomingCavage(r, body)
 }
 
+func hasCavageSignatureHeader(values []string) bool {
+	for _, raw := range values {
+		if _, err := parseSignatureHeader(raw); err == nil {
+			return true
+		}
+	}
+	return false
+}
+
 func (s *server) verifyIncomingCavage(r *http.Request, body []byte) (bool, string, error) {
-	raw := r.Header.Get("Signature")
-	if raw == "" {
+	values := r.Header.Values("Signature")
+	if len(values) == 0 {
 		return false, "", errors.New("request is missing the Signature header")
 	}
-	signature, err := parseSignatureHeader(raw)
-	if err != nil {
-		return false, "", err
+	var signature *signatureHeader
+	var parseErr error
+	for _, raw := range values {
+		parsed, err := parseSignatureHeader(raw)
+		if err == nil {
+			signature = parsed
+			break
+		}
+		parseErr = err
+	}
+	if signature == nil {
+		return false, "", parseErr
 	}
 	actorURI := strings.Split(signature.KeyID, "#")[0]
 	if actorURI == "" {
@@ -196,22 +225,30 @@ func (s *server) verifyIncomingRFC9421(r *http.Request, body []byte) (bool, stri
 		return false, "", err
 	}
 
-	var chosen *rfc9421Input
-	var sigBytes []byte
+	var lastErr error
+	matchedAny := false
 	for i := range inputs {
-		if rawSig, ok := sigs[inputs[i].Label]; ok && inputs[i].KeyID != "" {
-			chosen = &inputs[i]
-			sigBytes = rawSig
-			break
+		rawSig, ok := sigs[inputs[i].Label]
+		if !ok || inputs[i].KeyID == "" {
+			continue
 		}
+		matchedAny = true
+		actorURI, err := s.verifySingleRFC9421(r, body, &inputs[i], rawSig)
+		if err == nil {
+			return true, actorURI, nil
+		}
+		lastErr = err
 	}
-	if chosen == nil {
+	if !matchedAny {
 		return false, "", errors.New("no matching labeled RFC 9421 signature with keyid found")
 	}
+	return false, "", lastErr
+}
 
+func (s *server) verifySingleRFC9421(r *http.Request, body []byte, chosen *rfc9421Input, sigBytes []byte) (string, error) {
 	actorURI := strings.Split(chosen.KeyID, "#")[0]
 	if actorURI == "" {
-		return false, "", errors.New("signature keyid has no actor URI")
+		return "", errors.New("signature keyid has no actor URI")
 	}
 
 	covered := make(map[string]bool, len(chosen.Components))
@@ -219,28 +256,28 @@ func (s *server) verifyIncomingRFC9421(r *http.Request, body []byte) (bool, stri
 		covered[comp] = true
 	}
 	if !covered["@method"] && !covered["@request-target"] {
-		return false, "", errors.New("RFC 9421 signature must cover @method or @request-target")
+		return "", errors.New("RFC 9421 signature must cover @method or @request-target")
 	}
 	if !covered["@authority"] && !covered["@target-uri"] && !covered["host"] {
-		return false, "", errors.New("RFC 9421 signature must cover @authority, @target-uri, or host")
+		return "", errors.New("RFC 9421 signature must cover @authority, @target-uri, or host")
 	}
 
 	clockCheck := &signatureHeader{Created: chosen.Created, Expires: chosen.Expires}
 	if err := verifySignatureClock(r, clockCheck); err != nil {
-		return false, "", err
+		return "", err
 	}
 	if len(body) > 0 {
 		switch {
 		case covered["content-digest"]:
 			if err := verifyContentDigest(r.Header.Get("Content-Digest"), body); err != nil {
-				return false, "", err
+				return "", err
 			}
 		case covered["digest"]:
 			if err := verifyDigest(r.Header.Get("Digest"), body); err != nil {
-				return false, "", err
+				return "", err
 			}
 		default:
-			return false, "", errors.New("RFC 9421 signature on request with body must cover content-digest or digest")
+			return "", errors.New("RFC 9421 signature on request with body must cover content-digest or digest")
 		}
 	}
 
@@ -250,7 +287,7 @@ func (s *server) verifyIncomingRFC9421(r *http.Request, body []byte) (bool, stri
 	}
 	publicKey, err := s.keys.resolvePublicKey(ctx, chosen.KeyID, actorURI)
 	if err != nil {
-		return false, "", err
+		return "", err
 	}
 
 	schemes := []string{"https"}
@@ -282,12 +319,12 @@ func (s *server) verifyIncomingRFC9421(r *http.Request, body []byte) (bool, stri
 	if err := verifyWithKey(publicKey); err != nil {
 		if refreshed, refreshErr := s.keys.refreshPublicKey(ctx, chosen.KeyID, actorURI); refreshErr == nil && refreshed != "" && refreshed != publicKey {
 			if retryErr := verifyWithKey(refreshed); retryErr == nil {
-				return true, actorURI, nil
+				return actorURI, nil
 			}
 		}
-		return false, "", err
+		return "", err
 	}
-	return true, actorURI, nil
+	return actorURI, nil
 }
 
 func parseSignatureInputs(values []string) ([]rfc9421Input, error) {

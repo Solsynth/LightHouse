@@ -2,13 +2,18 @@ package fediverse
 
 import (
 	"context"
+	"crypto/ed25519"
+	"crypto/x509"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/big"
 	"net/http"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"time"
 
@@ -209,7 +214,8 @@ func (k *keyService) rotateKey(ctx context.Context, actorID uuid.UUID) error {
 }
 
 // resolvePublicKey finds the key that signed an inbound request. It checks the
-// cached fediverse_keys row, the actor mirror row and finally the keyId URL.
+// cached fediverse_keys row, the actor mirror row (only when its stored key id
+// matches keyID), and finally the keyId URL.
 func (k *keyService) resolvePublicKey(ctx context.Context, keyID, actorURI string) (string, error) {
 	if row, err := k.getKeyByKeyID(ctx, keyID); err == nil && row.KeyPEM != "" {
 		return row.KeyPEM, nil
@@ -217,8 +223,11 @@ func (k *keyService) resolvePublicKey(ctx context.Context, keyID, actorURI strin
 
 	var actor store.PublisherEntity
 	actorErr := k.db.WithContext(ctx).Unscoped().Where("uri = ?", actorURI).First(&actor).Error
-	if actorErr == nil {
-		if actor.PublicKey != nil && *actor.PublicKey != "" {
+	if actorErr == nil && actor.PublicKey != nil && *actor.PublicKey != "" {
+		if actor.PublicKeyID != nil && *actor.PublicKeyID == keyID {
+			return *actor.PublicKey, nil
+		}
+		if actor.PublicKeyID == nil && keyID == actorURI+"#main-key" {
 			return *actor.PublicKey, nil
 		}
 	}
@@ -231,8 +240,10 @@ func (k *keyService) resolvePublicKey(ctx context.Context, keyID, actorURI strin
 	var publisherID *uuid.UUID
 	if actorErr == nil {
 		publisherID = &actor.ID
-		actor.PublicKey = &publicPEM
-		_ = k.db.WithContext(ctx).Unscoped().Model(&actor).Update("public_key", publicPEM).Error
+		if actor.PublicKeyID == nil || *actor.PublicKeyID == keyID {
+			actor.PublicKey = &publicPEM
+			_ = k.db.WithContext(ctx).Unscoped().Model(&actor).Update("public_key", publicPEM).Error
+		}
 	}
 	k.storeRemoteKey(ctx, keyID, publicPEM, publisherID)
 	return publicPEM, nil
@@ -250,8 +261,10 @@ func (k *keyService) refreshPublicKey(ctx context.Context, keyID, actorURI strin
 	var actor store.PublisherEntity
 	if actorErr := k.db.WithContext(ctx).Unscoped().Where("uri = ?", actorURI).First(&actor).Error; actorErr == nil {
 		publisherID = &actor.ID
-		actor.PublicKey = &publicPEM
-		_ = k.db.WithContext(ctx).Unscoped().Model(&actor).Update("public_key", publicPEM).Error
+		if actor.PublicKeyID == nil || *actor.PublicKeyID == keyID {
+			actor.PublicKey = &publicPEM
+			_ = k.db.WithContext(ctx).Unscoped().Model(&actor).Update("public_key", publicPEM).Error
+		}
 	}
 	k.storeRemoteKey(ctx, keyID, publicPEM, publisherID)
 	return publicPEM, nil
@@ -284,29 +297,122 @@ func (k *keyService) fetchPublicKeyDocument(ctx context.Context, keyID string) (
 	if err := json.NewDecoder(resp.Body).Decode(&document); err != nil {
 		return "", err
 	}
-	if pem := getString(document, "publicKeyPem"); pem != "" {
-		return pem, nil
-	}
-	if key := getObject(document, "publicKey"); key != nil {
-		if pem := getString(key, "publicKeyPem"); pem != "" {
-			return pem, nil
-		}
-	}
+	return extractPublicKeyPEM(document, keyID)
+}
+
+// extractPublicKeyPEM resolves keyID from an ActivityPub actor or key document,
+// matching assertionMethod / verificationMethod (FEP-521a Multikey and PEM) and
+// legacy publicKey objects by exact id before falling back to an untagged key.
+func extractPublicKeyPEM(document map[string]any, keyID string) (string, error) {
+	// 1. Exact id match in assertionMethod / verificationMethod (FEP-521a / Mastodon 4.3+).
 	for _, field := range []string{"assertionMethod", "verificationMethod"} {
 		for _, raw := range getObjects(document, field) {
 			method, ok := raw.(map[string]any)
 			if !ok {
 				continue
 			}
-			if id := getString(method, "id"); id != "" && id != keyID {
+			id := getString(method, "id")
+			if id != "" && id != keyID {
 				continue
 			}
-			if pem := getString(method, "publicKeyPem"); pem != "" {
-				return pem, nil
+			if pemKey, ok := methodToPEM(method); ok {
+				return pemKey, nil
 			}
 		}
 	}
-	return "", errors.New("key document has no publicKeyPem")
+
+	// 2. Exact id match (or untagged) in legacy publicKey object.
+	var fallbackPEM string
+	if key := getObject(document, "publicKey"); key != nil {
+		if pemKey, ok := methodToPEM(key); ok {
+			id := getString(key, "id")
+			if id == "" || id == keyID {
+				return pemKey, nil
+			}
+			fallbackPEM = pemKey
+		}
+	}
+
+	// 3. Top-level key document (when keyID itself serves a standalone key object).
+	if pemKey, ok := methodToPEM(document); ok {
+		return pemKey, nil
+	}
+
+	// 4. Fallback to publicKey if no exact id match existed (some legacy servers
+	// omit or vary the fragment on publicKey.id).
+	if fallbackPEM != "" {
+		return fallbackPEM, nil
+	}
+	return "", errors.New("key document has no matching publicKeyPem or publicKeyMultibase")
+}
+
+func methodToPEM(method map[string]any) (string, bool) {
+	if pemKey := getString(method, "publicKeyPem"); pemKey != "" {
+		return pemKey, true
+	}
+	if multibase := getString(method, "publicKeyMultibase"); multibase != "" {
+		if pemKey, err := multibasePublicKeyToPEM(multibase); err == nil {
+			return pemKey, true
+		}
+	}
+	return "", false
+}
+
+// multibasePublicKeyToPEM decodes a FEP-521a / W3C Multikey publicKeyMultibase
+// string (base58btc 'z' prefix) into a PKIX PEM block. Supports Ed25519
+// (multicodec 0xed 0x01) and RSA (multicodec 0x85 0x24).
+func multibasePublicKeyToPEM(multibase string) (string, error) {
+	if !strings.HasPrefix(multibase, "z") || len(multibase) < 2 {
+		return "", errors.New("unsupported multibase encoding")
+	}
+	raw, err := decodeBase58BTC(multibase[1:])
+	if err != nil {
+		return "", err
+	}
+	var pub any
+	switch {
+	case len(raw) == 2+ed25519.PublicKeySize && raw[0] == 0xed && raw[1] == 0x01:
+		pub = ed25519.PublicKey(raw[2:])
+	case len(raw) > 2 && raw[0] == 0x85 && raw[1] == 0x24:
+		rsaKey, parseErr := x509.ParsePKCS1PublicKey(raw[2:])
+		if parseErr != nil {
+			return "", parseErr
+		}
+		pub = rsaKey
+	default:
+		return "", errors.New("unsupported multicodec public key prefix")
+	}
+	der, err := x509.MarshalPKIXPublicKey(pub)
+	if err != nil {
+		return "", err
+	}
+	return string(pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: der})), nil
+}
+
+const base58Alphabet = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+func decodeBase58BTC(input string) ([]byte, error) {
+	n := new(big.Int)
+	radix := big.NewInt(58)
+	for i := 0; i < len(input); i++ {
+		idx := strings.IndexByte(base58Alphabet, input[i])
+		if idx < 0 {
+			return nil, fmt.Errorf("invalid base58 character %q", input[i])
+		}
+		n.Mul(n, radix)
+		n.Add(n, big.NewInt(int64(idx)))
+	}
+	decoded := n.Bytes()
+	leadingZeros := 0
+	for leadingZeros < len(input) && input[leadingZeros] == '1' {
+		leadingZeros++
+	}
+	if leadingZeros == 0 {
+		return decoded, nil
+	}
+	out := make([]byte, leadingZeros+len(decoded))
+	copy(out[leadingZeros:], decoded)
+	return out, nil
 }
 
 // storeRemoteKey caches a remote actor's signing key.

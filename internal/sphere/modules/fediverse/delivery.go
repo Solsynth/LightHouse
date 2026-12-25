@@ -482,13 +482,39 @@ func (d *deliveryService) sendUnfollow(ctx context.Context, publisherID uuid.UUI
 	return ok
 }
 
-// sendAccept answers a remote Follow.
-func (d *deliveryService) sendAccept(ctx context.Context, signActor *store.PublisherEntity, actorURI, inboxURI, followActorURI string) {
+// sendAccept answers a remote Follow. When followActivity is provided, its id
+// is preserved in the embedded Follow object so strict remote servers can match
+// the pending follow request directly.
+func (d *deliveryService) sendAccept(ctx context.Context, signActor *store.PublisherEntity, actorURI, inboxURI, followActorURI string, followActivity map[string]any) {
 	activityID := actorURI + "/accepts/" + uuid.NewString()
+	followObj := map[string]any{
+		"type":   "Follow",
+		"actor":  followActorURI,
+		"object": actorURI,
+	}
+	if followActivity != nil {
+		if id := getString(followActivity, "id"); id != "" {
+			followObj["id"] = id
+		}
+	}
 	activity := map[string]any{
 		"@context": "https://www.w3.org/ns/activitystreams",
 		"id":       activityID,
 		"type":     "Accept",
+		"actor":    actorURI,
+		"object":   followObj,
+	}
+	_, _ = d.enqueue(ctx, "Accept", activity, actorURI, inboxURI, activityID, signActor)
+}
+
+// sendReject answers a remote Follow request that was rejected by a publisher
+// manager.
+func (d *deliveryService) sendReject(ctx context.Context, signActor *store.PublisherEntity, actorURI, inboxURI, followActorURI string) {
+	activityID := actorURI + "/rejects/" + uuid.NewString()
+	activity := map[string]any{
+		"@context": "https://www.w3.org/ns/activitystreams",
+		"id":       activityID,
+		"type":     "Reject",
 		"actor":    actorURI,
 		"object": map[string]any{
 			"type":   "Follow",
@@ -496,7 +522,7 @@ func (d *deliveryService) sendAccept(ctx context.Context, signActor *store.Publi
 			"object": actorURI,
 		},
 	}
-	_, _ = d.enqueue(ctx, "Accept", activity, actorURI, inboxURI, activityID, signActor)
+	_, _ = d.enqueue(ctx, "Reject", activity, actorURI, inboxURI, activityID, signActor)
 }
 
 // ---- retry math -----------------------------------------------------------

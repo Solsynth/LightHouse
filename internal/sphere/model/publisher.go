@@ -64,6 +64,7 @@ type PublisherSubscription struct {
 	ID                  string     `json:"id"`
 	AccountID           *string    `json:"account_id"`
 	FollowerPublisherID *string    `json:"follower_publisher_id"`
+	FollowerPublisher   *Publisher `json:"follower_publisher"`
 	PublisherID         string     `json:"publisher_id"`
 	State               int        `json:"state"`
 	FollowedAt          *Time      `json:"followed_at"`

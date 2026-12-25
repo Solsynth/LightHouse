@@ -148,6 +148,41 @@ func (p *federationPort) Enabled(ctx context.Context, postID string) (bool, erro
 	return federatesPublisher(publisher), nil
 }
 
+// RespondFollowRequest delivers an ActivityPub Accept or Reject activity to a
+// remote follower when a publisher manager approves or rejects a follow request.
+func (p *federationPort) RespondFollowRequest(ctx context.Context, publisherID, followerPublisherID uuid.UUID, approved bool) error {
+	srv, err := p.server()
+	if err != nil {
+		return err
+	}
+	var publisher store.PublisherEntity
+	if err := srv.db.WithContext(ctx).Where("id = ?", publisherID).First(&publisher).Error; err != nil {
+		return err
+	}
+	if publisher.URI == nil || *publisher.URI == "" {
+		return nil
+	}
+	var follower store.PublisherEntity
+	if err := srv.db.WithContext(ctx).Where("id = ?", followerPublisherID).First(&follower).Error; err != nil {
+		return err
+	}
+	if follower.URI == nil || *follower.URI == "" {
+		return nil
+	}
+	if follower.InboxURI == nil || *follower.InboxURI == "" {
+		_ = srv.discovery.fetchActorData(ctx, &follower)
+	}
+	if follower.InboxURI == nil || *follower.InboxURI == "" {
+		return nil
+	}
+	if approved {
+		srv.delivery.sendAccept(ctx, &publisher, *publisher.URI, *follower.InboxURI, *follower.URI, nil)
+	} else {
+		srv.delivery.sendReject(ctx, &publisher, *publisher.URI, *follower.InboxURI, *follower.URI)
+	}
+	return nil
+}
+
 // federationPost loads the post (including soft-deleted rows for the deleted
 // event) and its publisher.
 func (s *server) federationPost(ctx context.Context, id uuid.UUID, includeDeleted bool) (*store.PostEntity, *store.PublisherEntity, error) {

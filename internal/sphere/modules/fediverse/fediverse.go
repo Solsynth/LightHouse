@@ -12,6 +12,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
 
@@ -77,6 +78,8 @@ type instance struct {
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
 	srv := newServer(host.Core, host.ModuleSettings(ModuleID), host.Log)
+	srv.accounts, _ = module.Get[ports.Accounts](host.Ports, ports.PortAccounts)
+	srv.notify, _ = module.Get[ports.Notify](host.Ports, ports.PortNotify)
 	i.srv = srv
 
 	if err := srv.bootstrap(ctx); err != nil {

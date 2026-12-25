@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/localization"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
@@ -119,7 +120,12 @@ func (s *server) processInbox(ctx context.Context, r *http.Request, body []byte,
 }
 
 func (s *server) handleFollow(ctx context.Context, actorURI string, activity map[string]any, localActor *store.PublisherEntity) inboxResult {
-	objectURI := getString(activity, "object")
+	var objectURI string
+	if obj := getObject(activity, "object"); obj != nil {
+		objectURI = getString(obj, "id")
+	} else {
+		objectURI = getString(activity, "object")
+	}
 	if objectURI == "" {
 		return inboxBadRequest
 	}
@@ -139,7 +145,11 @@ func (s *server) handleFollow(ctx context.Context, actorURI string, activity map
 
 	needsApproval := target.IsLocked || (target.ModerateSubscription != nil && *target.ModerateSubscription)
 	if needsApproval {
-		if err == nil && existing.State == int(model.SubscriptionAccepted) {
+		if err == nil && existing.State == int(model.SubscriptionAccepted) && existing.EndedAt == nil {
+			s.sendFollowAccept(ctx, target, actor, actorURI, activity)
+			return inboxSuccess
+		}
+		if err == nil && existing.State == int(model.SubscriptionPending) && existing.EndedAt == nil {
 			return inboxSuccess
 		}
 		now := time.Now().UTC()
@@ -149,24 +159,30 @@ func (s *server) handleFollow(ctx context.Context, actorURI string, activity map
 				FollowerPublisherID: &actor.ID,
 				PublisherID:         target.ID,
 				State:               int(model.SubscriptionPending),
+				FollowedAt:          &now,
 			}
 			if createErr := s.db.WithContext(ctx).Create(&subscription).Error; createErr != nil {
 				return inboxBadRequest
 			}
-		} else {
+		} else if err == nil {
 			existing.State = int(model.SubscriptionPending)
 			existing.EndedAt = nil
 			existing.RejectReason = nil
 			existing.FollowedAt = &now
-			_ = s.db.WithContext(ctx).Save(&existing).Error
+			if saveErr := s.db.WithContext(ctx).Save(&existing).Error; saveErr != nil {
+				return inboxBadRequest
+			}
+		} else {
+			return inboxBadRequest
 		}
+		s.notifyFollowRequest(ctx, target, actor)
 		return inboxSuccess
 	}
 
 	now := time.Now().UTC()
 	switch {
-	case err == nil && existing.State == int(model.SubscriptionAccepted):
-		return inboxSuccess
+	case err == nil && existing.State == int(model.SubscriptionAccepted) && existing.EndedAt == nil:
+		// Re-send Accept so a previously dropped Accept self-heals on retry.
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		subscription := store.PublisherSubscriptionEntity{
 			ID:                  uuid.New(),
@@ -178,19 +194,91 @@ func (s *server) handleFollow(ctx context.Context, actorURI string, activity map
 		if createErr := s.db.WithContext(ctx).Create(&subscription).Error; createErr != nil {
 			return inboxBadRequest
 		}
-	default:
+	case err == nil:
 		existing.State = int(model.SubscriptionAccepted)
 		existing.EndedAt = nil
+		existing.RejectReason = nil
 		existing.FollowedAt = &now
 		if saveErr := s.db.WithContext(ctx).Save(&existing).Error; saveErr != nil {
 			return inboxBadRequest
 		}
+	default:
+		return inboxBadRequest
 	}
 
-	if actor.InboxURI != nil && target.URI != nil {
-		s.delivery.sendAccept(ctx, target, *target.URI, *actor.InboxURI, actorURI)
-	}
+	s.sendFollowAccept(ctx, target, actor, actorURI, activity)
 	return inboxSuccess
+}
+
+func (s *server) sendFollowAccept(ctx context.Context, target, actor *store.PublisherEntity, actorURI string, followActivity map[string]any) {
+	if target == nil || actor == nil || target.URI == nil || *target.URI == "" {
+		return
+	}
+	if actor.InboxURI == nil || *actor.InboxURI == "" {
+		_ = s.discovery.fetchActorData(ctx, actor)
+	}
+	if actor.InboxURI == nil || *actor.InboxURI == "" {
+		return
+	}
+	s.delivery.sendAccept(ctx, target, *target.URI, *actor.InboxURI, actorURI, followActivity)
+}
+
+func (s *server) notifyFollowRequest(ctx context.Context, publisher, follower *store.PublisherEntity) {
+	if s.notify == nil || publisher == nil {
+		return
+	}
+	rows, _, err := s.store.PublisherMemberRows(ctx, publisher.ID, true, 0, 1000)
+	if err != nil {
+		rows = nil
+	}
+	name := "A user"
+	if follower != nil {
+		if strings.TrimSpace(follower.Nick) != "" {
+			name = follower.Nick
+		} else if strings.TrimSpace(follower.Name) != "" {
+			name = "@" + follower.Name
+		}
+	}
+	const roleManager = 75
+	recipients := make([]uuid.UUID, 0, len(rows)+1)
+	seen := make(map[uuid.UUID]struct{}, len(rows)+1)
+	for _, row := range rows {
+		if row.Role < roleManager {
+			continue
+		}
+		if _, ok := seen[row.AccountID]; ok {
+			continue
+		}
+		seen[row.AccountID] = struct{}{}
+		recipients = append(recipients, row.AccountID)
+	}
+	if publisher.AccountID != nil {
+		if _, ok := seen[*publisher.AccountID]; !ok {
+			recipients = append(recipients, *publisher.AccountID)
+		}
+	}
+	for _, recipientID := range recipients {
+		lang := "en"
+		if s.accounts != nil {
+			if acc, accErr := s.accounts.GetAccount(ctx, recipientID.String()); accErr == nil && acc != nil && acc.GetLanguage() != "" {
+				lang = acc.GetLanguage()
+			}
+		}
+		title := localization.Localize(lang, "followRequestReceivedTitle", map[string]string{
+			"user":      name,
+			"publisher": publisher.Nick,
+		})
+		body := localization.Localize(lang, "followRequestReceivedBody", map[string]string{
+			"user":      name,
+			"publisher": publisher.Nick,
+		})
+		if err := s.notify.SendPush(ctx, recipientID.String(), title, body, map[string]any{
+			"notification_type": "follow_request",
+			"publisher_id":      publisher.ID.String(),
+		}); err != nil {
+			s.log.Debug("federated follow request notification failed", "account", recipientID, "error", err)
+		}
+	}
 }
 
 func (s *server) handleAccept(ctx context.Context, actorURI string, activity map[string]any) inboxResult {
@@ -675,11 +763,14 @@ func (s *server) resolveOrCreateActor(ctx context.Context, actorURI string) (*st
 }
 
 func (s *server) resolveTargetActor(ctx context.Context, objectURI string, localActor *store.PublisherEntity) (*store.PublisherEntity, error) {
-	if localActor != nil && localActor.URI != nil && *localActor.URI == objectURI {
+	if localActor != nil && localActor.URI != nil && strings.EqualFold(*localActor.URI, objectURI) {
 		return localActor, nil
 	}
 	var actor store.PublisherEntity
 	if err := s.db.WithContext(ctx).Where("uri = ?", objectURI).First(&actor).Error; err == nil {
+		return &actor, nil
+	}
+	if err := s.db.WithContext(ctx).Where("lower(uri) = ?", strings.ToLower(objectURI)).First(&actor).Error; err == nil {
 		return &actor, nil
 	}
 	return s.resolveOrCreateActor(ctx, objectURI)

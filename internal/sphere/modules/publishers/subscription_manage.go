@@ -1,6 +1,7 @@
 package publishers
 
 import (
+	"context"
 	"errors"
 	"time"
 
@@ -52,16 +53,28 @@ func (i *instance) handleListSubscribers(c *gin.Context) {
 		return
 	}
 	accountIDs := make([]string, 0, len(rows))
+	followerPubIDs := make([]uuid.UUID, 0)
 	for _, row := range rows {
 		if row.AccountID != nil {
 			accountIDs = append(accountIDs, row.AccountID.String())
 		}
+		if row.FollowerPublisherID != nil {
+			followerPubIDs = append(followerPubIDs, *row.FollowerPublisherID)
+		}
 	}
 	accounts := i.getAccounts(ctx, accountIDs)
+	followerPubs := i.loadPublishersMap(ctx, followerPubIDs)
 	result := make([]subscriberResponse, 0, len(rows))
 	for index := range rows {
 		row := &rows[index]
-		item := subscriberResponse{Subscription: i.subscriptionDTO(row, nil)}
+		sub := i.subscriptionDTO(row, nil)
+		if row.FollowerPublisherID != nil {
+			if fp, ok := followerPubs[*row.FollowerPublisherID]; ok {
+				mapped := store.PublisherToModel(fp)
+				sub.FollowerPublisher = &mapped
+			}
+		}
+		item := subscriberResponse{Subscription: sub}
 		if row.AccountID != nil {
 			if account, ok := accounts[row.AccountID.String()]; ok {
 				item.Account = i.accountRef(account)
@@ -254,12 +267,17 @@ func (i *instance) handleFollowRequests(c *gin.Context) {
 		return
 	}
 	accountIDs := make([]string, 0, len(rows))
+	followerPubIDs := make([]uuid.UUID, 0)
 	for _, row := range rows {
 		if row.AccountID != nil {
 			accountIDs = append(accountIDs, row.AccountID.String())
 		}
+		if row.FollowerPublisherID != nil {
+			followerPubIDs = append(followerPubIDs, *row.FollowerPublisherID)
+		}
 	}
 	accounts := i.getAccounts(ctx, accountIDs)
+	followerPubs := i.loadPublishersMap(ctx, followerPubIDs)
 	items := make([]subscriptionDTO, 0, len(rows))
 	for index := range rows {
 		row := &rows[index]
@@ -267,6 +285,12 @@ func (i *instance) handleFollowRequests(c *gin.Context) {
 		if row.AccountID != nil {
 			if account, ok := accounts[row.AccountID.String()]; ok {
 				item.Account = i.accountRef(account)
+			}
+		}
+		if row.FollowerPublisherID != nil {
+			if fp, ok := followerPubs[*row.FollowerPublisherID]; ok {
+				mapped := store.PublisherToModel(fp)
+				item.FollowerPublisher = &mapped
 			}
 		}
 		items = append(items, *item)
@@ -303,7 +327,20 @@ func (i *instance) handleApproveFollowRequest(c *gin.Context) {
 		return
 	}
 	i.notifyFollowDecision(c, publisher, request, true, nil)
-	httpx.OK(c, i.subscriptionDTO(request, publisher))
+	if request.FollowerPublisherID != nil && i.federation != nil {
+		if fedErr := i.federation.RespondFollowRequest(c.Request.Context(), publisher.ID, *request.FollowerPublisherID, true); fedErr != nil {
+			i.log.Warn("failed to deliver ActivityPub Accept for approved follow request",
+				"publisher", publisher.ID, "follower", *request.FollowerPublisherID, "error", fedErr)
+		}
+	}
+	dto := i.subscriptionDTO(request, publisher)
+	if request.FollowerPublisherID != nil {
+		if fp, ok := i.loadPublishersMap(c.Request.Context(), []uuid.UUID{*request.FollowerPublisherID})[*request.FollowerPublisherID]; ok {
+			mapped := store.PublisherToModel(fp)
+			dto.FollowerPublisher = &mapped
+		}
+	}
+	httpx.OK(c, dto)
 }
 
 func (i *instance) handleRejectFollowRequest(c *gin.Context) {
@@ -339,7 +376,36 @@ func (i *instance) handleRejectFollowRequest(c *gin.Context) {
 		return
 	}
 	i.notifyFollowDecision(c, publisher, request, false, body.Reason)
-	httpx.OK(c, i.subscriptionDTO(request, publisher))
+	if request.FollowerPublisherID != nil && i.federation != nil {
+		if fedErr := i.federation.RespondFollowRequest(c.Request.Context(), publisher.ID, *request.FollowerPublisherID, false); fedErr != nil {
+			i.log.Warn("failed to deliver ActivityPub Reject for rejected follow request",
+				"publisher", publisher.ID, "follower", *request.FollowerPublisherID, "error", fedErr)
+		}
+	}
+	dto := i.subscriptionDTO(request, publisher)
+	if request.FollowerPublisherID != nil {
+		if fp, ok := i.loadPublishersMap(c.Request.Context(), []uuid.UUID{*request.FollowerPublisherID})[*request.FollowerPublisherID]; ok {
+			mapped := store.PublisherToModel(fp)
+			dto.FollowerPublisher = &mapped
+		}
+	}
+	httpx.OK(c, dto)
+}
+
+func (i *instance) loadPublishersMap(ctx context.Context, ids []uuid.UUID) map[uuid.UUID]*store.PublisherEntity {
+	result := make(map[uuid.UUID]*store.PublisherEntity, len(ids))
+	if len(ids) == 0 {
+		return result
+	}
+	var rows []store.PublisherEntity
+	if err := i.store.DB.WithContext(ctx).Where("id IN ?", ids).Find(&rows).Error; err != nil {
+		return result
+	}
+	for index := range rows {
+		row := rows[index]
+		result[row.ID] = &row
+	}
+	return result
 }
 
 func (i *instance) notifyFollowDecision(c *gin.Context, publisher *store.PublisherEntity, request *store.PublisherSubscriptionEntity, approved bool, reason *string) {

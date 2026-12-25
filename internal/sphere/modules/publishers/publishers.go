@@ -134,15 +134,16 @@ func indexHook(ctx context.Context, db *gorm.DB) error {
 }
 
 type instance struct {
-	core     *core.Services
-	store    *store.Store
-	log      *slog.Logger
-	accounts ports.Accounts
-	files    ports.Files
-	notify   ports.Notify
-	payments ports.Payments
-	domains  ports.Domains
-	composer ports.PostComposer
+	core       *core.Services
+	store      *store.Store
+	log        *slog.Logger
+	accounts   ports.Accounts
+	files      ports.Files
+	notify     ports.Notify
+	payments   ports.Payments
+	domains    ports.Domains
+	composer   ports.PostComposer
+	federation ports.Federation
 }
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
@@ -158,6 +159,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	i.payments, _ = module.Get[ports.Payments](host.Ports, ports.PortPayments)
 	i.domains, _ = module.Get[ports.Domains](host.Ports, ports.PortDomains)
 	i.composer, _ = module.Get[ports.PostComposer](host.Ports, ports.PortPostComposer)
+	i.federation, _ = module.Get[ports.Federation](host.Ports, ports.PortFederation)
 
 	i.registerPublisherRoutes(host.API)
 	i.registerPublicRoutes(host.API)

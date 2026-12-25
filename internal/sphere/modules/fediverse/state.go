@@ -15,6 +15,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/edgerequester"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
@@ -27,6 +28,8 @@ type server struct {
 	store    *store.Store
 	log      *slog.Logger
 	settings map[string]any
+	accounts ports.Accounts
+	notify   ports.Notify
 
 	domain   string
 	baseURL  string
