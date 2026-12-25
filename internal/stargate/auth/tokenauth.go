@@ -202,6 +202,9 @@ func (t *TokenAuthService) AuthenticateToken(ctx context.Context, token, ipAddre
 	if tokenUse == TokenUseRefresh {
 		return false, nil, "Refresh token cannot be used for authentication.", tokenUse
 	}
+	if tokenUse == TokenUseCaptcha {
+		return false, nil, "Captcha token cannot be used for authentication.", tokenUse
+	}
 
 	// JWT exp is enforced here, unlike ValidateJwt (which mirrors the C# and
 	// skips it): an expired access token is a refreshable condition, so it

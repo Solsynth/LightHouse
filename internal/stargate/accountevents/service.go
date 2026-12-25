@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/ports"
 )
@@ -36,6 +37,11 @@ type ExperienceRecorder interface {
 // CaptchaValidator verifies a captcha token (auth.AuthService).
 type CaptchaValidator interface {
 	ValidateCaptcha(ctx context.Context, token string) (bool, error)
+}
+
+// CaptchaVerifier is the action-aware form auth.AuthService also implements.
+type CaptchaVerifier interface {
+	VerifyCaptcha(ctx context.Context, token string, opts captcha.VerifyOptions) (bool, error)
 }
 
 // Deps is the service dependency set. Perks, Creditor and Files are optional
@@ -144,6 +150,9 @@ func (s *Service) accountLock(accountID uuid.UUID) *sync.Mutex {
 func (s *Service) ValidateCaptcha(ctx context.Context, token string) (bool, error) {
 	if s.deps.Captcha == nil {
 		return false, nil
+	}
+	if verifier, ok := s.deps.Captcha.(CaptchaVerifier); ok {
+		return verifier.VerifyCaptcha(ctx, token, captcha.VerifyOptions{Action: captcha.ActionCheckin})
 	}
 	return s.deps.Captcha.ValidateCaptcha(ctx, token)
 }

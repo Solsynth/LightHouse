@@ -12,6 +12,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/auth"
+	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/middleware"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/spell"
@@ -35,6 +36,7 @@ type accountCreateRequest struct {
 	Password         string  `json:"password"`
 	Language         string  `json:"language"`
 	CaptchaToken     string  `json:"captcha_token"`
+	CaptchaProvider  string  `json:"captcha_provider"`
 	AffiliationSpell *string `json:"affiliation_spell"`
 }
 
@@ -89,7 +91,11 @@ func (h *handler) createAccount(c *gin.Context) {
 		return
 	}
 
-	valid, err := h.d.Auth.ValidateCaptcha(ctx, req.CaptchaToken)
+	valid, err := h.d.Auth.VerifyCaptcha(ctx, req.CaptchaToken, captcha.VerifyOptions{
+		Provider: req.CaptchaProvider,
+		RemoteIP: middleware.ClientIP(c.Request),
+		Action:   captcha.ActionSignup,
+	})
 	if err != nil {
 		h.logError("validate captcha", err)
 	}

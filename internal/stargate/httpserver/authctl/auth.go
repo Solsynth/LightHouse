@@ -31,6 +31,7 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/auth"
+	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/geo"
 	"src.solsynth.dev/sosys/stargate/grpcclient"
@@ -2596,12 +2597,13 @@ func (h *handler) validateCaptcha(c *gin.Context) {
 
 // recoveryRequest mirrors RecoveryRequest.
 type recoveryRequest struct {
-	Account      string               `json:"account"`
-	RecoveryCode string               `json:"recovery_code"`
-	CaptchaToken string               `json:"captcha_token"`
-	DeviceId     string               `json:"device_id"`
-	DeviceName   *string              `json:"device_name"`
-	Platform     model.ClientPlatform `json:"platform"`
+	Account         string               `json:"account"`
+	RecoveryCode    string               `json:"recovery_code"`
+	CaptchaToken    string               `json:"captcha_token"`
+	CaptchaProvider string               `json:"captcha_provider"`
+	DeviceId        string               `json:"device_id"`
+	DeviceName      *string              `json:"device_name"`
+	Platform        model.ClientPlatform `json:"platform"`
 }
 
 func (h *handler) recoverAccount(c *gin.Context) {
@@ -2620,7 +2622,11 @@ func (h *handler) recoverAccount(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, errs.BadRequest("BAD_REQUEST", "Invalid request body."))
 		return
 	}
-	valid, err := h.d.Auth.ValidateCaptcha(ctx, req.CaptchaToken)
+	valid, err := h.d.Auth.VerifyCaptcha(ctx, req.CaptchaToken, captcha.VerifyOptions{
+		Provider: req.CaptchaProvider,
+		RemoteIP: ipAddress,
+		Action:   captcha.ActionRecover,
+	})
 	if err != nil {
 		h.logError("validate captcha", err)
 	}
@@ -2669,8 +2675,9 @@ func (h *handler) recoverAccount(c *gin.Context) {
 
 // passwordResetRequest mirrors AccountController.RecoveryPasswordRequest.
 type passwordResetRequest struct {
-	Account      string `json:"account"`
-	CaptchaToken string `json:"captcha_token"`
+	Account         string `json:"account"`
+	CaptchaToken    string `json:"captcha_token"`
+	CaptchaProvider string `json:"captcha_provider"`
 }
 
 // passwordResetSpellLifetime is the reset-link validity (24h, mirroring
@@ -2699,7 +2706,11 @@ func (h *handler) requestPasswordRecovery(c *gin.Context) {
 	// Captcha first, fail-closed: an unconfigured verifier rejects the
 	// request (AuthService.ValidateCaptcha / config.CaptchaRequired) instead
 	// of letting it through unchecked.
-	valid, err := h.d.Auth.ValidateCaptcha(ctx, req.CaptchaToken)
+	valid, err := h.d.Auth.VerifyCaptcha(ctx, req.CaptchaToken, captcha.VerifyOptions{
+		Provider: req.CaptchaProvider,
+		RemoteIP: middleware.ClientIP(c.Request),
+		Action:   captcha.ActionPasswordReset,
+	})
 	if err != nil {
 		h.logError("validate captcha", err)
 	}

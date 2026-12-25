@@ -6,14 +6,19 @@ import { authApi } from '@/lib/api'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 
 /**
- * Renders the deployment's captcha provider (Cloudflare Turnstile, hCaptcha,
- * or reCAPTCHA) and emits the token. The provider script is loaded on demand
- * and the widget is removed on unmount so repeating a form does not stack
- * widgets.
+ * Renders the deployment's captcha provider (Cap proof of work, Cloudflare
+ * Turnstile, hCaptcha, or reCAPTCHA) and emits the token. The provider script
+ * is loaded on demand and the widget is removed on unmount so repeating a form
+ * does not stack widgets.
  */
 interface Props {
   provider?: string
   apiKey?: string
+  endpoint?: string
+  scriptUrl?: string
+  /** Ask the gateway for a puzzle provider, e.g. on a low-end device. */
+  lowEnd?: boolean
+  prefer?: 'pow' | 'puzzle'
 }
 
 const props = defineProps<Props>()
@@ -25,8 +30,12 @@ const loading = ref(true)
 const error = ref('')
 
 let providerName = ''
+let providerKind = ''
 let siteKey = ''
+let endpoint = ''
+let scriptUrl = ''
 let widgetId: string | number | null = null
+let capElement: HTMLElement | null = null
 
 interface CaptchaWindow extends Window {
   turnstile?: {
@@ -75,11 +84,19 @@ function loadScript(src: string, id: string): Promise<void> {
 }
 
 function cleanup() {
+  if (capElement) {
+    capElement.remove()
+    capElement = null
+  }
   const w = window as unknown as CaptchaWindow
   if (widgetId === null) return
-  if (providerName === 'cloudflare') w.turnstile?.remove?.(String(widgetId))
+  if (providerName === 'cloudflare' || providerName === 'turnstile') {
+    w.turnstile?.remove?.(String(widgetId))
+  }
   if (providerName === 'hcaptcha') w.hcaptcha?.remove?.(Number(widgetId))
-  if (providerName === 'recaptcha') w.grecaptcha?.reset?.(Number(widgetId))
+  if (providerName === 'recaptcha' || providerName === 'google') {
+    w.grecaptcha?.reset?.(Number(widgetId))
+  }
   widgetId = null
 }
 
@@ -92,7 +109,44 @@ async function render() {
 
   try {
     const w = window as unknown as CaptchaWindow
-    if (providerName === 'cloudflare') {
+    if (providerName === 'cap' || providerKind === 'pow') {
+      if (!endpoint) throw new Error(t('captchaWidget.challengeFailed'))
+      if (scriptUrl) {
+        // A self-hosted widget script lives next to capd's cached solver WASM;
+        // point the widget at those copies instead of jsDelivr.
+        try {
+          const assetsDir = new URL('./', scriptUrl).toString()
+          const capWindow = w as CaptchaWindow & {
+            CAP_CUSTOM_WASM_URL?: string
+            CAP_CUSTOM_HASHWX_URL?: string
+          }
+          if (!capWindow.CAP_CUSTOM_WASM_URL) {
+            capWindow.CAP_CUSTOM_WASM_URL = `${assetsDir}cap_wasm_bg.wasm`
+          }
+          if (!capWindow.CAP_CUSTOM_HASHWX_URL) {
+            capWindow.CAP_CUSTOM_HASHWX_URL = `${assetsDir}hashwx.wasm`
+          }
+        } catch {
+          // Invalid script URL; loadScript below reports the failure.
+        }
+      }
+      await loadScript(
+        scriptUrl || 'https://cdn.jsdelivr.net/npm/cap-widget@0.1.69',
+        'captcha-cap',
+      )
+      const widget = document.createElement('cap-widget')
+      widget.setAttribute('data-cap-api-endpoint', endpoint)
+      widget.addEventListener('solve', (event) => {
+        const token = (event as CustomEvent<{ token?: string }>).detail?.token
+        if (token) emit('verified', token)
+      })
+      widget.addEventListener('error', () => {
+        loading.value = false
+        error.value = t('captchaWidget.unavailable')
+      })
+      container.value.appendChild(widget)
+      capElement = widget
+    } else if (providerName === 'cloudflare' || providerName === 'turnstile') {
       await loadScript(
         'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit',
         'captcha-turnstile',
@@ -117,7 +171,7 @@ async function render() {
           error.value = t('captchaWidget.unavailable')
         },
       })
-    } else if (providerName === 'recaptcha') {
+    } else if (providerName === 'recaptcha' || providerName === 'google') {
       await loadScript(
         'https://www.google.com/recaptcha/api.js?render=explicit',
         'captcha-recaptcha',
@@ -144,11 +198,22 @@ async function render() {
 onMounted(async () => {
   providerName = props.provider ?? ''
   siteKey = props.apiKey ?? ''
-  if (!providerName || !siteKey) {
+  endpoint = props.endpoint ?? ''
+  scriptUrl = props.scriptUrl ?? ''
+  const needsConfig =
+    !providerName ||
+    (providerName === 'cap' ? !endpoint : !siteKey)
+  if (needsConfig) {
     try {
-      const config = await authApi.captchaConfig()
+      const config = await authApi.captchaConfig({
+        low_end: props.lowEnd,
+        prefer: props.prefer,
+      })
       providerName = providerName || config.provider
+      providerKind = config.kind ?? ''
       siteKey = siteKey || config.apiKey
+      endpoint = endpoint || config.endpoint || ''
+      scriptUrl = scriptUrl || config.scriptUrl || ''
     } catch {
       loading.value = false
       error.value = t('captchaWidget.challengeFailed')

@@ -82,6 +82,8 @@ onMounted(async () => {
         <CaptchaWidget
           :provider="captcha.provider"
           :api-key="captcha.apiKey"
+          :endpoint="captcha.endpoint"
+          :script-url="captcha.scriptUrl"
           @verified="captchaToken = $event"
         />
       </div>

@@ -629,6 +629,8 @@ onMounted(async () => {
             ref="captchaWidget"
             :provider="captcha.provider"
             :api-key="captcha.apiKey"
+            :endpoint="captcha.endpoint"
+            :script-url="captcha.scriptUrl"
             @verified="onCaptchaVerified"
           />
           <p v-if="captchaError" class="mt-1.5 text-2xs text-error">

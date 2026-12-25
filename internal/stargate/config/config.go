@@ -37,7 +37,7 @@ type Config struct {
 	// Landing configures cloud-updated startup splash artwork served at
 	// GET /api/landing.
 	Landing LandingConfig `toml:"landing"`
-	GRPC struct {
+	GRPC    struct {
 		Port     string `toml:"port"`
 		UseTLS   bool   `toml:"useTLS"`
 		CertFile string `toml:"certFile"`
@@ -131,18 +131,7 @@ type Config struct {
 		Clients                   []OAuthClient `toml:"clients"`
 	} `toml:"oidcProvider"`
 
-	Captcha struct {
-		Provider  string `toml:"provider"`
-		APIKey    string `toml:"apiKey"`
-		APISecret string `toml:"apiSecret"`
-		Skip      bool   `toml:"skip"`
-		// AllowDisabled is the explicit opt-out from captcha verification.
-		// Stargate has captcha-gated flows (account creation, password reset
-		// request, /auth/captcha/verify), so a deployment without a working
-		// verifier must acknowledge that by setting allow_disabled = true;
-		// otherwise the configuration is rejected at startup (see Validate).
-		AllowDisabled bool `toml:"allow_disabled"`
-	} `toml:"captcha"`
+	Captcha CaptchaConfig `toml:"captcha"`
 
 	WebAuthn struct {
 		RpId           string   `toml:"rpId"`
@@ -546,7 +535,7 @@ func Default() *Config {
 	cfg.OidcProvider.AuthorizationCodeLifetime = "30m"
 	cfg.OidcProvider.RequireHttpsMetadata = true
 	cfg.Captcha.Provider = "cloudflare"
-	cfg.Captcha.Skip = true
+	cfg.Captcha.Prefer = "pow"
 	cfg.WebAuthn.RpId = "localhost"
 	cfg.WebAuthn.RpName = "Solar Network"
 	// The WebAuthn origins the shipped setup serves: the Vite dev server
@@ -657,8 +646,18 @@ func applyEnvOverrides(cfg *Config) {
 	setStr("STARGATE_SERVICES_DEVELOP__GRPC", &cfg.Services.Develop.GRPC)
 	setStr("STARGATE_SERVICES_PULSAR__GRPC", &cfg.Services.Pulsar.GRPC)
 	setStr("STARGATE_SERVICES_PERSONA__GRPC", &cfg.Services.Persona.GRPC)
+	setStr("STARGATE_CAPTCHA_PROVIDER", &cfg.Captcha.Provider)
+	setStr("STARGATE_CAPTCHA_APIKEY", &cfg.Captcha.APIKey)
+	setStr("STARGATE_CAPTCHA_APISECRET", &cfg.Captcha.APISecret)
+	setStr("STARGATE_CAPTCHA_PREFER", &cfg.Captcha.Prefer)
+	setStr("STARGATE_CAPTCHA_TOKENLIFETIME", &cfg.Captcha.TokenLifetime)
 	setBool("STARGATE_CAPTCHA_SKIP", &cfg.Captcha.Skip)
 	setBool("STARGATE_CAPTCHA_ALLOWDISABLED", &cfg.Captcha.AllowDisabled)
+	setStr("STARGATE_CAPTCHA_POW_ENDPOINT", &cfg.Captcha.Pow.Endpoint)
+	setStr("STARGATE_CAPTCHA_POW_BASEURL", &cfg.Captcha.Pow.BaseURL)
+	setStr("STARGATE_CAPTCHA_POW_SITEKEY", &cfg.Captcha.Pow.SiteKey)
+	setStr("STARGATE_CAPTCHA_POW_SECRET", &cfg.Captcha.Pow.Secret)
+	setStr("STARGATE_CAPTCHA_POW_SCRIPTURL", &cfg.Captcha.Pow.ScriptURL)
 	setBool("STARGATE_ACCOUNT_ACTIVATION__TESTS_ENABLED", &cfg.AccountActivation.TestsEnabled)
 	setBool("STARGATE_DISCOVERY_ENABLED", &cfg.Discovery.Enabled)
 	setStr("STARGATE_DISCOVERY_TARGET", &cfg.Discovery.Target)
@@ -761,16 +760,24 @@ func (c *Config) TemporarySessionLifetime() time.Duration {
 	return 15 * time.Minute
 }
 
-// CaptchaEnabled reports whether an external captcha verifier is configured.
-// Skip and incomplete credentials both mean the verifier is unusable, i.e.
-// captcha tokens cannot be checked. Callers must not treat that as "verification
+// CaptchaEnabled reports whether at least one usable captcha verifier is
+// configured (the Cap proof-of-work provider or a puzzle provider). Skip and
+// incomplete credentials both mean the verifier is unusable, i.e. captcha
+// tokens cannot be checked. Callers must not treat that as "verification
 // passed": see CaptchaRequired and AuthService.ValidateCaptcha.
 func (c *Config) CaptchaEnabled() bool {
 	if c == nil || c.Captcha.Skip {
 		return false
 	}
-	return strings.TrimSpace(c.Captcha.Provider) != "" &&
-		strings.TrimSpace(c.Captcha.APISecret) != ""
+	if c.Captcha.Pow.Configured() {
+		return true
+	}
+	for _, provider := range c.Captcha.PuzzleProviders() {
+		if provider.Configured() {
+			return true
+		}
+	}
+	return false
 }
 
 // CaptchaRequired reports a misconfiguration: captcha-gated flows exist (they
@@ -783,6 +790,152 @@ func (c *Config) CaptchaRequired() bool {
 		return true
 	}
 	return !c.CaptchaEnabled() && !c.Captcha.AllowDisabled
+}
+
+// CaptchaConfig configures Stargate's captcha gateway. The gateway can hold
+// several providers at once: a self-hosted Cap (trycap.dev) proof-of-work
+// provider and one or more puzzle providers (Turnstile, hCaptcha, reCAPTCHA).
+// Proof of work is the default choice; clients on low-end devices may ask the
+// gateway for a puzzle provider instead.
+type CaptchaConfig struct {
+	// Provider, APIKey and APISecret are the single-provider puzzle fields kept
+	// for configuration compatibility. Provider also names the default puzzle
+	// provider when several are configured.
+	Provider  string `toml:"provider"`
+	APIKey    string `toml:"apiKey"`
+	APISecret string `toml:"apiSecret"`
+	Skip      bool   `toml:"skip"`
+	// Prefer selects the default kind: "pow" (default) or "puzzle".
+	Prefer string `toml:"prefer"`
+	// TokenLifetime is how long an accepted challenge's unified proof token
+	// (JWT) stays valid. Empty uses the 10-minute default.
+	TokenLifetime string `toml:"tokenLifetime"`
+	// Pow configures the Cap proof-of-work provider.
+	Pow CaptchaPowConfig `toml:"pow"`
+	// Puzzle lists additional puzzle providers, e.g.
+	// [[captcha.puzzle]] provider = "cloudflare" siteKey = "..." secret = "...".
+	Puzzle []CaptchaPuzzleConfig `toml:"puzzle"`
+	// AllowDisabled is the explicit opt-out from captcha verification.
+	// Stargate has captcha-gated flows (account creation, password reset
+	// request, /auth/captcha/verify), so a deployment without a working
+	// verifier must acknowledge that by setting allow_disabled = true;
+	// otherwise the configuration is rejected at startup (see Validate).
+	AllowDisabled bool `toml:"allow_disabled"`
+}
+
+// CaptchaPowConfig configures the self-hosted Cap (trycap.dev) proof-of-work
+// provider. Endpoint is the widget endpoint capd serves for one site key,
+// e.g. https://cap.example.com/<site-key>/; BaseURL and SiteKey are an
+// alternative way to build the same URL. Secret is the site key's sk- secret.
+// ScriptURL optionally points at a self-hosted cap-widget build.
+type CaptchaPowConfig struct {
+	Endpoint  string `toml:"endpoint"`
+	BaseURL   string `toml:"baseUrl"`
+	SiteKey   string `toml:"siteKey"`
+	Secret    string `toml:"secret"`
+	ScriptURL string `toml:"scriptUrl"`
+}
+
+// CaptchaPuzzleConfig configures one puzzle provider. Provider accepts
+// cloudflare/turnstile, hcaptcha, and google/recaptcha. SiteKey/APIKey and
+// Secret/APISecret are aliases so existing single-provider configurations
+// translate without a rename.
+type CaptchaPuzzleConfig struct {
+	Provider  string `toml:"provider"`
+	SiteKey   string `toml:"siteKey"`
+	APIKey    string `toml:"apiKey"`
+	Secret    string `toml:"secret"`
+	APISecret string `toml:"apiSecret"`
+}
+
+// URL returns the effective widget endpoint with a trailing slash, or "" when
+// neither Endpoint nor BaseURL+SiteKey is configured.
+func (p CaptchaPowConfig) URL() string {
+	endpoint := strings.TrimSpace(p.Endpoint)
+	if endpoint == "" {
+		base := strings.TrimSpace(p.BaseURL)
+		siteKey := strings.TrimSpace(p.SiteKey)
+		if base != "" && siteKey != "" {
+			endpoint = strings.TrimRight(base, "/") + "/" + url.PathEscape(siteKey) + "/"
+		}
+	}
+	if endpoint == "" {
+		return ""
+	}
+	if !strings.HasSuffix(endpoint, "/") {
+		endpoint += "/"
+	}
+	return endpoint
+}
+
+// Configured reports whether the Cap provider has both a widget endpoint and
+// its verification secret.
+func (p CaptchaPowConfig) Configured() bool {
+	return p.URL() != "" && strings.TrimSpace(p.Secret) != ""
+}
+
+// PublicKey returns the browser-facing site key.
+func (p CaptchaPuzzleConfig) PublicKey() string {
+	if key := strings.TrimSpace(p.SiteKey); key != "" {
+		return key
+	}
+	return strings.TrimSpace(p.APIKey)
+}
+
+// PrivateKey returns the server-side verification secret.
+func (p CaptchaPuzzleConfig) PrivateKey() string {
+	if secret := strings.TrimSpace(p.Secret); secret != "" {
+		return secret
+	}
+	return strings.TrimSpace(p.APISecret)
+}
+
+// Configured reports whether the puzzle provider has a provider name and a
+// verification secret.
+func (p CaptchaPuzzleConfig) Configured() bool {
+	return strings.TrimSpace(p.Provider) != "" && p.PrivateKey() != ""
+}
+
+// PuzzleProviders returns every configured puzzle provider candidate in
+// deterministic order: the legacy single-provider fields first (when usable),
+// then the [[captcha.puzzle]] list. The captcha gateway deduplicates aliases
+// and reorders so Provider names the default puzzle provider.
+func (c CaptchaConfig) PuzzleProviders() []CaptchaPuzzleConfig {
+	out := make([]CaptchaPuzzleConfig, 0, len(c.Puzzle)+1)
+	legacy := CaptchaPuzzleConfig{
+		Provider:  c.Provider,
+		SiteKey:   c.APIKey,
+		APISecret: c.APISecret,
+	}
+	if legacy.Configured() {
+		out = append(out, legacy)
+	}
+	for _, provider := range c.Puzzle {
+		if provider.Configured() {
+			out = append(out, provider)
+		}
+	}
+	return out
+}
+
+// PreferredKind reports the configured default kind ("pow" unless explicitly
+// set to "puzzle").
+func (c CaptchaConfig) PreferredKind() string {
+	if strings.EqualFold(strings.TrimSpace(c.Prefer), "puzzle") {
+		return "puzzle"
+	}
+	return "pow"
+}
+
+// CaptchaTokenLifetime parses how long a unified captcha proof token stays
+// valid. Unset or malformed values use ten minutes.
+func (c *Config) CaptchaTokenLifetime() time.Duration {
+	if c != nil {
+		if d, err := time.ParseDuration(strings.TrimSpace(c.Captcha.TokenLifetime)); err == nil && d > 0 {
+			return d
+		}
+	}
+	return 10 * time.Minute
 }
 
 // SingleUserProvider configures the stateless single-user auth provider.
@@ -807,7 +960,10 @@ func (c *Config) SingleUserEnabled() bool {
 // login, registration and password-reset flows with an unconfigured captcha.
 func (c *Config) Validate() error {
 	if c.CaptchaRequired() {
-		return fmt.Errorf("captcha is not configured: set [captcha] provider/apiSecret (or apiKey where the provider needs one), or opt out explicitly with [captcha] allow_disabled = true")
+		return fmt.Errorf("captcha is not configured: set [captcha.pow] endpoint/secret or [captcha] provider/apiSecret, or opt out explicitly with [captcha] allow_disabled = true")
+	}
+	if prefer := strings.ToLower(strings.TrimSpace(c.Captcha.Prefer)); prefer != "" && prefer != "pow" && prefer != "puzzle" {
+		return fmt.Errorf("[captcha] prefer must be \"pow\" or \"puzzle\"")
 	}
 	if c.SingleUserEnabled() {
 		if strings.TrimSpace(c.Auth.SingleUser.Username) == "" {

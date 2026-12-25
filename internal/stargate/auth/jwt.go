@@ -14,6 +14,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 
+	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/model"
 )
@@ -47,6 +48,10 @@ const (
 	TokenUseUser    = "user"
 	TokenUseRefresh = "refresh"
 	TokenUseApiKey  = "api_key"
+	// TokenUseCaptcha marks a unified captcha proof token. It shares the fleet
+	// signing key and issuer/audience so Blade can verify it statelessly, but
+	// it is never accepted as a bearer authentication token.
+	TokenUseCaptcha = "captcha"
 )
 
 // JWTService signs and validates the RS256 JWTs exactly like Padlock's
@@ -226,6 +231,80 @@ func (s *JWTService) CreateBotToken(key *model.ApiKey, session *model.AuthSessio
 	}
 	return s.sign(claims, now, expiresAt)
 }
+
+// IssueCaptchaToken signs a unified captcha proof token with the fleet RS256
+// key. It is intentionally not a user/session token: auth rejects the
+// "captcha" token use, while Blade validates the signature and claims for risk
+// control.
+func (s *JWTService) IssueCaptchaToken(c captcha.UnifiedClaims) (string, error) {
+	now := time.Now().UTC()
+	if c.IssuedAt == 0 {
+		c.IssuedAt = now.Unix()
+	}
+	if c.ExpiresAt == 0 {
+		c.ExpiresAt = c.IssuedAt + int64(captcha.DefaultTokenTTL.Seconds())
+	}
+	if c.ID == "" {
+		c.ID = uuid.NewString()
+	}
+	claims := jwt.MapClaims{
+		"jti":      c.ID,
+		ClaimType:  TokenUseCaptcha,
+		"provider": c.Provider,
+		"kind":     string(c.Kind),
+		"iat":      c.IssuedAt,
+		"nbf":      c.IssuedAt,
+		"exp":      c.ExpiresAt,
+	}
+	if c.Subject != "" {
+		claims["sub"] = c.Subject
+	}
+	if c.Action != "" {
+		claims["action"] = c.Action
+	}
+	if c.IP != "" {
+		claims["ip"] = c.IP
+	}
+	return s.sign(claims, now, time.Unix(c.ExpiresAt, 0))
+}
+
+// VerifyCaptchaToken validates a unified captcha proof token: RS256 signature,
+// issuer, audience, nbf, the captcha token use, and expiry.
+func (s *JWTService) VerifyCaptchaToken(tokenText string) (captcha.UnifiedClaims, bool) {
+	valid, claims := s.ValidateJwt(tokenText)
+	if !valid || claims == nil || TokenUseOf(claims) != TokenUseCaptcha {
+		return captcha.UnifiedClaims{}, false
+	}
+	exp, ok := ClaimInt(claims, "exp")
+	if !ok || exp <= 0 || time.Now().Unix() >= int64(exp) {
+		return captcha.UnifiedClaims{}, false
+	}
+	jti, _ := claims["jti"].(string)
+	provider, _ := claims["provider"].(string)
+	kind, _ := claims["kind"].(string)
+	if jti == "" || provider == "" || kind == "" {
+		return captcha.UnifiedClaims{}, false
+	}
+	iat, _ := ClaimInt(claims, "iat")
+	out := captcha.UnifiedClaims{
+		ID:        jti,
+		Provider:  provider,
+		Kind:      captcha.Kind(kind),
+		IssuedAt:  int64(iat),
+		ExpiresAt: int64(exp),
+	}
+	if v, ok := claims["sub"].(string); ok {
+		out.Subject = v
+	}
+	if v, ok := claims["action"].(string); ok {
+		out.Action = v
+	}
+	if v, ok := claims["ip"].(string); ok {
+		out.IP = v
+	}
+	return out, true
+}
+
 func (s *JWTService) sign(claims jwt.MapClaims, now, expiresAt time.Time) (string, error) {
 	// iss/aud are added centrally, mirroring the C# CreateJwt.
 	claims["iss"] = s.issuer

@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +17,7 @@ import (
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
 
+	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/geo"
 	"src.solsynth.dev/sosys/stargate/model"
@@ -54,25 +54,35 @@ func (e *ErrInvalid) Error() string { return e.Message }
 
 // AuthService is the Go port of Padlock's AuthService.
 type AuthService struct {
-	store      *store.Store
-	redis      *redis.Client
-	cfg        *config.Config
-	geo        *geo.Service
-	jwt        *JWTService
-	token      *TokenAuthService
-	events     EventBus
-	logs       ActionLogSink
-	log        *slog.Logger
-	httpClient *http.Client
+	store          *store.Store
+	redis          *redis.Client
+	cfg            *config.Config
+	geo            *geo.Service
+	jwt            *JWTService
+	token          *TokenAuthService
+	events         EventBus
+	logs           ActionLogSink
+	log            *slog.Logger
+	httpClient     *http.Client
+	captchaGateway *captcha.Gateway
 }
 
 // NewAuthService wires the auth service.
 func NewAuthService(st *store.Store, rc *redis.Client, cfg *config.Config, geo *geo.Service, j *JWTService, token *TokenAuthService, events EventBus, logs ActionLogSink, log *slog.Logger) *AuthService {
+	httpClient := &http.Client{Timeout: 10 * time.Second}
 	return &AuthService{
 		store: st, redis: rc, cfg: cfg, geo: geo, jwt: j, token: token,
 		events: events, logs: logs, log: log,
-		httpClient: &http.Client{Timeout: 10 * time.Second},
+		httpClient:     httpClient,
+		captchaGateway: newCaptchaGateway(cfg, httpClient, j),
 	}
+}
+
+func newCaptchaGateway(cfg *config.Config, client *http.Client, j *JWTService) *captcha.Gateway {
+	if j != nil {
+		return captcha.New(cfg, client, j)
+	}
+	return captcha.New(cfg, client)
 }
 
 // --- Password / PIN factors ---
@@ -102,64 +112,57 @@ func VerifyFactorPassword(f *model.AuthFactor, input string) (bool, error) {
 
 // --- Captcha ---
 
-// ValidateCaptcha verifies a captcha token with the configured provider,
-// mirroring AuthService.ValidateCaptcha. SkipCaptcha short-circuits.
-//
-// Fail-closed: an unconfigured verifier is a misconfiguration, not a pass. It
-// is only tolerated when the deployment opted out explicitly with
-// [captcha] allow_disabled = true (config.CaptchaRequired); otherwise this
-// returns an error and every captcha-gated flow refuses the request.
-func (s *AuthService) ValidateCaptcha(ctx context.Context, token string) (bool, error) {
-	if s.cfg == nil {
-		return false, errors.New("the server misconfigured for the captcha")
+// captcha returns the configured gateway. AuthService literals in tests may
+// omit the constructor, so build one lazily from the same config/client.
+func (s *AuthService) captcha() *captcha.Gateway {
+	if s == nil {
+		return nil
 	}
-	if s.cfg.CaptchaRequired() {
-		return false, errors.New("the server misconfigured for the captcha: captcha is not configured")
+	if s.captchaGateway != nil {
+		return s.captchaGateway
 	}
-	if !s.cfg.CaptchaEnabled() {
-		return true, nil // explicitly opted out with [captcha] allow_disabled
-	}
-	if strings.TrimSpace(token) == "" {
-		return false, nil
-	}
-	provider := strings.ToLower(s.cfg.Captcha.Provider)
-	secret := s.cfg.Captcha.APISecret
-	var verifyURL string
-	switch provider {
-	case "cloudflare":
-		verifyURL = "https://challenges.cloudflare.com/turnstile/v0/siteverify"
-	case "google":
-		verifyURL = "https://www.google.com/recaptcha/siteverify"
-	case "hcaptcha":
-		verifyURL = "https://hcaptcha.com/siteverify"
-	default:
-		return false, errors.New("the server misconfigured for the captcha")
-	}
-	form := captchaVerifyForm(secret, token)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, verifyURL, strings.NewReader(form))
-	if err != nil {
-		return false, err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := s.httpClient.Do(req)
-	if err != nil {
-		return false, err
-	}
-	defer resp.Body.Close()
-	var result struct {
-		Success bool `json:"success"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return false, err
-	}
-	return result.Success, nil
+	return newCaptchaGateway(s.cfg, s.httpClient, s.jwt)
 }
 
-// captchaVerifyForm builds the provider's application/x-www-form-urlencoded
-// body. Both fields are encoded: concatenating them raw let a token such as
-// `x&secret=ATTACKER` append a second secret parameter.
-func captchaVerifyForm(secret, token string) string {
-	return url.Values{"secret": {secret}, "response": {token}}.Encode()
+// ValidateCaptcha verifies a captcha token through the gateway, trying the
+// configured providers. Callers that know which provider issued the token use
+// VerifyCaptcha instead.
+//
+// Fail-closed: an unconfigured verifier is a misconfiguration, not a pass. It
+// is only tolerated when the deployment opted out explicitly with [captcha]
+// allow_disabled = true (config.CaptchaRequired); otherwise this returns an
+// error and every captcha-gated flow refuses the request.
+func (s *AuthService) ValidateCaptcha(ctx context.Context, token string) (bool, error) {
+	if s == nil || s.cfg == nil {
+		return false, errors.New("the server misconfigured for the captcha")
+	}
+	return s.VerifyCaptcha(ctx, token, captcha.VerifyOptions{})
+}
+
+// VerifyCaptcha verifies a token against the gateway, optionally naming the
+// provider that issued it.
+func (s *AuthService) VerifyCaptcha(ctx context.Context, token string, opts captcha.VerifyOptions) (bool, error) {
+	if s == nil || s.cfg == nil {
+		return false, errors.New("the server misconfigured for the captcha")
+	}
+	return s.captcha().Verify(ctx, token, opts)
+}
+
+// ExchangeCaptcha verifies a captcha token and exchanges it for a unified
+// proof token (JWT) that Blade can validate for risk control.
+func (s *AuthService) ExchangeCaptcha(ctx context.Context, token string, opts captcha.VerifyOptions) (captcha.IssuedToken, bool, error) {
+	if s == nil || s.cfg == nil {
+		return captcha.IssuedToken{}, false, errors.New("the server misconfigured for the captcha")
+	}
+	return s.captcha().Exchange(ctx, token, opts)
+}
+
+// CaptchaConfig returns the gateway's client configuration for a selection.
+func (s *AuthService) CaptchaConfig(sel captcha.Selection) captcha.Config {
+	if s == nil || s.cfg == nil {
+		return captcha.Config{Prefer: captcha.KindPow, Available: []captcha.ClientConfig{}}
+	}
+	return s.captcha().Config(sel)
 }
 
 // --- Sessions ---

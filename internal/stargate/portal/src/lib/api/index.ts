@@ -20,6 +20,7 @@ import type {
   CacheGroup,
   CacheStats,
   CaptchaConfig,
+  CaptchaVerification,
   Connection,
   Contact,
   Device,
@@ -190,9 +191,16 @@ export const modulesApi = {
 // ── Auth ──
 
 export const authApi = {
-  captchaConfig: () => request<CaptchaConfig>('/auth/captcha'),
-  verifyCaptcha: (token: string) =>
-    request<void>('/auth/captcha/verify', { method: 'POST', body: { token } }),
+  captchaConfig: (query?: {
+    prefer?: 'pow' | 'puzzle'
+    low_end?: boolean
+    provider?: string
+  }) => request<CaptchaConfig>('/auth/captcha', { query }),
+  verifyCaptcha: (token: string, options?: { provider?: string; action?: string }) =>
+    request<CaptchaVerification>('/auth/captcha/verify', {
+      method: 'POST',
+      body: { token, ...options },
+    }),
   /** The shared login page's hand-off policy (cookie hosts + https rule). */
   signInConfig: () => request<SignInConfig>('/auth/sign-in/config'),
   providers: () => request<string[]>('/auth/providers'),

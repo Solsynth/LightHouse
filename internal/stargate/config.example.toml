@@ -241,17 +241,55 @@ requireHttpsMetadata = true
 # isPublicClient = false
 
 [captcha]
-provider = "cloudflare"
-apiKey = "0x4AAAAAABCDUdOujj4feOb_"
-apiSecret = ""
-skip = true
+# The gateway prefers proof of work (Cap) by default and falls back to a
+# puzzle provider when the preferred kind is unavailable. Clients on low-end
+# devices ask for a puzzle provider with GET /api/auth/captcha?low_end=true
+# (or ?prefer=puzzle).
+prefer = "pow"
+# Lifetime of the unified captcha proof JWT minted by
+# POST /api/auth/captcha/verify. Defaults to 10m.
+tokenLifetime = "10m"
+
+# Legacy single puzzle-provider fields remain supported; provider also names
+# the default puzzle provider when [[captcha.puzzle]] lists several.
+# provider = "cloudflare"
+# apiKey = "your-site-key"
+# apiSecret = "your-secret"
+
 # Captcha is REQUIRED for the captcha-gated flows (account creation, password
 # reset request, /auth/captcha/verify). A deployment whose verifier is
 # unusable must opt out explicitly with allow_disabled = true; otherwise
 # Stargate refuses to start and ValidateCaptcha fails every gated request.
 # The shipped example opts out so it stays runnable; a production deployment
-# should instead configure provider/apiSecret (and apiKey where required).
+# should instead configure [captcha.pow] or puzzle providers.
 allow_disabled = true
+
+# Self-hosted Cap (https://trycap.dev) proof-of-work provider. endpoint is
+# capd's widget endpoint for one site key, https://cap.example.com/<site-key>/;
+# alternatively set baseUrl + siteKey. secret is the site key's sk- secret.
+# scriptUrl optionally points at a self-hosted cap-widget build.
+[captcha.pow]
+# endpoint = "https://cap.example.com/<site-key>/"
+# baseUrl = "https://cap.example.com"
+# siteKey = "<site-key>"
+# secret = "sk-..."
+# scriptUrl = "https://cap.example.com/assets/widget.js"
+
+# Extra puzzle providers: cloudflare (Turnstile), hcaptcha, google (reCAPTCHA).
+# [[captcha.puzzle]]
+# provider = "cloudflare"
+# siteKey = "your-turnstile-site-key"
+# secret = "your-turnstile-secret"
+#
+# [[captcha.puzzle]]
+# provider = "hcaptcha"
+# siteKey = "your-hcaptcha-site-key"
+# secret = "your-hcaptcha-secret"
+#
+# [[captcha.puzzle]]
+# provider = "google"
+# siteKey = "your-recaptcha-site-key"
+# secret = "your-recaptcha-secret"
 
 [webauthn]
 # The registrable domain passkeys bind to. It MUST match the host the browser

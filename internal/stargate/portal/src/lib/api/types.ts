@@ -485,6 +485,23 @@ export interface GeographyBucket {
 export interface CaptchaConfig {
   provider: string
   apiKey: string
+  kind?: 'pow' | 'puzzle'
+  endpoint?: string
+  scriptUrl?: string
+  prefer?: 'pow' | 'puzzle'
+  available?: CaptchaConfig[]
+}
+
+/** Result of POST /api/auth/captcha/verify. */
+export interface CaptchaVerification {
+  success: boolean
+  /** Unified proof JWT accepted in place of a provider token. */
+  token?: string
+  expires_in?: number
+  expires_at?: string
+  provider?: string
+  kind?: 'pow' | 'puzzle'
+  action?: string
 }
 
 /**

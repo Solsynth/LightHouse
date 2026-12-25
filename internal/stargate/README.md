@@ -442,11 +442,24 @@ copied again.
   through untouched — otherwise a client can pick the address the rate
   limiter sees. Set `trustedProxyHops` to the real proxy depth when more than
   one proxy sits in front of Stargate.
-- **Captcha is fail-closed.** Account creation, the `password`-reset request
-  and `/api/auth/captcha/verify` are captcha-gated. Stargate refuses to start
-  when captcha is unusable unless the deployment opted out explicitly with
+- **Captcha is a fail-closed gateway.** Account creation, the `password`-reset
+  request and `/api/auth/captcha/verify` are captcha-gated. The gateway prefers
+  the self-hosted Cap proof-of-work provider (`[captcha.pow]`) and can also
+  hold Turnstile, hCaptcha and reCAPTCHA puzzle providers
+  (`[[captcha.puzzle]]`). `GET /api/auth/captcha?low_end=true` (or
+  `?prefer=puzzle`) lets low-end devices choose a puzzle provider; verification
+  accepts the matching provider hint. Stargate refuses to start when captcha is
+  unusable unless the deployment opted out explicitly with
   `[captcha] allow_disabled = true`; without that opt-out,
   `AuthService.ValidateCaptcha` returns an error and the gated flows reject.
+  `POST /api/auth/captcha/verify` exchanges an accepted provider token for a
+  unified proof JWT signed with the fleet RS256 auth key
+  (`type = "captcha"`, claims `jti`, `provider`, `kind`, `action`, `ip`, `iat`,
+  `nbf`, `exp`; lifetime `[captcha] tokenLifetime`, default 10m). The unified
+  token works anywhere a provider token is accepted, is rejected as a bearer
+  auth token, and gives Blade a stateless input for risk control (verify with
+  the Stargate public key / `/.well-known/jwks` and apply rate limits on the
+  claims).
 - **Credential guessing is throttled.** `PATCH /api/auth/challenge/{id}` and
   `POST /api/auth/token` consult the fail2ban IP block before verifying, and
   `[security] maxChallengeAttempts` caps the failed attempts one challenge

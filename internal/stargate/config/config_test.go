@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 )
 
 func TestLoadLocalOAuthClients(t *testing.T) {
@@ -357,5 +358,101 @@ func TestLandingConfigValidation(t *testing.T) {
 	badWindow.Landing.Assets[1].EndsAt = "2026-06-01T00:00:00Z"
 	if err := badWindow.Validate(); err == nil {
 		t.Fatal("expected error when endsAt is before startsAt")
+	}
+}
+
+func TestCaptchaGatewayConfig(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	body := `[captcha]
+prefer = "pow"
+tokenLifetime = "5m"
+provider = "hcaptcha"
+apiKey = "legacy-key"
+apiSecret = "legacy-secret"
+skip = false
+
+[captcha.pow]
+baseUrl = "https://cap.example.com/"
+siteKey = "site-key"
+secret = "sk-test"
+scriptUrl = "https://assets.example.com/widget.js"
+
+[[captcha.puzzle]]
+provider = "turnstile"
+siteKey = "turn-key"
+secret = "turn-secret"
+
+[[captcha.puzzle]]
+provider = "google"
+apiKey = "google-key"
+apiSecret = "google-secret"
+`
+	if err := os.WriteFile(path, []byte(body), 0600); err != nil {
+		t.Fatalf("write config: %v", err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if !cfg.CaptchaEnabled() {
+		t.Fatal("gateway with pow and puzzle providers reported disabled")
+	}
+	if got := cfg.Captcha.Pow.URL(); got != "https://cap.example.com/site-key/" {
+		t.Fatalf("Pow.URL = %q", got)
+	}
+	if !cfg.Captcha.Pow.Configured() {
+		t.Fatal("pow config with endpoint and secret reported unconfigured")
+	}
+	providers := cfg.Captcha.PuzzleProviders()
+	if len(providers) != 3 {
+		t.Fatalf("PuzzleProviders len = %d, want 3: %+v", len(providers), providers)
+	}
+	if providers[0].Provider != "hcaptcha" || providers[0].PublicKey() != "legacy-key" || providers[0].PrivateKey() != "legacy-secret" {
+		t.Fatalf("legacy provider not first: %+v", providers[0])
+	}
+	if providers[1].Provider != "turnstile" || providers[1].PublicKey() != "turn-key" || providers[1].PrivateKey() != "turn-secret" {
+		t.Fatalf("turnstile provider = %+v", providers[1])
+	}
+	if providers[2].Provider != "google" || providers[2].PublicKey() != "google-key" || providers[2].PrivateKey() != "google-secret" {
+		t.Fatalf("google provider = %+v", providers[2])
+	}
+	if got := cfg.Captcha.PreferredKind(); got != "pow" {
+		t.Fatalf("PreferredKind = %q", got)
+	}
+	if got := cfg.CaptchaTokenLifetime(); got != 5*time.Minute {
+		t.Fatalf("CaptchaTokenLifetime = %v, want 5m", got)
+	}
+}
+
+func TestCaptchaPowOnlySatisfiesRequirement(t *testing.T) {
+	cfg := Default()
+	if got := cfg.CaptchaTokenLifetime(); got != 10*time.Minute {
+		t.Fatalf("default CaptchaTokenLifetime = %v, want 10m", got)
+	}
+	cfg.Captcha.Pow = CaptchaPowConfig{
+		Endpoint: "https://cap.example.com/site/",
+		Secret:   "sk-test",
+	}
+	if !cfg.CaptchaEnabled() {
+		t.Fatal("pow-only config reported disabled")
+	}
+	if cfg.CaptchaRequired() {
+		t.Fatal("pow-only config reported required")
+	}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("pow-only config rejected: %v", err)
+	}
+}
+
+func TestCaptchaPreferValidation(t *testing.T) {
+	cfg := Default()
+	cfg.Captcha.AllowDisabled = true
+	cfg.Captcha.Prefer = "puzzle"
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("prefer=puzzle rejected: %v", err)
+	}
+	cfg.Captcha.Prefer = "bogus"
+	if err := cfg.Validate(); err == nil {
+		t.Fatal("invalid prefer accepted")
 	}
 }

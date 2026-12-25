@@ -77,7 +77,7 @@ func TestValidateCaptchaFailsClosed(t *testing.T) {
 		},
 		{
 			name:    "unconfigured without opt-out",
-			cfg:     config.Default(), // skip = true, no secret, no opt-out
+			cfg:     config.Default(), // default provider has no secret and no opt-out
 			want:    false,
 			wantErr: true,
 		},
