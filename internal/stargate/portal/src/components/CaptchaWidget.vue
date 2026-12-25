@@ -101,7 +101,8 @@ function cleanup() {
 }
 
 async function render() {
-  if (!container.value || !providerName || !siteKey) return
+  if (!container.value || !providerName) return
+  if (providerName !== 'cap' && providerKind !== 'pow' && !siteKey) return
   cleanup()
   container.value.innerHTML = ''
   error.value = ''
