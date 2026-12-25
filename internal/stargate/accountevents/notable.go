@@ -589,6 +589,13 @@ func searchYears(startTime, endTime *time.Time, location *time.Location) []int {
 		if last < first {
 			first, last = last, first
 		}
+		// An occurrence that began in the previous year can still be ongoing
+		// at the window's start (year-crossing festivals like the New Year
+		// holiday); materialize that year too and let the range filter drop
+		// the non-overlapping days.
+		if start.In(location).Month() <= 2 && first > 1 {
+			first--
+		}
 		years := make([]int, 0, last-first+1)
 		for year := first; year <= last; year++ {
 			years = append(years, year)

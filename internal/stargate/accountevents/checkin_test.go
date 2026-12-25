@@ -2,10 +2,17 @@ package accountevents
 
 import (
 	"context"
+	"encoding/json"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"gorm.io/datatypes"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"src.solsynth.dev/sosys/stargate/model"
 )
@@ -20,6 +27,63 @@ type countingFortuneGenerator struct {
 func (g *countingFortuneGenerator) GenerateFortune(context.Context, FortuneContext) (*GeneratedFortune, error) {
 	g.calls++
 	return &GeneratedFortune{Report: g.report}, nil
+}
+
+// TestFortuneContextBringsOngoingFestivals pins the check-in prompt to the
+// whole current occurrence of a multi-day festival, not just its first day.
+func TestFortuneContextBringsOngoingFestivals(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+uuid.NewString()+"?mode=memory"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&NotableDayEntity{}); err != nil {
+		t.Fatalf("migrate notable days: %v", err)
+	}
+	store := NewStore(db)
+
+	springPattern := "01-01"
+	springKey := "SpringFestival"
+	springLocal := "春节"
+	tags, _ := json.Marshal([]NotableDayTag{NotableHoliday, NotableFestival})
+	seed := &NotableDayEntity{
+		Name:              "Spring Festival",
+		LocalName:         &springLocal,
+		LocalizableKey:    &springKey,
+		StartDate:         time.Date(2024, 2, 10, 0, 0, 0, 0, time.UTC),
+		EndDate:           time.Date(2024, 2, 17, 0, 0, 0, 0, time.UTC),
+		Region:            "CN",
+		Tags:              tags,
+		Meta:              datatypes.JSON(`{"calendar":"lunar","priority":1}`),
+		IsRecurring:       true,
+		RecurrencePattern: &springPattern,
+		IsPeriod:          true,
+	}
+	if err := db.Create(seed).Error; err != nil {
+		t.Fatalf("seed notable day: %v", err)
+	}
+
+	// 2027-02-08 is day three of the festival week; 02:00 UTC is 10:00 in
+	// Shanghai.
+	zone := "Asia/Shanghai"
+	instant := time.Date(2027, 2, 8, 2, 0, 0, 0, time.UTC)
+	service := NewService(Deps{
+		Accounts: profileStub{profile: &model.Profile{TimeZone: &zone}},
+		Notable:  NewNotableService(store),
+		Now:      func() time.Time { return instant },
+	})
+	account := &model.Account{Id: uuid.NewString(), Nick: "Tester", Language: "zh-CN", Region: "cn"}
+
+	fortuneCtx := service.buildFortuneContext(context.Background(), account,
+		uuid.MustParse(account.Id), instant, false, CheckInNormal, nil)
+	const festivalName = "二零二七农历新年"
+	if !slices.Contains(fortuneCtx.NotableDays, festivalName) {
+		t.Fatalf("NotableDays = %v, want the ongoing %s festival", fortuneCtx.NotableDays, festivalName)
+	}
+	if prompt := buildChineseFortunePrompt(fortuneCtx); !strings.Contains(prompt, "今日节气/节日："+festivalName) {
+		t.Fatalf("fortune prompt = %q, want the festival line", prompt)
+	}
 }
 
 func TestCheckInFortuneOnlyGeneratesAIForReportVersion(t *testing.T) {

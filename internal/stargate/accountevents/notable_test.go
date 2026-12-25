@@ -1,9 +1,15 @@
 package accountevents
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/driver/sqlite"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func TestFormatChineseYear(t *testing.T) {
@@ -124,6 +130,54 @@ func TestGeneratePeriodDaysDynamicFestivalNames(t *testing.T) {
 	}
 	if optionalString(newYearDays[0].GlobalName) != "2027 New Year's Day" {
 		t.Errorf("NewYear 2027 GlobalName = %q, want %q", optionalString(newYearDays[0].GlobalName), "2027 New Year's Day")
+	}
+}
+
+// TestSearchNotableDaysFindsOngoingYearCrossingFestival pins the search to
+// occurrences that began in the previous year and are still running inside
+// the requested window (e.g. the New Year holiday over Dec 31 → Jan 2).
+func TestSearchNotableDaysFindsOngoingYearCrossingFestival(t *testing.T) {
+	db, err := gorm.Open(sqlite.Open("file:"+uuid.NewString()+"?mode=memory"), &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite: %v", err)
+	}
+	if err := db.AutoMigrate(&NotableDayEntity{}); err != nil {
+		t.Fatalf("migrate notable days: %v", err)
+	}
+
+	pattern := "12-31"
+	key := "NewYearWeek"
+	entity := &NotableDayEntity{
+		Name:              "New Year Week",
+		LocalizableKey:    &key,
+		StartDate:         time.Date(2024, 12, 31, 0, 0, 0, 0, time.UTC),
+		EndDate:           time.Date(2025, 1, 3, 0, 0, 0, 0, time.UTC),
+		Region:            "CN",
+		Tags:              []byte(`[]`),
+		IsRecurring:       true,
+		RecurrencePattern: &pattern,
+		IsPeriod:          true,
+	}
+	if err := db.Create(entity).Error; err != nil {
+		t.Fatalf("seed notable day: %v", err)
+	}
+
+	start := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	end := time.Date(2027, 1, 2, 0, 0, 0, 0, time.UTC)
+	days, total, err := NewNotableService(NewStore(db)).SearchNotableDays(context.Background(), "cn", &start, &end, "", nil, 0, 8)
+	if err != nil {
+		t.Fatalf("search notable days: %v", err)
+	}
+	found := false
+	for _, day := range days {
+		if optionalString(day.LocalizableKey) == key {
+			found = true
+		}
+	}
+	if !found || total == 0 {
+		t.Fatalf("SearchNotableDays = %v (total %d), want the ongoing year-crossing occurrence", days, total)
 	}
 }
 
