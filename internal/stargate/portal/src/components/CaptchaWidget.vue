@@ -2,6 +2,8 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { Chip16, Image16 } from '@carbon/icons-vue'
+
 import { authApi } from '@/lib/api'
 import type { CaptchaConfig } from '@/lib/api/types'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
@@ -24,6 +26,8 @@ interface Props {
   /** Ask the gateway for a puzzle provider, e.g. on a low-end device. */
   lowEnd?: boolean
   prefer?: 'pow' | 'puzzle'
+  /** Wrap only the challenge widget in the console's gray well card. */
+  framed?: boolean
 }
 
 type CaptchaKind = 'pow' | 'puzzle'
@@ -55,6 +59,7 @@ const kindTabs = computed<Tab[]>(() => {
   return KIND_ORDER.filter((kind) => present.has(kind)).map((kind) => ({
     key: kind,
     label: kind === 'pow' ? t('captchaWidget.pow') : t('captchaWidget.puzzle'),
+    icon: kind === 'pow' ? Chip16 : Image16,
   }))
 })
 const showKindTabs = computed(() => kindTabs.value.length > 1)
@@ -365,10 +370,11 @@ defineExpose({ reset: render })
 </script>
 
 <template>
-  <div class="flex min-h-[68px] w-full flex-col items-center justify-center gap-2">
+  <div class="flex w-full flex-col gap-3">
     <div v-if="showKindTabs" class="flex w-full justify-center">
       <TabBox
         flush
+        full
         :tabs="kindTabs"
         :active="selectedKind"
         :label="t('captchaWidget.providerTabs')"
@@ -388,13 +394,23 @@ defineExpose({ reset: render })
         {{ providerLabel(option.provider) }}
       </button>
     </div>
-    <ConfuseSpinner v-if="loading" inline text="0.o o.0" font-size="1rem" class="text-primary" />
-    <div v-else-if="error" class="flex flex-col items-center gap-2 text-center">
-      <p class="text-2xs text-error">{{ error }}</p>
-      <button type="button" class="btn btn-ghost btn-xs" @click="render">
-        {{ t('common.retry') }}
-      </button>
+    <div :class="framed ? 'well flex w-full justify-center px-4 py-5' : 'flex w-full justify-center'">
+      <div class="flex min-h-[68px] w-full flex-col items-center justify-center gap-2">
+        <ConfuseSpinner
+          v-if="loading"
+          inline
+          text="0.o o.0"
+          font-size="1rem"
+          class="text-primary"
+        />
+        <div v-else-if="error" class="flex flex-col items-center gap-2 text-center">
+          <p class="text-2xs text-error">{{ error }}</p>
+          <button type="button" class="btn btn-ghost btn-xs" @click="render">
+            {{ t('common.retry') }}
+          </button>
+        </div>
+        <div ref="container" class="flex w-full justify-center" />
+      </div>
     </div>
-    <div ref="container" class="flex w-full justify-center" />
   </div>
 </template>

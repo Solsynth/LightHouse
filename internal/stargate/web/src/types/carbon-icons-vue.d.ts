@@ -12,6 +12,8 @@ declare module '@carbon/icons-vue' {
   export const Plug16: DefineComponent
   export const Api16: DefineComponent
   export const Checkmark16: DefineComponent
+  export const Chip16: DefineComponent
+  export const Image16: DefineComponent
   export const ChevronDown16: DefineComponent
   export const ArrowLeft16: DefineComponent
   export const Document16: DefineComponent

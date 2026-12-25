@@ -115,17 +115,14 @@ function resetChallenge() {
       </p>
     </template>
 
-    <div
-      class="well flex w-full justify-center px-4 py-5"
+    <CaptchaWidget
+      ref="widget"
+      framed
       :class="embedded ? '' : 'mt-6'"
-    >
-      <CaptchaWidget
-        ref="widget"
-        :provider="providerOverride"
-        :api-key="apiKeyOverride"
-        @verified="accept"
-      />
-    </div>
+      :provider="providerOverride"
+      :api-key="apiKeyOverride"
+      @verified="accept"
+    />
 
     <div v-if="verified && !embedded && !redirectUri" class="mt-4 space-y-3">
       <p class="note note-success">

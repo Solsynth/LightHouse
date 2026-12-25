@@ -15,6 +15,7 @@ const props = defineProps<{
   active: string
   label: string
   flush?: boolean
+  full?: boolean
 }>()
 
 const emit = defineEmits<{ select: [key: string] }>()
@@ -61,7 +62,8 @@ onBeforeUnmount(() => resize.disconnect())
     ref="root"
     :class="[
       flush ? '' : 'mb-7',
-      'flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-card bg-base-200/60 p-1 scrollbar-none',
+      full ? 'w-full' : 'w-fit max-w-full',
+      'flex gap-0.5 overflow-x-auto rounded-card bg-base-200/60 p-1 scrollbar-none',
     ]"
     :aria-label="label"
   >
@@ -69,21 +71,23 @@ onBeforeUnmount(() => resize.disconnect())
       <RouterLink
         v-if="tab.to"
         :to="tab.to"
-        class="whitespace-nowrap rounded-control px-3.5 py-1.5 text-2xs tracking-[0.02em] transition-colors"
-        :class="tabClass(active === tab.key)"
+        class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3.5 py-1.5 text-2xs tracking-[0.02em] transition-colors"
+        :class="[tabClass(active === tab.key), full ? 'flex-1' : '']"
         :aria-current="active === tab.key ? 'page' : undefined"
       >
-        {{ tab.label }}
+        <component :is="tab.icon" v-if="tab.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{{ tab.label }}</span>
       </RouterLink>
       <button
         v-else
         type="button"
-        class="whitespace-nowrap rounded-control px-3.5 py-1.5 text-2xs tracking-[0.02em] transition-colors"
-        :class="tabClass(active === tab.key)"
+        class="inline-flex items-center justify-center gap-1.5 whitespace-nowrap rounded-control px-3.5 py-1.5 text-2xs tracking-[0.02em] transition-colors"
+        :class="[tabClass(active === tab.key), full ? 'flex-1' : '']"
         :aria-pressed="active === tab.key"
         @click="emit('select', tab.key)"
       >
-        {{ tab.label }}
+        <component :is="tab.icon" v-if="tab.icon" class="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+        <span>{{ tab.label }}</span>
       </button>
     </template>
   </nav>
