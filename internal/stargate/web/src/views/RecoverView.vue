@@ -79,13 +79,7 @@ onMounted(async () => {
 
       <div v-if="captcha" class="mt-4">
         <p class="field-label">{{ t('recover.verification') }}</p>
-        <CaptchaWidget
-          :provider="captcha.provider"
-          :api-key="captcha.apiKey"
-          :endpoint="captcha.endpoint"
-          :script-url="captcha.scriptUrl"
-          @verified="captchaToken = $event"
-        />
+        <CaptchaWidget :config="captcha" @verified="captchaToken = $event" />
       </div>
 
       <p v-if="sent" class="note note-success mt-4">

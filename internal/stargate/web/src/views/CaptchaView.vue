@@ -39,7 +39,13 @@ const embedded = computed(
 
 async function accept(token: string) {
   const value = token.trim()
-  if (!value) return
+  if (!value) {
+    verified.value = false
+    tokenValue.value = ''
+    serverVerified.value = null
+    error.value = ''
+    return
+  }
 
   error.value = ''
   tokenValue.value = value
@@ -121,7 +127,7 @@ function resetChallenge() {
       />
     </div>
 
-    <div v-if="verified && !embedded" class="mt-4 space-y-3">
+    <div v-if="verified && !embedded && !redirectUri" class="mt-4 space-y-3">
       <p class="note note-success">
         {{ t('captcha.verified') }}
       </p>

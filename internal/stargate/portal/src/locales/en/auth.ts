@@ -131,6 +131,9 @@ export default {
     noProvider: 'This deployment has no captcha provider configured.',
     loadFailed: 'Failed to load {src}',
     challengeFailed: 'The challenge could not be loaded.',
+    pow: 'PoW',
+    puzzle: 'Puzzle',
+    providerTabs: 'Captcha provider',
   },
   sudo: {
     title: "Verify It's You",

@@ -156,6 +156,9 @@ export default {
     noProvider: '此部署未配置验证码提供方。',
     loadFailed: '无法加载 {src}',
     challengeFailed: '无法加载验证。',
+    pow: 'PoW',
+    puzzle: 'Puzzle',
+    providerTabs: '验证码提供方',
   },
   sudo: {
     title: '验证身份',

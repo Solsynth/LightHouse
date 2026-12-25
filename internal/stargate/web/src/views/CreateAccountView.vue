@@ -627,10 +627,7 @@ onMounted(async () => {
           <p class="field-label">{{ t('createAccount.verification') }}</p>
           <CaptchaWidget
             ref="captchaWidget"
-            :provider="captcha.provider"
-            :api-key="captcha.apiKey"
-            :endpoint="captcha.endpoint"
-            :script-url="captcha.scriptUrl"
+            :config="captcha"
             @verified="onCaptchaVerified"
           />
           <p v-if="captchaError" class="mt-1.5 text-2xs text-error">

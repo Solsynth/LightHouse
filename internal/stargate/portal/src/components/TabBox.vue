@@ -14,6 +14,7 @@ const props = defineProps<{
   tabs: Tab[]
   active: string
   label: string
+  flush?: boolean
 }>()
 
 const emit = defineEmits<{ select: [key: string] }>()
@@ -58,7 +59,10 @@ onBeforeUnmount(() => resize.disconnect())
 <template>
   <nav
     ref="root"
-    class="mb-7 flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-card bg-base-200/60 p-1 scrollbar-none"
+    :class="[
+      flush ? '' : 'mb-7',
+      'flex w-fit max-w-full gap-0.5 overflow-x-auto rounded-card bg-base-200/60 p-1 scrollbar-none',
+    ]"
     :aria-label="label"
   >
     <template v-for="tab in tabs" :key="tab.key">
