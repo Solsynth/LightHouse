@@ -52,6 +52,9 @@ dependency): theme tokens, base CSS and shared Vue 3 components for the web
 consoles in Lighthouse, LightBeam and FloatLand. It is not part of the Go
 module; see that repository's `README.md` and
 `docs/ui-guidelines.md` for usage, the live catalog and the migration map.
+File selection and uploads in first-party apps use the package's native
+`FilePicker` / `FileUpload` with `createDriveClient()` rather than the SnFS
+`/picker` iframe (§11.6 of the guidelines).
 
 ## Module Kernel
 

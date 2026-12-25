@@ -21,6 +21,9 @@ choices already encoded in `web/src/assets/main.css`,
 > field implementation: the shipped stylesheet uses 16 px controls and
 > 44/40/32 px fields with FloatLand's notched outline, and the shared
 > guidelines win wherever this file and the package disagree.
+> First-party apps use the package's native `FilePicker` and `FileUpload`
+> bound to `createDriveClient()` instead of embedding the SnFS `/picker`
+> iframe; see §11.6 of the shared guidelines for the replacement steps.
 
 ## 1. Principles
 
