@@ -15,6 +15,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
@@ -131,6 +132,9 @@ func (i *instance) configured() bool {
 func (i *instance) completeTranslation(ctx context.Context, accountID, text, targetLanguage, sourceLanguage string) (string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, translationTimeout)
 	defer cancel()
+	// Persona reads the caller service out of band so the shared proto stays
+	// stable and the usage ledger can attribute the cost to Sphere.
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-caller-service", "sphere")
 
 	request := &gen.DyCompletePersonalityRequest{
 		AgentId:   i.agentID,

@@ -16,6 +16,7 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
@@ -30,6 +31,7 @@ import (
 
 type fakePersonalityClient struct {
 	requests []*gen.DyCompletePersonalityRequest
+	lastMD   metadata.MD
 	answer   func(*gen.DyCompletePersonalityRequest) (string, error)
 }
 
@@ -45,8 +47,9 @@ func (f *fakePersonalityClient) RunConversation(context.Context, *gen.DyRunPerso
 	return nil, nil
 }
 
-func (f *fakePersonalityClient) Complete(_ context.Context, request *gen.DyCompletePersonalityRequest, _ ...grpc.CallOption) (*gen.DyCompletePersonalityResponse, error) {
+func (f *fakePersonalityClient) Complete(ctx context.Context, request *gen.DyCompletePersonalityRequest, _ ...grpc.CallOption) (*gen.DyCompletePersonalityResponse, error) {
 	f.requests = append(f.requests, request)
+	f.lastMD, _ = metadata.FromOutgoingContext(ctx)
 	if f.answer != nil {
 		content, err := f.answer(request)
 		if err != nil {
@@ -144,6 +147,9 @@ func TestTranslateUsesPersonaAndCaches(t *testing.T) {
 	}
 	if request.GetModel() != "openai/gpt-4.1-mini" {
 		t.Errorf("model = %q", request.GetModel())
+	}
+	if got := h.client.lastMD.Get("x-caller-service"); len(got) != 1 || got[0] != "sphere" {
+		t.Errorf("x-caller-service = %v, want [sphere]", got)
 	}
 	if !strings.Contains(request.GetMessage(), "Hello") ||
 		!strings.Contains(request.GetMessage(), "Simplified Chinese") {

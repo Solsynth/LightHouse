@@ -181,6 +181,9 @@ func TestClassifyUsesDecisionPurposeAndAttachesExistingCategory(t *testing.T) {
 	if got := client.outbound[0].Get("x-model-purpose"); len(got) != 1 || got[0] != "decision" {
 		t.Errorf("x-model-purpose = %v, want decision", got)
 	}
+	if got := client.outbound[0].Get("x-caller-service"); len(got) != 1 || got[0] != "sphere" {
+		t.Errorf("x-caller-service = %v, want sphere", got)
+	}
 }
 
 func TestClassifyLeavesPostUncategorizedAndWarns(t *testing.T) {

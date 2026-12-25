@@ -394,8 +394,9 @@ func (c *postSignalAnalyzer) claim(ctx context.Context, postID uuid.UUID, source
 func (c *postSignalAnalyzer) complete(ctx context.Context, payload string) (string, string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	// Persona reads the purpose out of band so the shared proto stays stable.
-	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-model-purpose", "decision")
+	// Persona reads the purpose and caller service out of band so the shared
+	// proto stays stable.
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-model-purpose", "decision", "x-caller-service", "sphere")
 
 	reply, err := c.client.Complete(callCtx, &gen.DyCompletePersonalityRequest{
 		AgentId:   c.agentID,

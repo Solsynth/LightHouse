@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"google.golang.org/grpc/metadata"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
 
@@ -80,6 +81,9 @@ func (i *instance) summarize(ctx context.Context, accountID uuid.UUID, year int,
 func (i *instance) completeSummary(ctx context.Context, accountID uuid.UUID, message string) (string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, summaryTimeout)
 	defer cancel()
+	// Persona reads the caller service out of band so the shared proto stays
+	// stable and the usage ledger can attribute the cost to Pulsar.
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-caller-service", "pulsar")
 
 	request := &gen.DyCompletePersonalityRequest{
 		AgentId:   i.summaryAgent,

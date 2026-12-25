@@ -14,6 +14,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
@@ -243,6 +244,9 @@ func (i *instance) translateLyrics(c *gin.Context) {
 func (i *instance) completeTranslation(ctx context.Context, accountID, language string, lines []string) (string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, translationTimeout)
 	defer cancel()
+	// Persona reads the caller service out of band so the shared proto stays
+	// stable and the usage ledger can attribute the cost to Pulsar.
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-caller-service", "pulsar")
 
 	request := &gen.DyCompletePersonalityRequest{
 		AgentId:   i.translationAgent,

@@ -15,6 +15,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/pulsar/config"
@@ -29,13 +30,15 @@ type fakePersonality struct {
 	mu     sync.Mutex
 	calls  int
 	last   *gen.DyCompletePersonalityRequest
+	lastMD metadata.MD
 	answer func(*gen.DyCompletePersonalityRequest) (string, error)
 }
 
-func (f *fakePersonality) Complete(_ context.Context, request *gen.DyCompletePersonalityRequest) (*gen.DyCompletePersonalityResponse, error) {
+func (f *fakePersonality) Complete(ctx context.Context, request *gen.DyCompletePersonalityRequest) (*gen.DyCompletePersonalityResponse, error) {
 	f.mu.Lock()
 	f.calls++
 	f.last = request
+	f.lastMD, _ = metadata.FromIncomingContext(ctx)
 	answer := f.answer
 	f.mu.Unlock()
 	if answer != nil {
@@ -58,6 +61,12 @@ func (f *fakePersonality) lastRequest() *gen.DyCompletePersonalityRequest {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.last
+}
+
+func (f *fakePersonality) lastMetadata() metadata.MD {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastMD
 }
 
 func startPersonality(t *testing.T, service *fakePersonality) gen.DyPersonalityServiceClient {
@@ -266,6 +275,9 @@ func TestTranslateUsesPersonalityOverGRPCAndCaches(t *testing.T) {
 	}
 	if request.GetAccountId() != h.account.String() {
 		t.Fatalf("account = %q, want %s", request.GetAccountId(), h.account)
+	}
+	if got := personality.lastMetadata().Get("x-caller-service"); len(got) != 1 || got[0] != "pulsar" {
+		t.Fatalf("x-caller-service = %v, want [pulsar]", got)
 	}
 	if !strings.Contains(request.GetMessage(), "1|静かに") ||
 		!strings.Contains(request.GetMessage(), "2|そして") ||

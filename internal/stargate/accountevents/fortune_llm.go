@@ -22,9 +22,10 @@ const fortuneLLMTimeout = 15 * time.Second
 const fortuneProfileMetadata = "x-personality-profile"
 
 // fortuneCallContext marks a Persona Complete call so the fortune is grounded
-// in the user's personality profile when Persona has one.
+// in the user's personality profile when Persona has one, and attributes the
+// usage to Stargate.
 func fortuneCallContext(ctx context.Context) context.Context {
-	return metadata.AppendToOutgoingContext(ctx, fortuneProfileMetadata, "include")
+	return metadata.AppendToOutgoingContext(ctx, fortuneProfileMetadata, "include", "x-caller-service", "stargate")
 }
 
 // FortuneContext carries the real-life signals available at check-in time so

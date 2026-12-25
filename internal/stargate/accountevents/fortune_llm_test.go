@@ -202,6 +202,9 @@ func TestPersonaFortuneGeneratorRequestsPersonalityProfile(t *testing.T) {
 	if len(values) != 1 || values[0] != "include" {
 		t.Errorf("metadata %s = %v, want [include]", fortuneProfileMetadata, values)
 	}
+	if got := md.Get("x-caller-service"); len(got) != 1 || got[0] != "stargate" {
+		t.Errorf("x-caller-service = %v, want [stargate]", got)
+	}
 	if req.GetAccountId() != "22222222-2222-2222-2222-222222222222" {
 		t.Errorf("account = %q", req.GetAccountId())
 	}

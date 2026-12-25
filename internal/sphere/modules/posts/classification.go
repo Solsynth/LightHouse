@@ -562,8 +562,9 @@ func (c *postClassifier) claim(ctx context.Context, postID uuid.UUID, sourceHash
 func (c *postClassifier) complete(ctx context.Context, prompt string) (string, string, error) {
 	callCtx, cancel := context.WithTimeout(ctx, c.timeout)
 	defer cancel()
-	// Persona reads the purpose out of band so the shared proto stays stable.
-	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-model-purpose", "decision")
+	// Persona reads the purpose and caller service out of band so the shared
+	// proto stays stable.
+	callCtx = metadata.AppendToOutgoingContext(callCtx, "x-model-purpose", "decision", "x-caller-service", "sphere")
 
 	temperature := 0.0
 	maxTokens := int32(256)
