@@ -1,0 +1,386 @@
+package risk
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"encoding/base64"
+	"encoding/json"
+	"math/big"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/alicebob/miniredis/v2"
+	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
+	"github.com/redis/go-redis/v9"
+
+	"srv.solsynth.dev/sosys/blade/config"
+)
+
+const (
+	testIssuer   = "https://api.example"
+	testAudience = "https://app.example"
+	testClientIP = "203.0.113.9"
+)
+
+type testSigner struct {
+	key *rsa.PrivateKey
+}
+
+func newTestSigner(t *testing.T) (testSigner, *httptest.Server) {
+	t.Helper()
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		t.Fatalf("generate key: %v", err)
+	}
+	modulus := key.PublicKey.N.FillBytes(make([]byte, key.PublicKey.Size()))
+	exp := big.NewInt(int64(key.PublicKey.E)).Bytes()
+	doc := map[string]any{
+		"keys": []map[string]any{{
+			"kty": "RSA",
+			"use": "sig",
+			"alg": "RS256",
+			"kid": "test-key",
+			"n":   base64.RawURLEncoding.EncodeToString(modulus),
+			"e":   base64.RawURLEncoding.EncodeToString(exp),
+		}},
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewEncoder(w).Encode(doc)
+	}))
+	t.Cleanup(srv.Close)
+	return testSigner{key: key}, srv
+}
+
+func (s testSigner) token(t *testing.T, mutate func(jwt.MapClaims)) string {
+	t.Helper()
+	now := time.Now().UTC()
+	claims := jwt.MapClaims{
+		"type":     "captcha",
+		"jti":      "captcha-" + now.Format("150405.000000"),
+		"provider": "cap",
+		"kind":     "pow",
+		"iss":      testIssuer,
+		"aud":      testAudience,
+		"iat":      now.Unix(),
+		"nbf":      now.Unix(),
+		"exp":      now.Add(10 * time.Minute).Unix(),
+	}
+	if mutate != nil {
+		mutate(claims)
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, claims)
+	tok.Header["kid"] = "solar-network"
+	signed, err := tok.SignedString(s.key)
+	if err != nil {
+		t.Fatalf("sign token: %v", err)
+	}
+	return signed
+}
+
+func testConfig(jwksURL string) *config.Config {
+	return &config.Config{
+		Services: config.ServicesConfig{
+			"stargate": {Http: "http://stargate.invalid"},
+		},
+		RateLimit: config.RateLimitConfig{
+			Enabled:             true,
+			RequestsPerMinute:   1,
+			BurstAllowance:      0,
+			CaptchaGraceSeconds: 60,
+			CaptchaJWKSURL:      jwksURL,
+			CaptchaIssuer:       testIssuer,
+			CaptchaAudience:     testAudience,
+			CaptchaCookieName:   "CaptchaToken",
+		},
+	}
+}
+
+func testRequest(method, path string) *http.Request {
+	req := httptest.NewRequest(method, path, nil)
+	req.RemoteAddr = testClientIP + ":4321"
+	return req
+}
+
+func newTestRouter(t *testing.T, controller *Controller) (*gin.Engine, *int) {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	calls := 0
+	r := gin.New()
+	r.NoRoute(controller.Handler(func(c *gin.Context) {
+		calls++
+		c.Status(http.StatusOK)
+	}))
+	return r, &calls
+}
+
+func TestRiskLimitChallengesWith423AndValidTokenGrantsGrace(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	now := time.Now().UTC()
+	controller, err := New(testConfig(jwks.URL), nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, calls := newTestRouter(t, controller)
+
+	// First request spends the only token.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first request status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	// Second request is challenged with 423 and points at the header.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("second request status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get(HeaderCaptchaRequired) != "1" {
+		t.Fatalf("missing %s challenge header", HeaderCaptchaRequired)
+	}
+	if rec.Header().Get(HeaderCaptchaHeader) != HeaderCaptchaToken {
+		t.Fatalf("%s = %q", HeaderCaptchaHeader, rec.Header().Get(HeaderCaptchaHeader))
+	}
+	if !strings.Contains(rec.Body.String(), CodeCaptchaRequired) {
+		t.Fatalf("challenge body = %s", rec.Body.String())
+	}
+
+	// An invalid token does not bypass the challenge.
+	rec = httptest.NewRecorder()
+	req := testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, "not-a-jwt")
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("invalid token status = %d", rec.Code)
+	}
+
+	// A valid unified token from the header is accepted and opens a grace
+	// window even though the bucket is empty.
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, token)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("valid token status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	// Ten seconds later the bucket has refilled less than one token, yet the
+	// grace window still lets the client through without a token.
+	now = now.Add(10 * time.Second)
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("grace request status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	// After grace expires, the bucket no longer covers back-to-back requests.
+	now = now.Add(55 * time.Second) // 65s total; bucket refilled to capacity 1
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("post-grace first status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("post-grace second status = %d, want 423", rec.Code)
+	}
+
+	// Replaying the consumed token after grace does not open a second grace
+	// window: with the bucket empty the request stays challenged.
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, token)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("replayed token status = %d, want 423", rec.Code)
+	}
+	if *calls == 0 {
+		t.Fatal("next handler was never called")
+	}
+}
+
+func TestRiskAcceptsCaptchaCookieAndRejectsWrongIP(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	now := time.Now().UTC()
+	controller, err := New(testConfig(jwks.URL), nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	// Spend the bucket.
+	router.ServeHTTP(httptest.NewRecorder(), testRequest(http.MethodGet, "/drive/files"))
+
+	// A token bound to another IP is rejected.
+	other := signer.token(t, func(c jwt.MapClaims) { c["ip"] = "198.51.100.7" })
+	rec := httptest.NewRecorder()
+	req := testRequest(http.MethodGet, "/drive/files")
+	req.Header.Set(HeaderCaptchaToken, other)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("wrong IP token status = %d, want 423", rec.Code)
+	}
+
+	// A valid token delivered by the browser cookie is accepted.
+	cookieToken := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodGet, "/drive/files")
+	req.AddCookie(&http.Cookie{Name: "CaptchaToken", Value: cookieToken})
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cookie token status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRiskRejectsMalformedExpiredAndWrongTypeTokens(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	now := time.Now().UTC()
+	controller, err := New(testConfig(jwks.URL), nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+	router.ServeHTTP(httptest.NewRecorder(), testRequest(http.MethodGet, "/sphere/feed"))
+
+	cases := map[string]string{
+		"expired": signer.token(t, func(c jwt.MapClaims) {
+			c["iat"] = now.Add(-time.Hour).Unix()
+			c["nbf"] = now.Add(-time.Hour).Unix()
+			c["exp"] = now.Add(-time.Minute).Unix()
+		}),
+		"wrong type":       signer.token(t, func(c jwt.MapClaims) { c["type"] = "user" }),
+		"wrong issuer":     signer.token(t, func(c jwt.MapClaims) { c["iss"] = "https://evil.example" }),
+		"wrong audience":   signer.token(t, func(c jwt.MapClaims) { c["aud"] = "https://other.example" }),
+		"missing provider": signer.token(t, func(c jwt.MapClaims) { delete(c, "provider") }),
+	}
+	for name, token := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := testRequest(http.MethodGet, "/sphere/feed")
+			req.Header.Set(HeaderCaptchaToken, token)
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusLocked {
+				t.Fatalf("status = %d, want 423", rec.Code)
+			}
+		})
+	}
+}
+
+func TestRiskExemptsCaptchaAndPublicRoutes(t *testing.T) {
+	_, jwks := newTestSigner(t)
+	now := time.Now().UTC()
+	controller, err := New(testConfig(jwks.URL), nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	exempt := []struct{ method, path string }{
+		{http.MethodGet, "/stargate/auth/captcha"},
+		{http.MethodPost, "/stargate/auth/captcha/verify"},
+		{http.MethodGet, "/pass/auth/captcha"},
+		{http.MethodGet, "/auth/captcha"},
+		{http.MethodGet, "/health"},
+		{http.MethodGet, "/.well-known/jwks"},
+		{http.MethodGet, "/config/site"},
+		{http.MethodOptions, "/sphere/feed"},
+	}
+	for _, tc := range exempt {
+		for range 5 {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, testRequest(tc.method, tc.path))
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s status = %d, want 200", tc.method, tc.path, rec.Code)
+			}
+		}
+	}
+}
+
+func TestRiskRedisStoreSharesBucketAndGrace(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	mini := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: mini.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cfg := testConfig(jwks.URL)
+	controller, err := New(cfg, client, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("second status = %d, want 423", rec.Code)
+	}
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec = httptest.NewRecorder()
+	req := testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, token)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("token status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	// Second controller on the same Redis sees the grace granted by the first.
+	other, err := New(cfg, client, nil)
+	if err != nil {
+		t.Fatalf("New second: %v", err)
+	}
+	router2, _ := newTestRouter(t, other)
+	rec = httptest.NewRecorder()
+	router2.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("shared grace status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRiskNewConfigErrors(t *testing.T) {
+	cfg := testConfig("")
+	cfg.RateLimit.Enabled = false
+	if _, err := New(cfg, nil, nil); err != ErrDisabled {
+		t.Fatalf("disabled error = %v, want ErrDisabled", err)
+	}
+	cfg.RateLimit.Enabled = true
+	cfg.Services = nil
+	if _, err := New(cfg, nil, nil); err != ErrJWKSMissing {
+		t.Fatalf("missing JWKS error = %v, want ErrJWKSMissing", err)
+	}
+	// Derives the JWKS URL from the stargate service endpoint.
+	cfg.Services = config.ServicesConfig{"stargate": {Http: "http://stargate:5000/"}}
+	c, err := New(cfg, nil, nil)
+	if err != nil {
+		t.Fatalf("derived JWKS New: %v", err)
+	}
+	if c.verifier.jwksURL != "http://stargate:5000/.well-known/jwks" {
+		t.Fatalf("jwksURL = %q", c.verifier.jwksURL)
+	}
+}
+
+func TestMemoryStoreMarkUsedIsSingleUse(t *testing.T) {
+	store := NewMemoryStore()
+	now := time.Now()
+	first, err := store.MarkCaptchaUsed(context.Background(), "jti-1", time.Minute, now)
+	if err != nil || !first {
+		t.Fatalf("first MarkCaptchaUsed = %v, %v", first, err)
+	}
+	second, err := store.MarkCaptchaUsed(context.Background(), "jti-1", time.Minute, now.Add(time.Second))
+	if err != nil || second {
+		t.Fatalf("second MarkCaptchaUsed = %v, %v", second, err)
+	}
+	third, err := store.MarkCaptchaUsed(context.Background(), "jti-1", time.Minute, now.Add(2*time.Minute))
+	if err != nil || !third {
+		t.Fatalf("expired jti MarkCaptchaUsed = %v, %v", third, err)
+	}
+}

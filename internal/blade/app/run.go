@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/signal"
@@ -22,6 +23,7 @@ import (
 	"srv.solsynth.dev/sosys/blade/health"
 	"srv.solsynth.dev/sosys/blade/logging"
 	"srv.solsynth.dev/sosys/blade/proxy"
+	"srv.solsynth.dev/sosys/blade/risk"
 	"srv.solsynth.dev/sosys/blade/routeinfo"
 	"srv.solsynth.dev/sosys/blade/wsgateway"
 )
@@ -94,6 +96,11 @@ func Run(ctx context.Context, opts Options) {
 
 	proxyHandler := proxy.New(cfg, registry)
 
+	riskController, err := risk.New(cfg, redisClient, logger)
+	if err != nil && !errors.Is(err, risk.ErrDisabled) {
+		logging.Fatal("Failed to initialize risk control", "error", err)
+	}
+
 	r := gin.New()
 	// Blade resolves the client address itself (proxy.ResolveClientIP) for both
 	// the forwarded headers and the access log, so gin must not trust any
@@ -107,8 +114,8 @@ func Run(ctx context.Context, opts Options) {
 
 	r.Use(cors.New(cors.Config{
 		AllowMethods:     []string{"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"},
-		AllowHeaders:     []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Client-Ability", "User-Agent"},
-		ExposeHeaders:    []string{"Content-Length", "X-Total", "X-NotReady"},
+		AllowHeaders:     []string{"Origin", "Content-Length", "Content-Type", "Authorization", "X-Client-Ability", "User-Agent", risk.HeaderCaptchaToken},
+		ExposeHeaders:    []string{"Content-Length", "X-Total", "X-NotReady", risk.HeaderCaptchaRequired, risk.HeaderCaptchaHeader},
 		AllowCredentials: true,
 		AllowOriginFunc: func(origin string) bool {
 			return true
@@ -140,7 +147,11 @@ func Run(ctx context.Context, opts Options) {
 		wsService, natsBus, wsPushPublisher = setupWebSocket(cfg, logger, r, registry, redisClient, opts.Debug)
 	}
 
-	r.NoRoute(proxyHandler.Handler())
+	proxyRoute := proxyHandler.Handler()
+	if riskController != nil {
+		proxyRoute = riskController.Handler(proxyRoute)
+	}
+	r.NoRoute(proxyRoute)
 
 	r.GET("/config/site", func(c *gin.Context) {
 		c.String(http.StatusOK, cfg.SiteURL)

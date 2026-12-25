@@ -342,12 +342,47 @@ Current implementation follows `DysonTokenAuthHandler` behavior:
 - Token validation: remote gRPC call to `DyAuthService/Authenticate` using the configured `websocket.authService` target
 - Request IP is forwarded to auth service as `ip_address`
 
+### Edge Risk Control
+
+`[rateLimit]` enables a per-client token bucket in front of proxied traffic.
+When a client exceeds the bucket Blade answers `423 Locked` with:
+
+- `X-Captcha-Required: 1`
+- `X-Captcha-Header: X-Captcha-Token`
+- ApiError code `CAPTCHA_REQUIRED`
+
+The client solves the captcha (for example through Stargate's
+`/auth/captcha/verify`, which returns a unified proof JWT) and retries with
+`X-Captcha-Token: <jwt>`. Browsers may instead deliver the same token in the
+`CaptchaToken` cookie. Blade verifies the RS256 token against Stargate's JWKS
+(`<services.stargate.http>/.well-known/jwks` by default), checks expiry,
+issuer/audience, token use `captcha`, and the `ip` claim, then grants a grace
+window (`captchaGraceSeconds`) and resets the bucket. A token's `jti` is
+accepted once. Captcha endpoints, health/status, `/.well-known/*`, preflight
+requests, and the relay catalog are exempt so a challenged client can reach
+the surface that unblocks it.
+
+```toml
+[rateLimit]
+enabled = true
+requestsPerMinute = 120
+burstAllowance = 10
+captchaGraceSeconds = 300
+captchaCookieName = "CaptchaToken"
+captchaJwksUrl = "http://stargate:5000/.well-known/jwks"
+captchaIssuer = "https://api.solian.app"
+captchaAudience = "https://solian.app"
+```
+
+`requestsPerMinute` is the sustained refill and `burstAllowance` adds to the
+one-minute accumulated bucket capacity.
+
 ## Request Flow
 
 ```
 Client Request
     ↓
-Rate Limiter (120 req/min/IP)
+Risk Control (per-client token bucket; 423 + captcha proof → grace)
     ↓
 Readiness Middleware (503 if core services unhealthy)
     ↓

@@ -38,6 +38,34 @@ func TestLoadConfig_SpecialRoutesIncludesWS(t *testing.T) {
 	}
 }
 
+func TestLoadConfig_RateLimit(t *testing.T) {
+	toml := `
+[rateLimit]
+enabled = true
+requestsPerMinute = 60
+burstAllowance = 5
+captchaGraceSeconds = 120
+captchaJwksUrl = "http://stargate:5000/.well-known/jwks"
+captchaIssuer = "https://api.example"
+captchaAudience = "https://app.example"
+`
+	path := filepath.Join(t.TempDir(), "rate.toml")
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	rl := cfg.RateLimit
+	if !rl.Enabled || rl.RequestsPerMinute != 60 || rl.BurstAllowance != 5 ||
+		rl.CaptchaGraceSeconds != 120 || rl.CaptchaCookieName != "CaptchaToken" ||
+		rl.CaptchaJWKSURL != "http://stargate:5000/.well-known/jwks" ||
+		rl.CaptchaIssuer != "https://api.example" || rl.CaptchaAudience != "https://app.example" {
+		t.Fatalf("rate limit config = %+v", rl)
+	}
+}
+
 func TestLoadConfig_LegacyKeysStillSupported(t *testing.T) {
 	toml := `
 [grpcServer]

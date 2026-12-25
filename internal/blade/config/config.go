@@ -21,6 +21,7 @@ type Config struct {
 	WebSocket   WebSocketConfig   `mapstructure:"websocket"`
 	Routes      []RouteRule       `mapstructure:"routes"`
 	Maintenance MaintenanceConfig `mapstructure:"maintenance"`
+	RateLimit   RateLimitConfig   `mapstructure:"rateLimit"`
 	SiteURL     string            `mapstructure:"siteUrl"`
 	// ConfigHub is the cross-service configuration and secret center. See
 	// package internal/blade/confighub for the storage rules.
@@ -84,6 +85,22 @@ type ServicesConfig map[string]ServiceEndpoint
 type CacheConfig struct {
 	Serializer string `mapstructure:"serializer"`
 	RedisURL   string `mapstructure:"redisUrl"`
+}
+
+// RateLimitConfig drives Blade's edge risk control: a per-client token bucket
+// that answers with 423 and asks for a captcha proof when exhausted. A valid
+// proof carries the fleet's unified captcha JWT (X-Captcha-Token header or the
+// CaptchaToken cookie) and buys a short grace window before the bucket applies
+// again.
+type RateLimitConfig struct {
+	Enabled             bool   `mapstructure:"enabled"`
+	RequestsPerMinute   int    `mapstructure:"requestsPerMinute"`
+	BurstAllowance      int    `mapstructure:"burstAllowance"`
+	CaptchaGraceSeconds int    `mapstructure:"captchaGraceSeconds"`
+	CaptchaJWKSURL      string `mapstructure:"captchaJwksUrl"`
+	CaptchaIssuer       string `mapstructure:"captchaIssuer"`
+	CaptchaAudience     string `mapstructure:"captchaAudience"`
+	CaptchaCookieName   string `mapstructure:"captchaCookieName"`
 }
 
 // DiscoveryConfig enables Blade's Redis-backed, leased service registry.
@@ -198,6 +215,14 @@ func Load(configPath string) (*Config, error) {
 
 	viper.SetDefault("cache.serializer", "JSON")
 	viper.SetDefault("cache.redisUrl", "")
+	viper.SetDefault("rateLimit.enabled", false)
+	viper.SetDefault("rateLimit.requestsPerMinute", 120)
+	viper.SetDefault("rateLimit.burstAllowance", 10)
+	viper.SetDefault("rateLimit.captchaGraceSeconds", 300)
+	viper.SetDefault("rateLimit.captchaJwksUrl", "")
+	viper.SetDefault("rateLimit.captchaIssuer", "")
+	viper.SetDefault("rateLimit.captchaAudience", "")
+	viper.SetDefault("rateLimit.captchaCookieName", "CaptchaToken")
 	viper.SetDefault("discovery.enabled", false)
 	viper.SetDefault("discovery.prefix", "blade:discovery")
 	viper.SetDefault("discovery.leaseSeconds", 30)
