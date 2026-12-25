@@ -144,8 +144,6 @@ func invoiceGRPCError(err error) error {
 		return status.Error(codes.NotFound, err.Error())
 	case errors.Is(err, ErrInvoiceNotOpen):
 		return status.Error(codes.FailedPrecondition, err.Error())
-	case errors.Is(err, ErrInvoiceNoPayee):
-		return status.Error(codes.FailedPrecondition, err.Error())
 	default:
 		return grpcError(err)
 	}

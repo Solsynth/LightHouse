@@ -239,6 +239,64 @@ func TestCreateInvoiceIsIdempotent(t *testing.T) {
 	}
 }
 
+func TestInvoiceWithoutMerchantPayoutWalletPaysSystem(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*invoiceFixture)
+	}{
+		{
+			name: "null wallet id",
+			setup: func(f *invoiceFixture) {
+				if err := f.db.Model(&MerchantEntity{}).Where("id = ?", f.merchantID).
+					Update("payment_wallet_id", nil).Error; err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+		{
+			name: "missing merchant",
+			setup: func(f *invoiceFixture) {
+				if err := f.db.Delete(&MerchantEntity{}, "id = ?", f.merchantID).Error; err != nil {
+					t.Fatal(err)
+				}
+			},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInvoiceFixture(t, 100)
+			tc.setup(f)
+
+			invoice, created, paymentError, err := f.svc.CreateInvoice(f.ctx, f.input("ref-system", true,
+				InvoiceItemInput{Description: "usage", Amount: decimal.NewFromInt(10)}))
+			if err != nil {
+				t.Fatalf("CreateInvoice() error = %v", err)
+			}
+			if !created || paymentError != "" || invoice.Status != "paid" {
+				t.Fatalf("created=%v paymentError=%q status=%q, want true/empty/paid", created, paymentError, invoice.Status)
+			}
+			if invoice.PayeeWalletID != "" {
+				t.Fatalf("payee wallet = %q, want empty for system payment", invoice.PayeeWalletID)
+			}
+			if got := pocketAmount(t, f.db, f.walletID); !got.Equal(decimal.NewFromInt(90)) {
+				t.Fatalf("payer pocket = %s, want 90", got)
+			}
+			if got := transactionCount(t, f.db); got != 1 {
+				t.Fatalf("transactions = %d, want 1", got)
+			}
+			if got := settlementCount(t, f.db); got != 0 {
+				t.Fatalf("settlements = %d, want 0", got)
+			}
+			var tx WalletTransactionEntity
+			if err := f.db.First(&tx).Error; err != nil {
+				t.Fatal(err)
+			}
+			if tx.PayeeWalletID != nil {
+				t.Fatalf("transaction payee = %s, want nil", *tx.PayeeWalletID)
+			}
+		})
+	}
+}
+
 func TestInvoiceAutoChargeRunsOnceUnderConcurrency(t *testing.T) {
 	f := newInvoiceFixture(t, 100)
 	item := InvoiceItemInput{Description: "usage", Amount: decimal.NewFromInt(30)}

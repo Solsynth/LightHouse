@@ -530,8 +530,6 @@ func writeInvoiceError(c *gin.Context, err error) {
 		c.JSON(http.StatusBadRequest, errs.Validation(map[string][]string{"body": {err.Error()}}))
 	case errors.Is(err, ErrNotFound):
 		c.JSON(http.StatusBadRequest, errs.New("WALLET_NOT_FOUND", "Wallet was not found.", http.StatusBadRequest))
-	case errors.Is(err, ErrInvoiceNoPayee):
-		c.JSON(http.StatusBadRequest, errs.New("WALLET_MERCHANT_NO_PAYOUT_WALLET", "The app merchant has no payout wallet.", http.StatusBadRequest))
 	case errors.Is(err, ErrInvoiceNotFound):
 		c.JSON(http.StatusNotFound, invoiceNotFoundErr())
 	case errors.Is(err, ErrInvoiceNotOpen):

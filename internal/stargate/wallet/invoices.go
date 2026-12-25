@@ -25,7 +25,6 @@ var (
 	ErrInvalidInvoice  = errors.New("invalid invoice")
 	ErrInvoiceNotFound = errors.New("invoice not found")
 	ErrInvoiceNotOpen  = errors.New("invoice is not open")
-	ErrInvoiceNoPayee  = errors.New("invoice payee wallet is not configured")
 )
 
 // InvoiceItemInput is one billed line on an invoice.
@@ -153,10 +152,9 @@ func (s *Service) CreateInvoice(ctx context.Context, in InvoiceInput) (*Invoice,
 		return nil, false, "", err
 	}
 
-	payeeWalletID, err := s.resolveInvoicePayeeWallet(ctx, in.AppID)
-	if err != nil {
-		return nil, false, "", err
-	}
+	// A publisher without a payout wallet is paid to the system: the order
+	// has no payee wallet, so the payer is debited without a merchant credit.
+	payeeWalletID := s.resolveInvoicePayeeWallet(ctx, in.AppID)
 
 	appIdentifier := invoiceAppIdentifierPrefix + in.AppID.String()
 	existing, err := s.findInvoiceByReference(ctx, appIdentifier, payerWallet.ID, reference)
@@ -196,7 +194,7 @@ func (s *Service) CreateInvoice(ctx context.Context, in InvoiceInput) (*Invoice,
 	}
 	orderInput := OrderInput{
 		PayerWalletID: &payerWallet.ID,
-		PayeeWalletID: &payeeWalletID,
+		PayeeWalletID: payeeWalletID,
 		Currency:      currency,
 		Amount:        total,
 		AppIdentifier: &appIdentifier,
@@ -410,23 +408,38 @@ func (s *Service) ListInvoices(ctx context.Context, f InvoiceFilter) ([]Invoice,
 
 // ── invoice helpers ────────────────────────────────────────────────────────
 
-func (s *Service) resolveInvoicePayeeWallet(ctx context.Context, appID uuid.UUID) (uuid.UUID, error) {
+// resolveInvoicePayeeWallet returns the publisher's merchant payout wallet
+// when one is configured. A nil result is valid: system-priced invoices pay
+// to the system and simply leave the order without a payee wallet.
+func (s *Service) resolveInvoicePayeeWallet(ctx context.Context, appID uuid.UUID) *uuid.UUID {
 	if s.AppResolver == nil {
-		return uuid.Nil, ErrInvoiceNoPayee
+		return nil
 	}
 	publisherID, err := s.AppResolver.PublisherIDForApp(ctx, appID)
 	if err != nil || publisherID == uuid.Nil {
-		return uuid.Nil, ErrInvoiceNoPayee
+		if err != nil && s.Log != nil {
+			s.Log.Warn("invoice: resolving app publisher failed", "app", appID, "error", err)
+		}
+		return nil
 	}
 	merchant, err := s.GetMerchantByPublisher(ctx, publisherID)
-	if err != nil || merchant.PaymentWalletID == nil || *merchant.PaymentWalletID == uuid.Nil {
-		return uuid.Nil, ErrInvoiceNoPayee
+	if err != nil {
+		if !errors.Is(err, gorm.ErrRecordNotFound) && s.Log != nil {
+			s.Log.Warn("invoice: loading merchant failed", "publisher", publisherID, "error", err)
+		}
+		return nil
+	}
+	if merchant.PaymentWalletID == nil || *merchant.PaymentWalletID == uuid.Nil {
+		return nil
 	}
 	var wallet WalletEntity
 	if err := s.DB.WithContext(ctx).First(&wallet, "id = ?", *merchant.PaymentWalletID).Error; err != nil {
-		return uuid.Nil, ErrInvoiceNoPayee
+		if s.Log != nil {
+			s.Log.Warn("invoice: merchant payout wallet missing", "merchant", merchant.ID, "wallet", *merchant.PaymentWalletID, "error", err)
+		}
+		return nil
 	}
-	return *merchant.PaymentWalletID, nil
+	return merchant.PaymentWalletID
 }
 
 func (s *Service) findInvoiceByReference(ctx context.Context, appIdentifier string, payerWalletID uuid.UUID, reference string) (*WalletOrderEntity, error) {
