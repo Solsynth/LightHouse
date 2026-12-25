@@ -71,8 +71,7 @@ func newTranslationHarness(t *testing.T, agentID, model string) *translationHarn
 	cfg.Translation.AgentID = agentID
 	cfg.Translation.Model = model
 	client := &fakePersonalityClient{}
-	perk := int32(1)
-	user := &gen.DyAccount{Id: uuid.NewString(), PerkLevel: &perk}
+	user := &gen.DyAccount{Id: uuid.NewString()}
 	services := &core.Services{
 		Env: &platformapp.Env{
 			Redis:   cache.NewMemoryCacheService(128),

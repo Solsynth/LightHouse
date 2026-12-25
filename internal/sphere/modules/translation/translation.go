@@ -19,7 +19,6 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
-	sharedperks "src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
@@ -78,17 +77,7 @@ func (i *instance) translate(c *gin.Context) {
 		httpx.Unauthorized(c)
 		return
 	}
-	perkLevel := int(user.GetPerkLevel())
-	if i.core != nil && i.core.Clients != nil && i.core.Clients.Permission != nil {
-		if level, err := sharedperks.Level(c.Request.Context(), i.core.Clients.Permission, user.GetId()); err == nil {
-			perkLevel = level
-		}
-	}
-	if perkLevel == 0 {
-		httpx.Fail(c, errs.Forbidden("You need a subscription to use this feature."))
-		return
-	}
-
+	// Translation is billed per Persona usage, so no perk-level gate applies.
 	if !i.configured() {
 		httpx.Fail(c, errs.New("SERVICE_UNAVAILABLE", "Translation is not available.", http.StatusServiceUnavailable))
 		return
