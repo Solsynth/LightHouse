@@ -94,6 +94,54 @@ enabled = true
 	}
 }
 
+func TestLoadConfig_Websites(t *testing.T) {
+	toml := `
+[websites]
+captchaPageUrl = "https://id.solian.app/auth/captcha"
+
+[[websites.domains]]
+host = "ID.solian.app"
+service = "stargate"
+
+[[websites.domains.routes]]
+path = "/docs"
+prefix = true
+target = "/"
+upstream = "https://docs.example.com"
+
+[[websites.domains]]
+host = "solian.app"
+upstream = "http://floatland:3000"
+`
+	path := filepath.Join(t.TempDir(), "websites.toml")
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	w := cfg.Websites
+	if w.CaptchaPageURL != "https://id.solian.app/auth/captcha" {
+		t.Fatalf("captchaPageUrl = %q", w.CaptchaPageURL)
+	}
+	if len(w.Domains) != 2 {
+		t.Fatalf("domains = %+v", w.Domains)
+	}
+	first := w.Domains[0]
+	if NormalizeWebsiteHost(first.Host) != "id.solian.app" || first.Service != "stargate" || len(first.Routes) != 1 {
+		t.Fatalf("first domain = %+v", first)
+	}
+	route := first.Routes[0]
+	if route.Path != "/docs" || !route.Prefix || route.Target != "/" || route.Upstream != "https://docs.example.com" {
+		t.Fatalf("route = %+v", route)
+	}
+	second := w.Domains[1]
+	if second.Host != "solian.app" || second.Upstream != "http://floatland:3000" {
+		t.Fatalf("second domain = %+v", second)
+	}
+}
+
 func TestLoadConfig_LegacyKeysStillSupported(t *testing.T) {
 	toml := `
 [grpcServer]

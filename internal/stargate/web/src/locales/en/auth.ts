@@ -121,6 +121,8 @@ export default {
   },
   captcha: {
     title: 'Verify You Are Human',
+    continuingTo: 'Complete the captcha to continue to {website}',
+    errorVerify: 'The captcha could not be verified. Try again.',
     intro:
       'Complete the challenge to continue. The result is returned to the page that asked for it.',
     verified: 'Verification complete. Return to the form that asked for it.',

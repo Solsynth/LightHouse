@@ -6,11 +6,13 @@ package risk
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -128,8 +130,10 @@ type Controller struct {
 	httpClient       *http.Client
 	enabled          bool
 
-	limits   map[requestClass]bucketLimit
-	graceTTL time.Duration
+	limits         map[requestClass]bucketLimit
+	graceTTL       time.Duration
+	websiteHosts   map[string]struct{}
+	captchaPageURL *url.URL
 }
 
 // New builds risk control from the gateway configuration. It returns
@@ -209,6 +213,26 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 		c.httpClient = &http.Client{Timeout: 5 * time.Second}
 	}
 	c.verifier = NewVerifier(jwksURL, rl.CaptchaIssuer, rl.CaptchaAudience, c.httpClient, c.now)
+
+	if len(cfg.Websites.Domains) > 0 {
+		c.websiteHosts = make(map[string]struct{}, len(cfg.Websites.Domains))
+		for _, site := range cfg.Websites.Domains {
+			if host := config.NormalizeWebsiteHost(site.Host); host != "" {
+				c.websiteHosts[host] = struct{}{}
+			}
+		}
+		if len(c.websiteHosts) > 0 {
+			raw := strings.TrimSpace(cfg.Websites.CaptchaPageURL)
+			if raw == "" {
+				raw = strings.TrimRight(strings.TrimSpace(cfg.SiteURL), "/") + "/auth/captcha"
+			}
+			page, parseErr := url.Parse(raw)
+			if parseErr != nil || page.Host == "" || (page.Scheme != "http" && page.Scheme != "https") {
+				return nil, fmt.Errorf("websites.captchaPageUrl must be an absolute http(s) URL, got %q", raw)
+			}
+			c.captchaPageURL = page
+		}
+	}
 	return c, nil
 }
 
@@ -225,12 +249,22 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 	}
 
 	return func(ctx *gin.Context) {
-		if isExemptRequest(ctx.Request) {
+		if isExemptRequest(ctx.Request) || c.isCaptchaPageRequest(ctx.Request) {
 			next(ctx)
 			return
 		}
 
 		clientIP := proxy.ResolveClientIP(ctx.Request, c.trustedProxyHops)
+		rawHost := proxy.RequestHost(ctx.Request, c.trustedProxyHops)
+		website := c.isWebsiteHost(rawHost)
+		// Website static assets, XHR and API subresources are not captcha
+		// gates: redirecting a JS/CSS request to the captcha page would break
+		// the page (and the captcha page's own assets). Protect document
+		// navigations, which is where a browser can honor a managed redirect.
+		if website && !isWebsiteDocumentRequest(ctx.Request) {
+			next(ctx)
+			return
+		}
 		now := c.now()
 		reqCtx := ctx.Request.Context()
 		policy := classifyRiskRequest(ctx.Request)
@@ -241,7 +275,7 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 				next(ctx)
 				return
 			}
-			c.challenge(ctx, clientIP, policy.reason)
+			c.respondChallenge(ctx, clientIP, rawHost, website, policy.reason)
 			return
 		}
 
@@ -271,7 +305,7 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 			return
 		}
 		if !allowed {
-			c.challenge(ctx, clientIP, policy.reason)
+			c.respondChallenge(ctx, clientIP, rawHost, website, policy.reason)
 			return
 		}
 		next(ctx)
@@ -331,6 +365,82 @@ func (c *Controller) acceptCaptchaProof(
 		"policy", policy.class, "reason", policy.reason,
 		"graceSeconds", int(c.graceTTL.Seconds()))
 	return true
+}
+
+func (c *Controller) respondChallenge(ctx *gin.Context, clientIP, rawHost string, website bool, reason string) {
+	if website && c.captchaPageURL != nil {
+		c.redirectToCaptcha(ctx, clientIP, rawHost, reason)
+		return
+	}
+	c.challenge(ctx, clientIP, reason)
+}
+
+func (c *Controller) isWebsiteHost(host string) bool {
+	if len(c.websiteHosts) == 0 {
+		return false
+	}
+	_, ok := c.websiteHosts[config.NormalizeWebsiteHost(host)]
+	return ok
+}
+
+func (c *Controller) isCaptchaPageRequest(r *http.Request) bool {
+	if c.captchaPageURL == nil {
+		return false
+	}
+	path := strings.TrimRight(r.URL.Path, "/")
+	if path == "" {
+		path = "/"
+	}
+	target := strings.TrimRight(c.captchaPageURL.Path, "/")
+	if target == "" {
+		target = "/"
+	}
+	return path == target || (target != "/" && strings.HasPrefix(path, target+"/"))
+}
+
+// isWebsiteDocumentRequest distinguishes a browser page navigation from its
+// subresource loads. Plain test/tool GETs without content negotiation count as
+// navigations so website protection is easy to exercise.
+func isWebsiteDocumentRequest(r *http.Request) bool {
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode"))) {
+	case "navigate":
+		return true
+	}
+	switch strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Dest"))) {
+	case "document", "iframe":
+		return true
+	}
+	accept := strings.ToLower(r.Header.Get("Accept"))
+	if accept == "" {
+		return r.Method == http.MethodGet || r.Method == http.MethodHead
+	}
+	return strings.Contains(accept, "text/html")
+}
+
+// redirectToCaptcha sends a browser navigation on a protected website to the
+// hosted captcha page as a middle page. The captcha page returns here in
+// managed mode with a cookie instead of appending ?captcha_tk to the URL.
+func (c *Controller) redirectToCaptcha(ctx *gin.Context, clientIP, rawHost, reason string) {
+	host := strings.TrimSpace(rawHost)
+	if host == "" {
+		host = ctx.Request.Host
+	}
+	scheme := proxy.RequestScheme(ctx.Request, c.trustedProxyHops)
+	if scheme == "" {
+		scheme = "http"
+	}
+	original := scheme + "://" + host + ctx.Request.URL.RequestURI()
+	target := *c.captchaPageURL
+	query := target.Query()
+	query.Set("redirect_uri", original)
+	query.Set("mode", "managed")
+	target.RawQuery = query.Encode()
+
+	ctx.Header(HeaderCaptchaRequired, "1")
+	ctx.Header("Cache-Control", "no-store")
+	c.logger.Info("Risk control redirecting website request to captcha",
+		"client", clientIP, "host", host, "path", ctx.Request.URL.Path, "reason", reason)
+	ctx.Redirect(http.StatusFound, target.String())
 }
 
 func (c *Controller) challenge(ctx *gin.Context, clientIP, reason string) {

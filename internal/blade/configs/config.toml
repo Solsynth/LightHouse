@@ -82,6 +82,28 @@ captchaCookieName = "CaptchaToken"
 # captchaIssuer = "https://api.example.com"
 # captchaAudience = "https://app.example.com"
 
+[websites]
+# Host-based reverse proxy for service web pages and outside sites. Website
+# paths are forwarded verbatim (never /<service>/... -> /api/...), and browser
+# document navigations can be challenged by redirecting to the captcha page
+# as a middle page. captchaPageUrl defaults to <siteUrl>/auth/captcha.
+# captchaPageUrl = "https://id.solian.app/auth/captcha"
+#
+# [[websites.domains]]
+# host = "id.solian.app"
+# service = "stargate"
+#
+# [[websites.domains]]
+# host = "solian.app"
+# upstream = "http://floatland:3000"   # explicit http(s) URI for outside services
+# # Optional path rules override the domain destination. Without Target the
+# # request path is preserved; Target + Prefix replaces the matched prefix.
+# [[websites.domains.routes]]
+# path = "/docs"
+# prefix = true
+# target = "/"
+# upstream = "https://docs.example.com"
+
 [health]
 checkIntervalSeconds = 1000
 

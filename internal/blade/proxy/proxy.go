@@ -19,6 +19,7 @@ import (
 type Proxy struct {
 	serviceURLs      map[string]string
 	routes           []config.RouteRule
+	websites         map[string]config.WebsiteDomain
 	maintenance      config.MaintenanceConfig
 	blockedSet       map[string]struct{}
 	registry         *discovery.Registry
@@ -49,9 +50,22 @@ func New(cfg *config.Config, registries ...*discovery.Registry) *Proxy {
 		}
 	}
 
+	websites := make(map[string]config.WebsiteDomain, len(cfg.Websites.Domains))
+	for _, site := range cfg.Websites.Domains {
+		host := config.NormalizeWebsiteHost(site.Host)
+		if host == "" {
+			continue
+		}
+		if _, exists := websites[host]; exists {
+			continue
+		}
+		websites[host] = site
+	}
+
 	p := &Proxy{
 		serviceURLs:      serviceURLs,
 		routes:           cfg.Routes,
+		websites:         websites,
 		maintenance:      cfg.Maintenance,
 		blockedSet:       toServiceSet(cfg.Maintenance.Services),
 		transport:        newProxyTransport(),
@@ -69,6 +83,14 @@ func (p *Proxy) Handler() gin.HandlerFunc {
 
 		if p.isFullMaintenance() {
 			p.respondMaintenanceBlocked(c, "")
+			return
+		}
+
+		// Host-based website rules come before path-based API routing so a
+		// configured domain resolves straight to a service's web pages (no
+		// /api rewrite).
+		if site, ok := p.websiteFor(c.Request); ok {
+			p.handleWebsite(c, site)
 			return
 		}
 
@@ -240,6 +262,16 @@ func (p *Proxy) serviceURL(c *gin.Context, serviceName string) string {
 }
 
 func (p *Proxy) proxyRequest(c *gin.Context, target string) {
+	p.proxyRequestWithHost(c, target, false)
+}
+
+// proxyWebsiteRequest forwards a website request preserving the client's Host
+// header, the way a fronting reverse proxy does for virtual-hosted sites.
+func (p *Proxy) proxyWebsiteRequest(c *gin.Context, target string) {
+	p.proxyRequestWithHost(c, target, true)
+}
+
+func (p *Proxy) proxyRequestWithHost(c *gin.Context, target string, preserveHost bool) {
 	targetURL, err := url.Parse(target)
 	if err != nil || targetURL.Host == "" {
 		logging.Log.Error("Invalid proxy target URL", "error", err, "target", target)
@@ -278,7 +310,9 @@ func (p *Proxy) proxyRequest(c *gin.Context, target string) {
 			}
 		}
 
-		req.Host = req.URL.Host
+		if !preserveHost {
+			req.Host = req.URL.Host
+		}
 
 		stripClientTrustHeaders(req.Header)
 		req.Header.Set("X-Real-IP", clientIP)
@@ -389,6 +423,17 @@ func requestScheme(r *http.Request, trustedProxyHops int) string {
 		return "https"
 	}
 	return "http"
+}
+
+// RequestHost exposes the effective host used for website matching and captcha
+// redirects.
+func RequestHost(r *http.Request, trustedProxyHops int) string {
+	return requestHost(r, trustedProxyHops)
+}
+
+// RequestScheme exposes the effective request scheme used for captcha redirects.
+func RequestScheme(r *http.Request, trustedProxyHops int) string {
+	return requestScheme(r, trustedProxyHops)
 }
 
 // requestHost is the host the client dialled, taken from the trusted edge when

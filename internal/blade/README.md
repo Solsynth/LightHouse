@@ -388,6 +388,47 @@ adds to the one-minute accumulated bucket capacity. A fresh proof resets the
 current bucket, but only reads receive the time-based grace bypass; mutations
 and challenge opens keep counting against their stricter buckets.
 
+### Website Coverage
+
+`[websites]` configures Host-based reverse proxy rules for service web pages
+and outside sites, and covers those websites with the same risk buckets:
+
+```toml
+[websites]
+captchaPageUrl = "https://id.solian.app/auth/captcha"
+
+[[websites.domains]]
+host = "id.solian.app"
+service = "stargate"                 # service web page: path preserved, no /api
+
+[[websites.domains]]
+host = "solian.app"
+upstream = "http://app:3000"         # explicit http(s) URI for outside services
+
+[[websites.domains.routes]]
+path = "/docs"
+prefix = true
+target = "/"
+upstream = "https://docs.example.com"
+```
+
+- A matching Host is proxied straight to the service's web server or the
+  configured `upstream` URI. The request path is preserved; Blade never adds
+  `/api` for website domains.
+- `routes` match before the domain default. `prefix = true` replaces the
+  matched prefix with `target`; without `target` the path stays intact.
+- Browser document navigations on configured websites that trigger a risk
+  bucket are redirected (`302`) to `<captchaPageUrl>?redirect_uri=<original>&mode=managed`
+  instead of receiving the API `423` JSON response. Static assets and XHR
+  subresources are not captcha-gated, so the captcha page and normal page
+  assets load even while a client is challenged.
+- In `mode=managed`, the captcha page exchanges the proof for a unified JWT,
+  stores it in the `CaptchaToken` cookie (shared on the deployment's cookie
+  domain), and redirects back to the original URL without adding `?captcha_tk`.
+  The banner on the captcha page names the target website. The cookie must be
+  scoped to a domain shared with the protected website (for example
+  `solian.app` / `*.solian.app`).
+
 ## Request Flow
 
 ```

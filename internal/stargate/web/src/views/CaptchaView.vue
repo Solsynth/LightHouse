@@ -7,6 +7,7 @@ import CaptchaWidget from '@/components/CaptchaWidget.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import { authApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
+import { setManagedCaptchaCookie } from '@/lib/captchaCookie'
 import { isAllowedCaptchaRedirect, signInConfig } from '@/lib/signInTarget'
 
 const { t } = useI18n()
@@ -16,11 +17,23 @@ const error = ref('')
 const verified = ref(false)
 const tokenValue = ref('')
 const verifying = ref(false)
+const managedExchanging = ref(false)
 const serverVerified = ref<boolean | null>(null)
 
 const redirectUri = computed(() =>
   typeof route.query.redirect_uri === 'string' ? route.query.redirect_uri : '',
 )
+const managed = computed(() => route.query.mode === 'managed')
+const targetWebsite = computed(() => {
+  if (!managed.value || !redirectUri.value) return ''
+  try {
+    const url = new URL(redirectUri.value, window.location.origin)
+    if (url.protocol === 'http:' || url.protocol === 'https:') return url.host
+  } catch {
+    // Invalid redirect addresses are reported after the challenge is solved.
+  }
+  return ''
+})
 const providerOverride = computed(() =>
   typeof route.query.provider === 'string' ? route.query.provider : undefined,
 )
@@ -66,6 +79,34 @@ async function accept(token: string) {
       error.value = t('captcha.errorInvalidRedirect')
       return
     }
+    if (managed.value) {
+      if (managedExchanging.value) return
+      managedExchanging.value = true
+      try {
+        const verification = await authApi.verifyCaptcha(value, { action: 'risk' })
+        const proof = verification.token ?? ''
+        if (!proof) throw new Error(t('captcha.errorVerify'))
+        const expiresIn =
+          typeof verification.expires_in === 'number' && verification.expires_in > 0
+            ? verification.expires_in
+            : 600
+        setManagedCaptchaCookie(proof, expiresIn, redirectUri.value, config)
+        const url = new URL(redirectUri.value, window.location.origin)
+        url.searchParams.delete('captcha_tk')
+        window.location.assign(url.toString())
+      } catch (caught) {
+        error.value =
+          caught instanceof StargateError
+            ? caught.message
+            : caught instanceof Error
+              ? caught.message
+              : t('captcha.errorVerify')
+        widget.value?.reset()
+      } finally {
+        managedExchanging.value = false
+      }
+      return
+    }
     try {
       const url = new URL(redirectUri.value, window.location.origin)
       url.searchParams.set('captcha_tk', value)
@@ -108,6 +149,13 @@ function resetChallenge() {
 
 <template>
   <div :class="embedded ? 'flex min-h-[160px] flex-col items-center justify-center' : ''">
+    <p
+      v-if="managed && targetWebsite && !embedded"
+      class="mb-4 w-full rounded-chip bg-primary/10 px-3.5 py-2.5 text-center text-xs text-primary"
+      role="status"
+    >
+      {{ t('captcha.continuingTo', { website: targetWebsite }) }}
+    </p>
     <template v-if="!embedded">
       <h1 class="title mt-2 text-2xl text-base-content">{{ t('captcha.title') }}</h1>
       <p class="voice mt-2">

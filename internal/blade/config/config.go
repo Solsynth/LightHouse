@@ -20,6 +20,7 @@ type Config struct {
 	GRPC        GrpcServerConfig  `mapstructure:"grpc"`
 	WebSocket   WebSocketConfig   `mapstructure:"websocket"`
 	Routes      []RouteRule       `mapstructure:"routes"`
+	Websites    WebsitesConfig    `mapstructure:"websites"`
 	Maintenance MaintenanceConfig `mapstructure:"maintenance"`
 	RateLimit   RateLimitConfig   `mapstructure:"rateLimit"`
 	SiteURL     string            `mapstructure:"siteUrl"`

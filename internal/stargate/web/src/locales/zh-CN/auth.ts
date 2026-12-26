@@ -115,6 +115,8 @@ export default {
   },
   captcha: {
     title: '验证你是人类',
+    continuingTo: '完成验证码以继续前往 {website}',
+    errorVerify: '验证码校验失败，请重试。',
     intro: '完成验证以继续。结果将返回给发起请求的页面。',
     verified: '验证完成。请返回发起请求的表单。',
     verifyServer: '服务端校验',

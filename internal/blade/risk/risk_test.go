@@ -9,6 +9,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -529,6 +530,122 @@ func TestRiskFactorCodeAlwaysRequiresFreshCaptchaProof(t *testing.T) {
 	router.ServeHTTP(rec, testRequest(http.MethodGet, "/stargate/auth/challenge/ch-1/factors"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET factors status = %d, want 200", rec.Code)
+	}
+}
+
+func TestRiskWebsiteNavigationRedirectsToManagedCaptcha(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.SiteURL = "https://id.example.com"
+	cfg.Proxy.TrustedProxyHops = 1
+	cfg.RateLimit.RequestsPerMinute = 1
+	cfg.RateLimit.BurstAllowance = 0
+	cfg.Websites.Domains = []config.WebsiteDomain{
+		{Host: "solian.example", Service: "stargate"},
+	}
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	// Asset/subresource loads on a website skip the captcha gate and do not
+	// consume the navigation bucket.
+	asset := testRequest(http.MethodGet, "/assets/app.js")
+	asset.Host = "solian.example"
+	asset.Header.Set("Accept", "*/*")
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, asset)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("asset status = %d, want 200", rec.Code)
+	}
+
+	// The captcha page itself stays reachable even when the bucket is empty.
+	captchaPage := testRequest(http.MethodGet, "/auth/captcha?redirect_uri=https%3A%2F%2Fsolian.example%2F")
+	captchaPage.Host = "solian.example"
+	captchaPage.Header.Set("Accept", "text/html")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, captchaPage)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("captcha page status = %d, want 200", rec.Code)
+	}
+
+	// First document navigation passes; the next one is redirected to the
+	// managed captcha middle page with the original URL preserved.
+	first := testRequest(http.MethodGet, "/feed")
+	first.Host = "solian.example"
+	first.Header.Set("Accept", "text/html,application/xhtml+xml")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, first)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first navigation status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	second := testRequest(http.MethodGet, "/page?x=1")
+	second.Host = "solian.example"
+	second.Header.Set("Accept", "text/html")
+	second.Header.Set("X-Forwarded-Proto", "https")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, second)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("challenged navigation status = %d body = %s, want 302", rec.Code, rec.Body.String())
+	}
+	if rec.Header().Get(HeaderCaptchaRequired) != "1" {
+		t.Fatalf("%s = %q, want 1", HeaderCaptchaRequired, rec.Header().Get(HeaderCaptchaRequired))
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil {
+		t.Fatalf("Location: %v", err)
+	}
+	if location.Scheme != "https" || location.Host != "id.example.com" || location.Path != "/auth/captcha" {
+		t.Fatalf("Location = %q", rec.Header().Get("Location"))
+	}
+	if location.Query().Get("mode") != "managed" {
+		t.Fatalf("Location mode = %q, want managed", location.Query().Get("mode"))
+	}
+	if got := location.Query().Get("redirect_uri"); got != "https://solian.example/page?x=1" {
+		t.Fatalf("Location redirect_uri = %q", got)
+	}
+
+	// A valid unified proof in the CaptchaToken cookie passes the website and
+	// opens the normal read grace window.
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	retry := testRequest(http.MethodGet, "/page?x=1")
+	retry.Host = "solian.example"
+	retry.Header.Set("Accept", "text/html")
+	retry.AddCookie(&http.Cookie{Name: "CaptchaToken", Value: token})
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, retry)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("navigation with captcha cookie status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	next := testRequest(http.MethodGet, "/page")
+	next.Host = "solian.example"
+	next.Header.Set("Accept", "*/*")
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, next)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("follow-up website request status = %d", rec.Code)
+	}
+}
+
+func TestRiskWebsiteCaptchaPageValidation(t *testing.T) {
+	_, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.Websites.Domains = []config.WebsiteDomain{{Host: "solian.example", Upstream: "http://web.invalid"}}
+	cfg.Websites.CaptchaPageURL = "not-a-url"
+	if _, err := New(cfg, nil, nil); err == nil {
+		t.Fatal("New accepted an invalid websites.captchaPageUrl")
+	}
+	cfg.SiteURL = "https://id.example.com/"
+	cfg.Websites.CaptchaPageURL = ""
+	controller, err := New(cfg, nil, nil)
+	if err != nil {
+		t.Fatalf("New with siteUrl fallback: %v", err)
+	}
+	if controller.captchaPageURL == nil || controller.captchaPageURL.String() != "https://id.example.com/auth/captcha" {
+		t.Fatalf("captchaPageURL = %v", controller.captchaPageURL)
 	}
 }
 
