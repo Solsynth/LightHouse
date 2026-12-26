@@ -464,6 +464,7 @@ func (h *handler) createPost(c *gin.Context) {
 	}
 	h.afterPostCreated(ctx, &ent, &post, accountID)
 	if isPublishedNow {
+		h.publishPostMentions(ctx, &ent)
 		h.queuePostLinkPreview(&ent)
 	}
 	httpx.OK(c, post)

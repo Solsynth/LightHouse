@@ -24,6 +24,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -63,6 +64,8 @@ type handler struct {
 
 	classifier *postClassifier
 	signalizer *postSignalAnalyzer
+
+	mentions *eventstream.Broker
 }
 
 type viewBucket struct {
@@ -91,6 +94,7 @@ func newHandler(host *module.Host[core.Services]) *handler {
 		log:       log,
 		views:     map[uuid.UUID]*viewBucket{},
 		viewDedup: map[string]time.Time{},
+		mentions:  eventstream.NewBroker(host.Core.NATS, log),
 	}
 }
 

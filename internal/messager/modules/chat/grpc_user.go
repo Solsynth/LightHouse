@@ -12,6 +12,8 @@ import (
 	"gorm.io/gorm"
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
+
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
 )
 
 // userChatServer answers DyUserChatService: recent plaintext messages in
@@ -19,9 +21,9 @@ import (
 // sources.
 type userChatServer struct {
 	gen.UnimplementedDyUserChatServiceServer
-	db           *gorm.DB
-	chat         *instance
-	pollInterval time.Duration
+	db       *gorm.DB
+	chat     *instance
+	mentions *eventstream.Broker
 }
 
 const (

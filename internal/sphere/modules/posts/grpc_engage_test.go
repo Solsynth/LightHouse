@@ -17,9 +17,12 @@ import (
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/config"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
@@ -95,18 +98,24 @@ func openPostEngageTestDB(t *testing.T) *gorm.DB {
 	return db
 }
 
-func TestStreamPostMentionsEmitsMentionedPosts(t *testing.T) {
+func TestStreamPostMentionsCatchupAndLivePush(t *testing.T) {
 	db := openPostEngageTestDB(t)
 	target := uuid.New()
 	author := uuid.New()
 	publisher := uuid.New()
 	now := time.Now().UTC()
-	published := now.Add(-time.Second)
-
+	joined := now.Add(-time.Hour)
+	pubRow := store.PublisherEntity{
+		ID: publisher, Type: int(model.PublisherIndividual), Name: "authorpub", Nick: "Author",
+		AccountID:  &author,
+		EntityBase: store.EntityBase{CreatedAt: joined, UpdatedAt: joined},
+	}
+	if err := db.Create(&pubRow).Error; err != nil {
+		t.Fatalf("create publisher: %v", err)
+	}
 	mentionContent := "hello @bot, please take a look"
 	plainContent := "nothing here"
-	selfContent := "@bot is me"
-	future := now.Add(time.Hour)
+	published := now.Add(-time.Second)
 	posts := []store.PostEntity{
 		{
 			ID: uuid.New(), PublisherID: publisher, AccountID: &author, Content: &mentionContent,
@@ -118,44 +127,25 @@ func TestStreamPostMentionsEmitsMentionedPosts(t *testing.T) {
 			PublishedAt: &published, Mentions: store.ToJSON([]model.ContentMention{}),
 			EntityBase: store.EntityBase{CreatedAt: published, UpdatedAt: published},
 		},
-		{
-			ID: uuid.New(), PublisherID: publisher, AccountID: &target, Content: &selfContent,
-			PublishedAt: &published, Mentions: store.ToJSON([]model.ContentMention{}),
-			EntityBase: store.EntityBase{CreatedAt: published, UpdatedAt: published},
-		},
-		{
-			ID: uuid.New(), PublisherID: publisher, AccountID: &author, Content: &mentionContent,
-			PublishedAt: &future, Mentions: store.ToJSON([]model.ContentMention{}),
-			EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now},
-		},
 	}
 	for i := range posts {
 		if err := db.Create(&posts[i]).Error; err != nil {
 			t.Fatalf("create post: %v", err)
 		}
 	}
-	scheduled := "cat"
-	_ = scheduled
 
 	reg := module.NewPortRegistry()
 	accounts := &fakePostAccounts{accounts: map[string]*gen.DyAccount{
 		target.String(): {Id: target.String(), Name: "bot", Nick: "Bot"},
 	}}
 	module.Provide[ports.Accounts](reg, ports.PortAccounts, "test", module.KindIntegration, accounts)
-	h := &handler{db: db, ports: reg, log: slog.Default()}
-	server := &userPostServer{h: h, pollInterval: 10 * time.Millisecond}
-
-	rows, err := server.pollPostMentions(context.Background(), target, "bot", now.Add(-time.Minute))
-	if err != nil {
-		t.Fatalf("pollPostMentions: %v", err)
-	}
-	if len(rows) != 1 || rows[0].ID != posts[0].ID {
-		t.Fatalf("pollPostMentions = %+v, want only the mention post %s", rows, posts[0].ID)
-	}
+	broker := eventstream.NewBroker(nil, slog.Default())
+	h := &handler{core: &core.Services{Config: &config.Config{}}, db: db, ports: reg, log: slog.Default(), mentions: broker}
+	server := &userPostServer{h: h}
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	stream := &fakePostMentionStream{ctx: ctx, events: make(chan *gen.DyPostMention, 4)}
+	stream := &fakePostMentionStream{ctx: ctx, events: make(chan *gen.DyPostMention, 8)}
 	done := make(chan error, 1)
 	go func() {
 		done <- server.StreamPostMentions(&gen.DyStreamPostMentionsRequest{
@@ -167,10 +157,29 @@ func TestStreamPostMentionsEmitsMentionedPosts(t *testing.T) {
 	case event := <-stream.events:
 		if event.GetPostId() != posts[0].ID.String() || event.GetAuthorAccountId() != author.String() ||
 			event.GetContent() != mentionContent {
-			t.Fatalf("unexpected post mention event: %+v", event)
+			t.Fatalf("unexpected catch-up post mention event: %+v", event)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for post mention event")
+		t.Fatal("timed out waiting for catch-up post mention")
+	}
+	time.Sleep(30 * time.Millisecond) // let the stream reach its live select loop
+
+	// A new post that mentions the bot must be pushed immediately, without a
+	// polling tick.
+	if _, err := server.CreateUserPost(context.Background(), &gen.DyCreateUserPostRequest{
+		AccountId: author.String(),
+		Content:   "hey @bot live update",
+	}); err != nil {
+		t.Fatalf("CreateUserPost: %v", err)
+	}
+	select {
+	case event := <-stream.events:
+		if event.GetContent() != "hey @bot live update" || event.GetAuthorAccountId() != author.String() ||
+			event.GetPublisherId() != publisher.String() {
+			t.Fatalf("unexpected live post mention event: %+v", event)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for live post mention event")
 	}
 	cancel()
 	select {
@@ -203,7 +212,8 @@ func TestCreateUserPostPublishesAndRepliesAsAccount(t *testing.T) {
 		t.Fatalf("create parent post: %v", err)
 	}
 	reg := module.NewPortRegistry()
-	h := &handler{db: db, ports: reg, log: slog.Default()}
+	broker := eventstream.NewBroker(nil, slog.Default())
+	h := &handler{core: &core.Services{Config: &config.Config{}}, db: db, ports: reg, log: slog.Default(), mentions: broker}
 	server := &userPostServer{h: h}
 
 	resp, err := server.CreateUserPost(context.Background(), &gen.DyCreateUserPostRequest{

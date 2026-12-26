@@ -10,19 +10,153 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/messager/store"
 )
 
-const (
-	// chatMentionPollDefault balances mention latency against database load:
-	// each stream runs one lightweight indexed query per tick.
-	chatMentionPollDefault = 2 * time.Second
-	chatMentionPollBatch   = 100
-)
+const chatMentionCatchupBatch = 200
+
+// StreamChatMentions subscribes to live mention events for account_id and
+// forwards them for the lifetime of the RPC. When request.since is set, missed
+// mentions since that cursor are loaded once as catch-up before live events;
+// there is no periodic polling.
+func (s *userChatServer) StreamChatMentions(request *gen.DyStreamChatMentionsRequest, stream gen.DyUserChatService_StreamChatMentionsServer) error {
+	ctx := stream.Context()
+	accountID, err := uuid.Parse(strings.TrimSpace(request.GetAccountId()))
+	if err != nil {
+		return status.Error(codes.InvalidArgument, "account_id is required")
+	}
+	if s.mentions == nil {
+		return status.Error(codes.FailedPrecondition, "chat mention stream is unavailable")
+	}
+	roomSet := make(map[string]bool, len(request.GetRoomIds()))
+	roomIDs := make([]uuid.UUID, 0, len(request.GetRoomIds()))
+	for _, raw := range request.GetRoomIds() {
+		id, parseErr := uuid.Parse(strings.TrimSpace(raw))
+		if parseErr != nil {
+			return status.Error(codes.InvalidArgument, "room_ids must be valid UUIDs")
+		}
+		roomSet[id.String()] = true
+		roomIDs = append(roomIDs, id)
+	}
+
+	events, unsubscribe, err := s.mentions.Subscribe("chat.mentions." + accountID.String())
+	if err != nil {
+		return status.Error(codes.Internal, err.Error())
+	}
+	defer unsubscribe()
+
+	seen := map[string]time.Time{}
+	if ts := request.GetSince(); ts != nil && !ts.AsTime().IsZero() && s.db != nil {
+		rows, catchupErr := s.loadChatMentionsSince(ctx, accountID, roomIDs, ts.AsTime().UTC())
+		if catchupErr != nil {
+			return catchupErr
+		}
+		for i := range rows {
+			row := rows[i]
+			key := row.MessageID.String()
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = time.Now()
+			if err := stream.Send(chatMentionFromRow(row)); err != nil {
+				return err
+			}
+		}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case payload := <-events:
+			event := &gen.DyChatMention{}
+			if err := protojson.Unmarshal(payload, event); err != nil {
+				continue
+			}
+			if len(roomSet) > 0 && !roomSet[event.GetRoomId()] {
+				continue
+			}
+			key := event.GetMessageId()
+			if key == "" {
+				continue
+			}
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = time.Now()
+			pruneSeen(seen, 10*time.Minute)
+			if err := stream.Send(event); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// publishChatMentions fans a newly created plaintext message out to live
+// mention streams of every mentioned member except the sender.
+func (i *instance) publishChatMentions(ctx context.Context, room *store.ChatRoomEntity, sender *store.ChatMemberEntity, entity *store.ChatMessageEntity) {
+	if i == nil || i.mentions == nil || room == nil || sender == nil || entity == nil {
+		return
+	}
+	if len(entity.EncryptionMeta) > 0 || entity.Content == nil {
+		return
+	}
+	content := strings.TrimSpace(*entity.Content)
+	if content == "" {
+		return
+	}
+	mentioned := jsonStringList(entity.MembersMentioned)
+	if len(mentioned) == 0 {
+		return
+	}
+	replyID, replyContent := "", ""
+	if entity.RepliedMessageID != nil {
+		replyID = entity.RepliedMessageID.String()
+		var replied store.ChatMessageEntity
+		if err := i.db.WithContext(ctx).Select("content").Where("id = ?", *entity.RepliedMessageID).First(&replied).Error; err == nil && replied.Content != nil {
+			replyContent = strings.TrimSpace(*replied.Content)
+		}
+	}
+	senderName := ""
+	if sender.Nick != nil {
+		senderName = strings.TrimSpace(*sender.Nick)
+	}
+	if senderName == "" && sender.Username != nil {
+		senderName = strings.TrimSpace(*sender.Username)
+	}
+	roomName := ""
+	if room.Name != nil {
+		roomName = strings.TrimSpace(*room.Name)
+	}
+	event := &gen.DyChatMention{
+		MessageId:             entity.ID.String(),
+		RoomId:                room.ID.String(),
+		RoomName:              roomName,
+		SenderAccountId:       sender.AccountID.String(),
+		SenderName:            senderName,
+		Content:               content,
+		RepliedMessageId:      replyID,
+		RepliedMessageContent: replyContent,
+		CreatedAt:             timestamppb.New(entity.CreatedAt.UTC()),
+	}
+	payload, err := protojson.Marshal(event)
+	if err != nil {
+		i.log.Warn("chat: marshal mention event failed", "error", err)
+		return
+	}
+	for _, accountID := range mentioned {
+		if accountID == "" || accountID == sender.AccountID.String() {
+			continue
+		}
+		i.mentions.Publish(ctx, "chat.mentions."+accountID, payload)
+	}
+}
 
 type chatMentionRow struct {
 	MessageID             uuid.UUID
@@ -36,90 +170,30 @@ type chatMentionRow struct {
 	CreatedAt             time.Time
 }
 
-// StreamChatMentions watches the joined rooms of account_id and emits
-// messages that mention that account (content mentions, replies and forwards)
-// as they appear. It starts from request.since, or "now" when unset, so a
-// reconnecting consumer resumes without replaying history.
-func (s *userChatServer) StreamChatMentions(request *gen.DyStreamChatMentionsRequest, stream gen.DyUserChatService_StreamChatMentionsServer) error {
-	ctx := stream.Context()
-	accountID, err := uuid.Parse(strings.TrimSpace(request.GetAccountId()))
-	if err != nil {
-		return status.Error(codes.InvalidArgument, "account_id is required")
+func chatMentionFromRow(row chatMentionRow) *gen.DyChatMention {
+	replyID, replyContent := "", ""
+	if row.RepliedMessageID != nil {
+		replyID = row.RepliedMessageID.String()
 	}
-	if s.db == nil {
-		return status.Error(codes.FailedPrecondition, "chat store is unavailable")
+	if row.RepliedMessageContent != nil {
+		replyContent = strings.TrimSpace(*row.RepliedMessageContent)
 	}
-	roomIDs := make([]uuid.UUID, 0, len(request.GetRoomIds()))
-	for _, raw := range request.GetRoomIds() {
-		id, parseErr := uuid.Parse(strings.TrimSpace(raw))
-		if parseErr != nil {
-			return status.Error(codes.InvalidArgument, "room_ids must be valid UUIDs")
-		}
-		roomIDs = append(roomIDs, id)
-	}
-
-	since := time.Now().UTC()
-	if ts := request.GetSince(); ts != nil && !ts.AsTime().IsZero() {
-		since = ts.AsTime().UTC()
-	}
-	seen := map[string]time.Time{}
-	interval := s.pollInterval
-	if interval <= 0 {
-		interval = chatMentionPollDefault
-	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-
-	for {
-		rows, pollErr := s.pollChatMentions(ctx, accountID, roomIDs, since)
-		if pollErr != nil {
-			return pollErr
-		}
-		for _, row := range rows {
-			if row.CreatedAt.After(since) {
-				since = row.CreatedAt
-			}
-			key := row.MessageID.String()
-			if _, exists := seen[key]; exists {
-				continue
-			}
-			seen[key] = time.Now()
-			content := ""
-			if row.Content != nil {
-				content = strings.TrimSpace(*row.Content)
-			}
-			replyID, replyContent := "", ""
-			if row.RepliedMessageID != nil {
-				replyID = row.RepliedMessageID.String()
-			}
-			if row.RepliedMessageContent != nil {
-				replyContent = strings.TrimSpace(*row.RepliedMessageContent)
-			}
-			event := &gen.DyChatMention{
-				MessageId:             key,
-				RoomId:                row.RoomID.String(),
-				RoomName:              stringValue(row.RoomName),
-				SenderAccountId:       row.SenderAccountID.String(),
-				SenderName:            strings.TrimSpace(row.SenderName),
-				Content:               content,
-				RepliedMessageId:      replyID,
-				RepliedMessageContent: replyContent,
-				CreatedAt:             timestamppb.New(row.CreatedAt),
-			}
-			if err := stream.Send(event); err != nil {
-				return err
-			}
-			pruneSeen(seen, 10*time.Minute)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
+	return &gen.DyChatMention{
+		MessageId:             row.MessageID.String(),
+		RoomId:                row.RoomID.String(),
+		RoomName:              stringValue(row.RoomName),
+		SenderAccountId:       row.SenderAccountID.String(),
+		SenderName:            strings.TrimSpace(row.SenderName),
+		Content:               stringValue(row.Content),
+		RepliedMessageId:      replyID,
+		RepliedMessageContent: replyContent,
+		CreatedAt:             timestamppb.New(row.CreatedAt.UTC()),
 	}
 }
 
-func (s *userChatServer) pollChatMentions(ctx context.Context, accountID uuid.UUID, roomIDs []uuid.UUID, since time.Time) ([]chatMentionRow, error) {
+// loadChatMentionsSince reads only the missed window for a reconnecting
+// subscriber; it is never run in a loop.
+func (s *userChatServer) loadChatMentionsSince(ctx context.Context, accountID uuid.UUID, roomIDs []uuid.UUID, since time.Time) ([]chatMentionRow, error) {
 	query := `
 SELECT m.id AS message_id,
        m.chat_room_id AS room_id,
@@ -158,7 +232,7 @@ WHERE m.deleted_at IS NULL
 		query += "\n  AND m.chat_room_id IN (" + strings.Join(placeholders, ",") + ")"
 	}
 	query += "\nORDER BY m.created_at ASC, m.id ASC\nLIMIT ?"
-	args = append(args, chatMentionPollBatch)
+	args = append(args, chatMentionCatchupBatch)
 
 	var rows []chatMentionRow
 	if err := s.db.WithContext(ctx).Raw(query, args...).Scan(&rows).Error; err != nil {
@@ -169,8 +243,8 @@ WHERE m.deleted_at IS NULL
 
 // SendChatMessage posts a plaintext message as account_id into room_id, with
 // an optional reply target. It reuses the REST send pipeline so membership,
-// length checks, mention extraction, realtime delivery and push fan-out stay
-// identical.
+// length checks, mention extraction, realtime delivery, mention stream fan-out
+// and push notifications stay identical.
 func (s *userChatServer) SendChatMessage(ctx context.Context, request *gen.DySendChatMessageRequest) (*gen.DySendChatMessageResponse, error) {
 	if s.chat == nil {
 		return nil, status.Error(codes.FailedPrecondition, "chat sender is unavailable")

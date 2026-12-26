@@ -263,6 +263,7 @@ func (h *handler) publishScheduledPosts(ctx context.Context) error {
 		}
 		var ent store.PostEntity
 		if err := h.db.WithContext(ctx).Where("id = ?", id).First(&ent).Error; err == nil {
+			h.publishPostMentions(ctx, &ent)
 			h.queuePostLinkPreview(&ent)
 			h.resetClassification(ctx, ent.ID)
 			h.enqueueClassification(ent.ID)

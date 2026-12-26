@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
@@ -25,25 +26,62 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
-const (
-	// postMentionPollDefault balances mention latency against database load:
-	// each stream runs one indexed query per tick.
-	postMentionPollDefault = 2 * time.Second
-	postMentionPollBatch   = 100
-)
+const postMentionCatchupBatch = 200
 
-// StreamPostMentions watches newly published posts that mention account_id
-// and emits them as they appear. It starts from request.since, or "now" when
-// unset, so a reconnecting consumer resumes without replaying history.
+// StreamPostMentions subscribes to live post-mention events for account_id
+// and forwards them for the lifetime of the RPC. When request.since is set,
+// missed mentions since that cursor are loaded once as catch-up before live
+// events; there is no periodic polling.
 func (s *userPostServer) StreamPostMentions(request *gen.DyStreamPostMentionsRequest, stream gen.DyUserPostService_StreamPostMentionsServer) error {
 	ctx := stream.Context()
 	accountID, err := uuid.Parse(strings.TrimSpace(request.GetAccountId()))
 	if err != nil {
 		return status.Error(codes.InvalidArgument, "account_id is required")
 	}
-	if s.h == nil || s.h.db == nil {
-		return status.Error(codes.FailedPrecondition, "post store is unavailable")
+	if s.h == nil || s.h.db == nil || s.h.mentions == nil {
+		return status.Error(codes.FailedPrecondition, "post mention stream is unavailable")
 	}
+	events, unsubscribe, err := s.h.mentions.Subscribe("post.mentions." + accountID.String())
+	if err != nil {
+		return status.Error(codes.Internal, err.Error())
+	}
+	defer unsubscribe()
+
+	seen := map[string]time.Time{}
+	if ts := request.GetSince(); ts != nil && !ts.AsTime().IsZero() {
+		if err := s.emitMissedPostMentions(ctx, stream, accountID, ts.AsTime().UTC(), seen); err != nil {
+			return err
+		}
+	}
+
+	for {
+		select {
+		case <-ctx.Done():
+			return nil
+		case payload := <-events:
+			event := &gen.DyPostMention{}
+			if err := protojson.Unmarshal(payload, event); err != nil {
+				continue
+			}
+			key := event.GetPostId()
+			if key == "" {
+				continue
+			}
+			if _, exists := seen[key]; exists {
+				continue
+			}
+			seen[key] = time.Now()
+			prunePostSeen(seen, 10*time.Minute)
+			if err := stream.Send(event); err != nil {
+				return err
+			}
+		}
+	}
+}
+
+// emitMissedPostMentions reads only the reconnect gap; it is never run in a
+// polling loop.
+func (s *userPostServer) emitMissedPostMentions(ctx context.Context, stream gen.DyUserPostService_StreamPostMentionsServer, accountID uuid.UUID, since time.Time, seen map[string]time.Time) error {
 	accounts, ok := module.Get[ports.Accounts](s.h.ports, ports.PortAccounts)
 	if !ok || accounts == nil {
 		return status.Error(codes.FailedPrecondition, "account resolution is unavailable")
@@ -56,70 +94,78 @@ func (s *userPostServer) StreamPostMentions(request *gen.DyStreamPostMentionsReq
 	if accountName == "" {
 		return status.Error(codes.FailedPrecondition, "account name is unavailable")
 	}
-
-	since := time.Now().UTC()
-	if ts := request.GetSince(); ts != nil && !ts.AsTime().IsZero() {
-		since = ts.AsTime().UTC()
+	rows, err := s.loadPostMentionsSince(ctx, accountID, accountName, since)
+	if err != nil {
+		return err
 	}
-	seen := map[string]time.Time{}
-	interval := s.pollInterval
-	if interval <= 0 {
-		interval = postMentionPollDefault
+	for i := range rows {
+		row := rows[i]
+		if !containsUUID(s.h.mentionedAccountIDs(ctx, &row), accountID) {
+			continue
+		}
+		key := row.ID.String()
+		if _, exists := seen[key]; exists {
+			continue
+		}
+		seen[key] = time.Now()
+		if err := stream.Send(postMentionFromEntity(&row)); err != nil {
+			return err
+		}
 	}
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
+	return nil
+}
 
-	for {
-		rows, pollErr := s.pollPostMentions(ctx, accountID, accountName, since)
-		if pollErr != nil {
-			return pollErr
+// publishPostMentions fans a newly published post out to live mention streams
+// of every mentioned account except the author.
+func (h *handler) publishPostMentions(ctx context.Context, ent *store.PostEntity) {
+	if h == nil || h.mentions == nil || ent == nil {
+		return
+	}
+	if ent.DraftedAt != nil || ent.PublishedAt == nil || ent.PublishedAt.After(time.Now().UTC()) {
+		return
+	}
+	mentioned := h.mentionedAccountIDs(ctx, ent)
+	if len(mentioned) == 0 {
+		return
+	}
+	event := postMentionFromEntity(ent)
+	author := event.GetAuthorAccountId()
+	payload, err := protojson.Marshal(event)
+	if err != nil {
+		h.log.Warn("posts: marshal mention event failed", "error", err)
+		return
+	}
+	for _, id := range mentioned {
+		if id == uuid.Nil || id.String() == author {
+			continue
 		}
-		for i := range rows {
-			row := rows[i]
-			eventTime := row.CreatedAt
-			if row.PublishedAt != nil {
-				eventTime = *row.PublishedAt
-			}
-			if eventTime.After(since) {
-				since = eventTime
-			}
-			mentioned := s.h.mentionedAccountIDs(ctx, &row)
-			if !containsUUID(mentioned, accountID) {
-				continue
-			}
-			key := row.ID.String()
-			if _, exists := seen[key]; exists {
-				continue
-			}
-			seen[key] = time.Now()
-			event := &gen.DyPostMention{
-				PostId:      key,
-				PublisherId: row.PublisherID.String(),
-				Title:       strings.TrimSpace(stringValue(row.Title)),
-				Description: strings.TrimSpace(stringValue(row.Description)),
-				Content:     strings.TrimSpace(stringValue(row.Content)),
-				CreatedAt:   timestamppb.New(eventTime.UTC()),
-			}
-			if row.AccountID != nil {
-				event.AuthorAccountId = row.AccountID.String()
-			}
-			if row.RepliedPostID != nil {
-				event.RepliedPostId = row.RepliedPostID.String()
-			}
-			if err := stream.Send(event); err != nil {
-				return err
-			}
-			prunePostSeen(seen, 10*time.Minute)
-		}
-		select {
-		case <-ctx.Done():
-			return nil
-		case <-ticker.C:
-		}
+		h.mentions.Publish(ctx, "post.mentions."+id.String(), payload)
 	}
 }
 
-func (s *userPostServer) pollPostMentions(ctx context.Context, accountID uuid.UUID, accountName string, since time.Time) ([]store.PostEntity, error) {
+func postMentionFromEntity(ent *store.PostEntity) *gen.DyPostMention {
+	eventTime := ent.CreatedAt
+	if ent.PublishedAt != nil {
+		eventTime = *ent.PublishedAt
+	}
+	event := &gen.DyPostMention{
+		PostId:      ent.ID.String(),
+		PublisherId: ent.PublisherID.String(),
+		Title:       strings.TrimSpace(stringValue(ent.Title)),
+		Description: strings.TrimSpace(stringValue(ent.Description)),
+		Content:     strings.TrimSpace(stringValue(ent.Content)),
+		CreatedAt:   timestamppb.New(eventTime.UTC()),
+	}
+	if ent.AccountID != nil {
+		event.AuthorAccountId = ent.AccountID.String()
+	}
+	if ent.RepliedPostID != nil {
+		event.RepliedPostId = ent.RepliedPostID.String()
+	}
+	return event
+}
+
+func (s *userPostServer) loadPostMentionsSince(ctx context.Context, accountID uuid.UUID, accountName string, since time.Time) ([]store.PostEntity, error) {
 	now := time.Now().UTC()
 	plainPattern := "%@" + accountName + "%"
 	prefixedPattern := "%@u/" + accountName + "%"
@@ -135,7 +181,7 @@ func (s *userPostServer) pollPostMentions(ctx context.Context, accountID uuid.UU
 			plainPattern, prefixedPattern, metaPattern,
 		).
 		Order("published_at ASC, id ASC").
-		Limit(postMentionPollBatch)
+		Limit(postMentionCatchupBatch)
 	var rows []store.PostEntity
 	if err := query.Find(&rows).Error; err != nil {
 		return nil, status.Error(codes.Internal, err.Error())

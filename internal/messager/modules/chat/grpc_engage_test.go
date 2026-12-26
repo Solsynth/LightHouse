@@ -17,6 +17,7 @@ import (
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
 )
 
 func openEngageTestDB(t *testing.T) *gorm.DB {
@@ -50,18 +51,85 @@ func (f *fakeChatMentionStream) Send(event *gen.DyChatMention) error {
 	return nil
 }
 
-func TestStreamChatMentionsEmitsMentionedMessages(t *testing.T) {
+func TestStreamChatMentionsPushesLiveEvents(t *testing.T) {
+	db := openEngageTestDB(t)
+	bot := uuid.New()
+	sender := uuid.New()
+	now := time.Now().UTC()
+	room := store.ChatRoomEntity{ID: uuid.New(), Name: stringPtr("Builders"), EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now}}
+	if err := db.Create(&room).Error; err != nil {
+		t.Fatal(err)
+	}
+	joined := now.Add(-time.Hour)
+	botMember := store.ChatMemberEntity{ID: uuid.New(), ChatRoomID: room.ID, AccountID: bot, JoinedAt: &joined, EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now}}
+	senderMember := store.ChatMemberEntity{ID: uuid.New(), ChatRoomID: room.ID, AccountID: sender, JoinedAt: &joined, EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now}}
+	for _, member := range []*store.ChatMemberEntity{&botMember, &senderMember} {
+		if err := db.Create(member).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	parentContent := "deploy?"
+	parent := store.ChatMessageEntity{
+		ID: uuid.New(), ChatRoomID: room.ID, SenderID: botMember.ID, Content: &parentContent,
+		EntityBase: store.EntityBase{CreatedAt: now.Add(-2 * time.Second), UpdatedAt: now.Add(-2 * time.Second)},
+	}
+	if err := db.Create(&parent).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	broker := eventstream.NewBroker(nil, slog.Default())
+	inst := &instance{db: db, st: store.New(db), log: slog.Default(), mentions: broker}
+	server := &userChatServer{db: db, chat: inst, mentions: broker}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream := &fakeChatMentionStream{ctx: ctx, events: make(chan *gen.DyChatMention, 4)}
+	done := make(chan error, 1)
+	go func() {
+		done <- server.StreamChatMentions(&gen.DyStreamChatMentionsRequest{AccountId: bot.String()}, stream)
+	}()
+	time.Sleep(30 * time.Millisecond) // let the stream subscribe on the local broker
+
+	// Replying to the bot's message resolves the bot as a mentioned member, so
+	// the send pipeline must publish a live mention event.
+	sent, err := server.SendChatMessage(ctx, &gen.DySendChatMessageRequest{
+		AccountId:        sender.String(),
+		RoomId:           room.ID.String(),
+		Content:          "on it",
+		RepliedMessageId: parent.ID.String(),
+	})
+	if err != nil {
+		t.Fatalf("SendChatMessage: %v", err)
+	}
+	select {
+	case event := <-stream.events:
+		if event.GetMessageId() != sent.GetMessageId() || event.GetRoomName() != "Builders" ||
+			event.GetSenderAccountId() != sender.String() || event.GetContent() != "on it" ||
+			event.GetRepliedMessageId() != parent.ID.String() || event.GetRepliedMessageContent() != parentContent {
+			t.Fatalf("unexpected mention event: %+v", event)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for live chat mention event")
+	}
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("stream did not stop after cancel")
+	}
+}
+
+func TestStreamChatMentionsCatchupSinceCursor(t *testing.T) {
 	db := openEngageTestDB(t)
 	bot := uuid.New()
 	sender := uuid.New()
 	now := time.Now().UTC()
 	room := store.ChatRoomEntity{ID: uuid.New(), Name: stringPtr("Builders"), EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now}}
 	leftRoom := store.ChatRoomEntity{ID: uuid.New(), Name: stringPtr("Old"), EntityBase: store.EntityBase{CreatedAt: now, UpdatedAt: now}}
-	if err := db.Create(&room).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := db.Create(&leftRoom).Error; err != nil {
-		t.Fatal(err)
+	for _, r := range []*store.ChatRoomEntity{&room, &leftRoom} {
+		if err := db.Create(r).Error; err != nil {
+			t.Fatal(err)
+		}
 	}
 	leftAt := now.Add(-time.Hour)
 	joined := now.Add(-time.Hour)
@@ -76,41 +144,31 @@ func TestStreamChatMentionsEmitsMentionedMessages(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	senderMember := members[1]
-	botMember := members[0]
-	parentContent := "deploy?"
-	parentID := uuid.New()
-	parent := store.ChatMessageEntity{
-		ID: parentID, ChatRoomID: room.ID, SenderID: senderMember.ID,
-		Content:    &parentContent,
-		EntityBase: store.EntityBase{CreatedAt: now.Add(-2 * time.Second), UpdatedAt: now.Add(-2 * time.Second)},
-	}
-	if err := db.Create(&parent).Error; err != nil {
-		t.Fatal(err)
-	}
-	content := "@bot can you check this?"
-	replyContent := "own message"
+	activeContent := "@bot can you check this?"
+	ownContent := "own message"
 	leftContent := "left room @bot"
-	activeID := uuid.New()
-	ownID := uuid.New()
-	leftID := uuid.New()
+	oldContent := "@bot before cursor"
 	msgTime := now.Add(-time.Second)
 	messages := []store.ChatMessageEntity{
 		{
-			ID: activeID, ChatRoomID: room.ID, SenderID: senderMember.ID, Content: &content,
-			MembersMentioned: store.ToJSON([]string{bot.String()}),
-			RepliedMessageID: &parentID,
-			EntityBase:       store.EntityBase{CreatedAt: msgTime, UpdatedAt: msgTime},
-		},
-		{
-			ID: ownID, ChatRoomID: room.ID, SenderID: botMember.ID, Content: &replyContent,
+			ID: uuid.New(), ChatRoomID: room.ID, SenderID: members[1].ID, Content: &activeContent,
 			MembersMentioned: store.ToJSON([]string{bot.String()}),
 			EntityBase:       store.EntityBase{CreatedAt: msgTime, UpdatedAt: msgTime},
 		},
 		{
-			ID: leftID, ChatRoomID: leftRoom.ID, SenderID: members[3].ID, Content: &leftContent,
+			ID: uuid.New(), ChatRoomID: room.ID, SenderID: members[0].ID, Content: &ownContent,
 			MembersMentioned: store.ToJSON([]string{bot.String()}),
 			EntityBase:       store.EntityBase{CreatedAt: msgTime, UpdatedAt: msgTime},
+		},
+		{
+			ID: uuid.New(), ChatRoomID: leftRoom.ID, SenderID: members[3].ID, Content: &leftContent,
+			MembersMentioned: store.ToJSON([]string{bot.String()}),
+			EntityBase:       store.EntityBase{CreatedAt: msgTime, UpdatedAt: msgTime},
+		},
+		{
+			ID: uuid.New(), ChatRoomID: room.ID, SenderID: members[1].ID, Content: &oldContent,
+			MembersMentioned: store.ToJSON([]string{bot.String()}),
+			EntityBase:       store.EntityBase{CreatedAt: now.Add(-time.Hour), UpdatedAt: now.Add(-time.Hour)},
 		},
 	}
 	for i := range messages {
@@ -119,16 +177,11 @@ func TestStreamChatMentionsEmitsMentionedMessages(t *testing.T) {
 		}
 	}
 
-	server := &userChatServer{db: db, pollInterval: 10 * time.Millisecond}
-	if rows, err := server.pollChatMentions(context.Background(), bot, nil, now.Add(-time.Minute)); err != nil {
-		t.Fatalf("pollChatMentions: %v", err)
-	} else if len(rows) != 1 || rows[0].MessageID != activeID {
-		t.Fatalf("pollChatMentions = %+v, want only active message %s", rows, activeID)
-	}
-
+	broker := eventstream.NewBroker(nil, slog.Default())
+	server := &userChatServer{db: db, mentions: broker}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	stream := &fakeChatMentionStream{ctx: ctx, events: make(chan *gen.DyChatMention, 4)}
+	stream := &fakeChatMentionStream{ctx: ctx, events: make(chan *gen.DyChatMention, 8)}
 	done := make(chan error, 1)
 	go func() {
 		done <- server.StreamChatMentions(&gen.DyStreamChatMentionsRequest{
@@ -138,16 +191,18 @@ func TestStreamChatMentionsEmitsMentionedMessages(t *testing.T) {
 	}()
 	select {
 	case event := <-stream.events:
-		if event.GetMessageId() != activeID.String() || event.GetRoomName() != "Builders" ||
-			event.GetSenderAccountId() != sender.String() || event.GetContent() != content ||
-			event.GetRepliedMessageId() != parentID.String() || event.GetRepliedMessageContent() != parentContent {
-			t.Fatalf("unexpected mention event: %+v", event)
+		if event.GetContent() != activeContent || event.GetRoomId() != room.ID.String() {
+			t.Fatalf("catch-up event = %+v, want only active-room mention", event)
 		}
 	case <-time.After(2 * time.Second):
-		t.Fatal("timed out waiting for chat mention event")
+		t.Fatal("timed out waiting for catch-up mention")
+	}
+	select {
+	case extra := <-stream.events:
+		t.Fatalf("unexpected extra catch-up event: %+v", extra)
+	case <-time.After(100 * time.Millisecond):
 	}
 	cancel()
-	_ = stream
 	select {
 	case <-done:
 	case <-time.After(time.Second):
@@ -208,7 +263,7 @@ func TestSendChatMessageUsesSendPipelineAndReplyID(t *testing.T) {
 		t.Fatalf("stored content = %v", stored.Content)
 	}
 	var mentioned []string
-	if err := jsonUnmarshal(stored.MembersMentioned, &mentioned); err != nil {
+	if err := json.Unmarshal(stored.MembersMentioned, &mentioned); err != nil {
 		t.Fatalf("unmarshal mentions: %v", err)
 	}
 	if len(mentioned) != 1 || mentioned[0] != sender.String() {
@@ -221,5 +276,3 @@ func TestSendChatMessageUsesSendPipelineAndReplyID(t *testing.T) {
 		t.Fatal("expected non-member send to fail")
 	}
 }
-
-func jsonUnmarshal(raw []byte, out any) error { return json.Unmarshal(raw, out) }

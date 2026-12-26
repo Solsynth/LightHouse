@@ -15,6 +15,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/perks"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
@@ -69,6 +70,8 @@ type instance struct {
 	realm gen.DyRealmServiceClient
 	mls   gen.DyMlsServiceClient
 	blade gen.WebSocketServiceClient
+
+	mentions *eventstream.Broker
 }
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
@@ -89,9 +92,10 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	i.notify, _ = module.Get[ports.Notify](host.Ports, ports.PortNotify)
 	i.realtime, _ = module.Get[ports.Realtime](host.Ports, ports.PortRealtime)
 	i.sphere, _ = module.Get[ports.Sphere](host.Ports, ports.PortSphere)
+	i.mentions = eventstream.NewBroker(host.Core.NATS, i.log)
 
 	if host.GRPC != nil {
-		gen.RegisterDyUserChatServiceServer(host.GRPC, &userChatServer{db: i.db, chat: i})
+		gen.RegisterDyUserChatServiceServer(host.GRPC, &userChatServer{db: i.db, chat: i, mentions: i.mentions})
 	}
 	i.registerChatRoutes(host.API)
 	i.registerRoomRoutes(host.API)

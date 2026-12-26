@@ -408,6 +408,9 @@ func (i *instance) existingClientMessage(ctx context.Context, entity *store.Chat
 func (i *instance) deliverMessage(ctx context.Context, room *store.ChatRoomEntity, sender *store.ChatMemberEntity, entity *store.ChatMessageEntity, event string, notify bool) {
 	message := i.messageModel(ctx, entity)
 	i.broadcast(ctx, room.ID, event, message)
+	if event == "messages.new" && sender != nil {
+		i.publishChatMentions(ctx, room, sender, entity)
+	}
 	if !notify {
 		return
 	}

@@ -3,7 +3,6 @@ package posts
 import (
 	"context"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -20,8 +19,7 @@ import (
 // caller's consent record in Persona, not by viewer visibility here.
 type userPostServer struct {
 	gen.UnimplementedDyUserPostServiceServer
-	h            *handler
-	pollInterval time.Duration
+	h *handler
 }
 
 const (
