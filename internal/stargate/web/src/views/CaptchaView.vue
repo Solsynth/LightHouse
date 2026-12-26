@@ -149,13 +149,6 @@ function resetChallenge() {
 
 <template>
   <div :class="embedded ? 'flex min-h-[160px] flex-col items-center justify-center' : ''">
-    <p
-      v-if="managed && targetWebsite && !embedded"
-      class="mb-4 w-full rounded-chip bg-primary/10 px-3.5 py-2.5 text-center text-xs text-primary"
-      role="status"
-    >
-      {{ t('captcha.continuingTo', { website: targetWebsite }) }}
-    </p>
     <template v-if="!embedded">
       <h1 class="title mt-2 text-2xl text-base-content">{{ t('captcha.title') }}</h1>
       <p class="voice mt-2">
@@ -170,7 +163,15 @@ function resetChallenge() {
       :provider="providerOverride"
       :api-key="apiKeyOverride"
       @verified="accept"
-    />
+    >
+      <p
+        v-if="managed && targetWebsite && !embedded"
+        class="w-full rounded-chip bg-primary/10 px-3.5 py-2.5 text-center text-xs text-primary"
+        role="status"
+      >
+        {{ t('captcha.continuingTo', { website: targetWebsite }) }}
+      </p>
+    </CaptchaWidget>
 
     <div v-if="verified && !embedded && !redirectUri" class="mt-4 space-y-3">
       <p class="note note-success">

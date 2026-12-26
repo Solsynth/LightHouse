@@ -394,6 +394,7 @@ defineExpose({ reset: render })
         {{ providerLabel(option.provider) }}
       </button>
     </div>
+    <slot />
     <div :class="framed ? 'well flex w-full justify-center px-4 py-5' : 'flex w-full justify-center'">
       <div class="flex min-h-[68px] w-full flex-col items-center justify-center gap-2">
         <ConfuseSpinner
