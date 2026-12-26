@@ -690,3 +690,89 @@ func TestMemoryStoreMarkUsedIsSingleUse(t *testing.T) {
 		t.Fatalf("expired jti MarkCaptchaUsed = %v, %v", third, err)
 	}
 }
+
+func TestRiskManagedWebsiteHandoffSetsFirstPartyCookie(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.Websites.CaptchaPageURL = "https://id.example/auth/captcha"
+	cfg.Websites.Domains = []config.WebsiteDomain{{Host: "src.example"}}
+	controller, err := New(cfg, nil, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+
+	rec := httptest.NewRecorder()
+	req := testRequest(http.MethodGet, WebsiteCaptchaCallbackPath+"?token="+url.QueryEscape(token)+"&redirect="+url.QueryEscape("/projects/1?tab=diff"))
+	req.Host = "src.example"
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusFound {
+		t.Fatalf("callback status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if got := rec.Header().Get("Location"); got != "/projects/1?tab=diff" {
+		t.Fatalf("callback Location = %q", got)
+	}
+	cookies := rec.Result().Cookies()
+	if len(cookies) != 1 || cookies[0].Name != "CaptchaToken" || cookies[0].Value != token {
+		t.Fatalf("callback cookies = %+v", cookies)
+	}
+	if !cookies[0].HttpOnly || cookies[0].Domain != "" {
+		t.Fatalf("callback cookie should be HttpOnly host-only: %+v", cookies[0])
+	}
+
+	// The browser follows back to src.example with the first-party cookie; the
+	// normal proof path consumes it and opens read grace.
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodGet, "/projects/1?tab=diff")
+	req.Host = "src.example"
+	req.AddCookie(cookies[0])
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("cookie request status = %d", rec.Code)
+	}
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodGet, "/projects/2")
+	req.Host = "src.example"
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("grace request status = %d", rec.Code)
+	}
+}
+
+func TestRiskManagedWebsiteHandoffRejectsBadInputs(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.Websites.CaptchaPageURL = "https://id.example/auth/captcha"
+	cfg.Websites.Domains = []config.WebsiteDomain{{Host: "src.example"}}
+	controller, err := New(cfg, nil, nil)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+
+	for _, tc := range []struct {
+		name   string
+		query  string
+		status int
+	}{
+		{"missing token", "redirect=%2Fok", http.StatusBadRequest},
+		{"open redirect", "token=" + url.QueryEscape(token) + "&redirect=" + url.QueryEscape("//evil.example/path"), http.StatusBadRequest},
+		{"backslash redirect", "token=" + url.QueryEscape(token) + "&redirect=" + url.QueryEscape("/\\evil.example"), http.StatusBadRequest},
+		{"bad token", "token=not-a-jwt&redirect=%2Fok", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := testRequest(http.MethodGet, WebsiteCaptchaCallbackPath+"?"+tc.query)
+			req.Host = "src.example"
+			router.ServeHTTP(rec, req)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d body = %s", rec.Code, tc.status, rec.Body.String())
+			}
+			if len(rec.Result().Cookies()) != 0 {
+				t.Fatalf("rejected callback set cookies: %+v", rec.Result().Cookies())
+			}
+		})
+	}
+}

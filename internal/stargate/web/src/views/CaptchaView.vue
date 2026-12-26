@@ -7,7 +7,7 @@ import CaptchaWidget from '@/components/CaptchaWidget.vue'
 import CopyButton from '@/components/CopyButton.vue'
 import { authApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import { setManagedCaptchaCookie } from '@/lib/captchaCookie'
+import { captchaCookieDomain, setManagedCaptchaCookie } from '@/lib/captchaCookie'
 import { isAllowedCaptchaRedirect, signInConfig } from '@/lib/signInTarget'
 
 const { t } = useI18n()
@@ -90,10 +90,27 @@ async function accept(token: string) {
           typeof verification.expires_in === 'number' && verification.expires_in > 0
             ? verification.expires_in
             : 600
-        setManagedCaptchaCookie(proof, expiresIn, redirectUri.value, config)
         const url = new URL(redirectUri.value, window.location.origin)
         url.searchParams.delete('captcha_tk')
-        window.location.assign(url.toString())
+        if (captchaCookieDomain(redirectUri.value, config)) {
+          setManagedCaptchaCookie(proof, expiresIn, redirectUri.value, config)
+          window.location.assign(url.toString())
+        } else if (url.protocol === 'http:' || url.protocol === 'https:') {
+          // Target outside the captcha deployment's cookie domain (for
+          // example src.solsynth.dev behind Blade): let the target's Blade
+          // handoff set a first-party CaptchaToken cookie, then return to the
+          // clean path without any token in the final URL.
+          const callback = new URL('/__blade/captcha/callback', url.origin)
+          callback.searchParams.set('token', proof)
+          callback.searchParams.set(
+            'redirect',
+            url.pathname + url.search + url.hash,
+          )
+          window.location.assign(callback.toString())
+        } else {
+          setManagedCaptchaCookie(proof, expiresIn, redirectUri.value, config)
+          window.location.assign(url.toString())
+        }
       } catch (caught) {
         error.value =
           caught instanceof StargateError

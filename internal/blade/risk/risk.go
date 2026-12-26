@@ -40,6 +40,11 @@ const (
 	// DefaultCaptchaCookieName is the cookie a browser client sets to deliver
 	// the captcha proof to the gateway without a custom header.
 	DefaultCaptchaCookieName = "CaptchaToken"
+
+	// WebsiteCaptchaCallbackPath is the Blade-reserved path on website hosts
+	// that turns a managed captcha proof into a first-party cookie for hosts
+	// outside the captcha page's cookie domain.
+	WebsiteCaptchaCallbackPath = "/__blade/captcha/callback"
 )
 
 type requestClass string
@@ -249,14 +254,18 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 	}
 
 	return func(ctx *gin.Context) {
+		rawHost := proxy.RequestHost(ctx.Request, c.trustedProxyHops)
+		website := c.isWebsiteHost(rawHost)
+		if website && ctx.Request.URL.Path == WebsiteCaptchaCallbackPath {
+			c.handleWebsiteCaptchaCallback(ctx, rawHost)
+			return
+		}
 		if isExemptRequest(ctx.Request) || c.isCaptchaPageRequest(ctx.Request) {
 			next(ctx)
 			return
 		}
 
 		clientIP := proxy.ResolveClientIP(ctx.Request, c.trustedProxyHops)
-		rawHost := proxy.RequestHost(ctx.Request, c.trustedProxyHops)
-		website := c.isWebsiteHost(rawHost)
 		// Website static assets, XHR and API subresources are not captcha
 		// gates: redirecting a JS/CSS request to the captcha page would break
 		// the page (and the captcha page's own assets). Protect document
@@ -310,6 +319,57 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 		}
 		next(ctx)
 	}
+}
+
+func (c *Controller) handleWebsiteCaptchaCallback(ctx *gin.Context, rawHost string) {
+	r := ctx.Request
+	clientIP := proxy.ResolveClientIP(r, c.trustedProxyHops)
+	token := strings.TrimSpace(r.URL.Query().Get("token"))
+	redirect := strings.TrimSpace(r.URL.Query().Get("redirect"))
+	ctx.Header("Cache-Control", "no-store")
+	if token == "" {
+		ctx.String(http.StatusBadRequest, "missing captcha token")
+		return
+	}
+	if !isSafeWebsiteRedirect(redirect) {
+		ctx.String(http.StatusBadRequest, "invalid redirect target")
+		return
+	}
+	claims, err := c.verifier.Verify(r.Context(), token)
+	if err != nil || !captchaIPMatches(claims.IP, clientIP) {
+		c.logger.Debug("Rejected website captcha handoff", "client", clientIP, "error", err)
+		ctx.String(http.StatusForbidden, "invalid captcha proof")
+		return
+	}
+	now := c.now()
+	maxAge := int(claims.ExpiresAt.Sub(now).Seconds())
+	if maxAge < 1 {
+		maxAge = 1
+	}
+	http.SetCookie(ctx.Writer, &http.Cookie{
+		Name:     c.cfg.CaptchaCookieName,
+		Value:    token,
+		Path:     "/",
+		Expires:  claims.ExpiresAt,
+		MaxAge:   maxAge,
+		HttpOnly: true,
+		Secure:   proxy.RequestScheme(r, c.trustedProxyHops) == "https",
+		SameSite: http.SameSiteLaxMode,
+	})
+	c.logger.Info("Managed captcha handoff set website cookie",
+		"client", clientIP, "host", config.NormalizeWebsiteHost(rawHost), "redirect", redirect)
+	ctx.Redirect(http.StatusFound, redirect)
+}
+
+func isSafeWebsiteRedirect(raw string) bool {
+	if raw == "" || !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") {
+		return false
+	}
+	if strings.ContainsAny(raw, "\\\r\n") {
+		return false
+	}
+	u, err := url.Parse(raw)
+	return err == nil && !u.IsAbs() && u.Host == ""
 }
 
 func (c *Controller) limitFor(class requestClass) bucketLimit {
