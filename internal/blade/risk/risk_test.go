@@ -88,14 +88,18 @@ func testConfig(jwksURL string) *config.Config {
 			"stargate": {Http: "http://stargate.invalid"},
 		},
 		RateLimit: config.RateLimitConfig{
-			Enabled:             true,
-			RequestsPerMinute:   1,
-			BurstAllowance:      0,
-			CaptchaGraceSeconds: 60,
-			CaptchaJWKSURL:      jwksURL,
-			CaptchaIssuer:       testIssuer,
-			CaptchaAudience:     testAudience,
-			CaptchaCookieName:   "CaptchaToken",
+			Enabled:                    true,
+			RequestsPerMinute:          1,
+			BurstAllowance:             0,
+			MutationRequestsPerMinute:  1,
+			MutationBurstAllowance:     0,
+			ChallengeRequestsPerMinute: 1,
+			ChallengeBurstAllowance:    0,
+			CaptchaGraceSeconds:        60,
+			CaptchaJWKSURL:             jwksURL,
+			CaptchaIssuer:              testIssuer,
+			CaptchaAudience:            testAudience,
+			CaptchaCookieName:          "CaptchaToken",
 		},
 	}
 }
@@ -343,6 +347,188 @@ func TestRiskRedisStoreSharesBucketAndGrace(t *testing.T) {
 	router2.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("shared grace status = %d body = %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRiskMutationBucketIsStricterAndReadGraceDoesNotBypassIt(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.RateLimit.RequestsPerMinute = 60
+	cfg.RateLimit.BurstAllowance = 5
+	cfg.RateLimit.MutationRequestsPerMinute = 1
+	cfg.RateLimit.MutationBurstAllowance = 0
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	// Reads have their own larger bucket and can burst well past writes.
+	for range 10 {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, testRequest(http.MethodGet, "/sphere/feed"))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("read status = %d, want 200", rec.Code)
+		}
+	}
+
+	// The first POST spends the single mutation token; the second challenges,
+	// even though reads are nowhere near their limit.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/sphere/posts"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("first POST status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/sphere/posts"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("second POST status = %d body = %s, want 423", rec.Code, rec.Body.String())
+	}
+	for _, method := range []string{http.MethodPut, http.MethodPatch, http.MethodDelete} {
+		// Each method shares the mutation bucket, so it stays challenged.
+		rec = httptest.NewRecorder()
+		router.ServeHTTP(rec, testRequest(method, "/sphere/posts/1"))
+		if rec.Code != http.StatusLocked {
+			t.Fatalf("%s status = %d, want 423", method, rec.Code)
+		}
+	}
+
+	// Solving the captcha with the read bucket is not enough to open a grace
+	// window for mutations: a fresh proof must reset the mutation bucket.
+	readToken := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec = httptest.NewRecorder()
+	req := testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, readToken)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("read with token status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/sphere/posts"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("POST during read grace status = %d, want 423", rec.Code)
+	}
+
+	// A fresh proof on the mutation request resets the mutation bucket and
+	// clears that request; the next mutation counts against the reset bucket.
+	mutationToken := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec = httptest.NewRecorder()
+	req = testRequest(http.MethodPost, "/sphere/posts")
+	req.Header.Set(HeaderCaptchaToken, mutationToken)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST with fresh token status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/sphere/posts"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST right after reset status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/sphere/posts"))
+	if rec.Code != http.StatusLocked {
+		t.Fatalf("POST after reset bucket status = %d, want 423", rec.Code)
+	}
+}
+
+func TestRiskChallengeOpenBucketAsksAfterTooManyOpens(t *testing.T) {
+	_, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.RateLimit.RequestsPerMinute = 60
+	cfg.RateLimit.MutationRequestsPerMinute = 60
+	cfg.RateLimit.ChallengeRequestsPerMinute = 1
+	cfg.RateLimit.ChallengeBurstAllowance = 0
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	// First challenge open passes, then every challenge-opening endpoint
+	// shares the exhausted bucket: main challenge, QR generate, sudo, and
+	// passkey assertion starts.
+	cases := []struct {
+		path string
+		want int
+	}{
+		{"/stargate/auth/challenge", http.StatusOK},
+		{"/stargate/auth/challenge", http.StatusLocked},
+		{"/passport/auth/qr/generate", http.StatusLocked},
+		{"/stargate/auth/sudo", http.StatusLocked},
+		{"/stargate/auth/passkey/start", http.StatusLocked},
+		{"/stargate/auth/challenge/ch-1/passkey/start", http.StatusLocked},
+	}
+	for _, tc := range cases {
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, testRequest(http.MethodPost, tc.path))
+		if rec.Code != tc.want {
+			t.Fatalf("POST %s status = %d body = %s, want %d", tc.path, rec.Code, rec.Body.String(), tc.want)
+		}
+	}
+}
+
+func TestRiskFactorCodeAlwaysRequiresFreshCaptchaProof(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.RateLimit.RequestsPerMinute = 60
+	cfg.RateLimit.MutationRequestsPerMinute = 60
+	cfg.RateLimit.ChallengeRequestsPerMinute = 60
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	factorCodePOST := func(path string, token string) int {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		req := testRequest(http.MethodPost, path)
+		if token != "" {
+			req.Header.Set(HeaderCaptchaToken, token)
+		}
+		router.ServeHTTP(rec, req)
+		return rec.Code
+	}
+
+	// Even with full buckets and a read grace window, requesting a factor code
+	// without a proof is challenged (including service aliases).
+	readToken := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	rec := httptest.NewRecorder()
+	req := testRequest(http.MethodGet, "/sphere/feed")
+	req.Header.Set(HeaderCaptchaToken, readToken)
+	router.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("read token status = %d", rec.Code)
+	}
+	for _, path := range []string{
+		"/stargate/auth/challenge/ch-1/factors/f-1",
+		"/passport/auth/challenge/ch-1/factors/f-1",
+		"/auth/challenge/ch-1/factors/f-1",
+	} {
+		if got := factorCodePOST(path, ""); got != http.StatusLocked {
+			t.Fatalf("factor code %s without token = %d, want 423", path, got)
+		}
+	}
+
+	// A fresh proof allows exactly one request; replaying it is challenged
+	// again even though the buckets are full.
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	if got := factorCodePOST("/stargate/auth/challenge/ch-1/factors/f-1", token); got != http.StatusOK {
+		t.Fatalf("factor code with fresh token = %d, want 200", got)
+	}
+	if got := factorCodePOST("/stargate/auth/challenge/ch-1/factors/f-1", token); got != http.StatusLocked {
+		t.Fatalf("factor code with replayed token = %d, want 423", got)
+	}
+
+	// A GET to the challenge itself is not a factor-code request and stays on
+	// the normal read path.
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodGet, "/stargate/auth/challenge/ch-1/factors"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET factors status = %d, want 200", rec.Code)
 	}
 }
 

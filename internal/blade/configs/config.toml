@@ -63,12 +63,18 @@ serviceNames = [
 coreServiceNames = ["drive", "sphere"]
 
 [rateLimit]
-# Edge risk control: per-client token bucket. When exhausted the gateway answers
+# Edge risk control: per-client token buckets. When exhausted the gateway answers
 # 423 with X-Captcha-Required: 1 and accepts a unified captcha proof token in
-# X-Captcha-Token (or the CaptchaToken cookie) to grant a grace window.
+# X-Captcha-Token (or the CaptchaToken cookie). Reads get a grace window;
+# mutations and auth-challenge opens use their own stricter buckets; factor code
+# requests always require a fresh proof.
 enabled = false
 requestsPerMinute = 120
 burstAllowance = 10
+mutationRequestsPerMinute = 20
+mutationBurstAllowance = 5
+challengeRequestsPerMinute = 4
+challengeBurstAllowance = 1
 captchaGraceSeconds = 300
 captchaCookieName = "CaptchaToken"
 # Empty captchaJwksUrl derives <services.stargate.http>/.well-known/jwks.

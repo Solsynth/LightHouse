@@ -87,11 +87,11 @@ type CacheConfig struct {
 	RedisURL   string `mapstructure:"redisUrl"`
 }
 
-// RateLimitConfig drives Blade's edge risk control: a per-client token bucket
-// that answers with 423 and asks for a captcha proof when exhausted. A valid
-// proof carries the fleet's unified captcha JWT (X-Captcha-Token header or the
-// CaptchaToken cookie) and buys a short grace window before the bucket applies
-// again.
+// RateLimitConfig drives Blade's edge risk control. Reads use the general
+// per-client token bucket; mutations, auth-challenge opens, and factor-code
+// requests have stricter policies. Exhausted buckets answer 423 and ask for a
+// captcha proof (unified captcha JWT in X-Captcha-Token or CaptchaToken
+// cookie). Factor-code requests always require a fresh proof.
 type RateLimitConfig struct {
 	Enabled             bool   `mapstructure:"enabled"`
 	RequestsPerMinute   int    `mapstructure:"requestsPerMinute"`
@@ -101,6 +101,14 @@ type RateLimitConfig struct {
 	CaptchaIssuer       string `mapstructure:"captchaIssuer"`
 	CaptchaAudience     string `mapstructure:"captchaAudience"`
 	CaptchaCookieName   string `mapstructure:"captchaCookieName"`
+	// MutationRequestsPerMinute and MutationBurstAllowance govern POST/PUT/
+	// PATCH/DELETE traffic, which is riskier than reads.
+	MutationRequestsPerMinute int `mapstructure:"mutationRequestsPerMinute"`
+	MutationBurstAllowance    int `mapstructure:"mutationBurstAllowance"`
+	// ChallengeRequestsPerMinute and ChallengeBurstAllowance govern endpoints
+	// that open an auth challenge (POST /auth/challenge, QR/passkey/sudo starts).
+	ChallengeRequestsPerMinute int `mapstructure:"challengeRequestsPerMinute"`
+	ChallengeBurstAllowance    int `mapstructure:"challengeBurstAllowance"`
 }
 
 // DiscoveryConfig enables Blade's Redis-backed, leased service registry.
@@ -218,6 +226,10 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("rateLimit.enabled", false)
 	viper.SetDefault("rateLimit.requestsPerMinute", 120)
 	viper.SetDefault("rateLimit.burstAllowance", 10)
+	viper.SetDefault("rateLimit.mutationRequestsPerMinute", 20)
+	viper.SetDefault("rateLimit.mutationBurstAllowance", 5)
+	viper.SetDefault("rateLimit.challengeRequestsPerMinute", 4)
+	viper.SetDefault("rateLimit.challengeBurstAllowance", 1)
 	viper.SetDefault("rateLimit.captchaGraceSeconds", 300)
 	viper.SetDefault("rateLimit.captchaJwksUrl", "")
 	viper.SetDefault("rateLimit.captchaIssuer", "")

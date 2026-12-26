@@ -344,8 +344,13 @@ Current implementation follows `DysonTokenAuthHandler` behavior:
 
 ### Edge Risk Control
 
-`[rateLimit]` enables a per-client token bucket in front of proxied traffic.
-When a client exceeds the bucket Blade answers `423 Locked` with:
+`[rateLimit]` enables per-client token buckets in front of proxied traffic:
+reads use the general bucket and get a grace window after a valid proof, while
+mutations (`POST`/`PUT`/`PATCH`/`DELETE`), auth-challenge opens
+(`POST /auth/challenge`, QR/passkey/sudo starts), and factor-code requests have
+stricter policies. Factor-code requests (`POST /auth/challenge/{id}/factors/{factorId}`)
+always require a fresh proof, even when the read grace window is active.
+When a client exceeds a bucket Blade answers `423 Locked` with:
 
 - `X-Captcha-Required: 1`
 - `X-Captcha-Header: X-Captcha-Token`
@@ -367,6 +372,10 @@ the surface that unblocks it.
 enabled = true
 requestsPerMinute = 120
 burstAllowance = 10
+mutationRequestsPerMinute = 20
+mutationBurstAllowance = 5
+challengeRequestsPerMinute = 4
+challengeBurstAllowance = 1
 captchaGraceSeconds = 300
 captchaCookieName = "CaptchaToken"
 captchaJwksUrl = "http://stargate:5000/.well-known/jwks"
@@ -374,8 +383,10 @@ captchaIssuer = "https://api.solian.app"
 captchaAudience = "https://solian.app"
 ```
 
-`requestsPerMinute` is the sustained refill and `burstAllowance` adds to the
-one-minute accumulated bucket capacity.
+Each `requestsPerMinute` field is the sustained refill and its `burstAllowance`
+adds to the one-minute accumulated bucket capacity. A fresh proof resets the
+current bucket, but only reads receive the time-based grace bypass; mutations
+and challenge opens keep counting against their stricter buckets.
 
 ## Request Flow
 

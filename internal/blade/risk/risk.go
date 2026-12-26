@@ -40,6 +40,34 @@ const (
 	DefaultCaptchaCookieName = "CaptchaToken"
 )
 
+type requestClass string
+
+const (
+	classRead      requestClass = "read"
+	classMutation  requestClass = "mutation"
+	classChallenge requestClass = "challenge"
+)
+
+type bucketLimit struct {
+	capacity    float64
+	refillPerMs float64
+	ttl         time.Duration
+}
+
+type requestPolicy struct {
+	class         requestClass
+	forcedCaptcha bool
+	reason        string
+}
+
+func newBucketLimit(requestsPerMinute, burstAllowance int) bucketLimit {
+	capacity := float64(requestsPerMinute + burstAllowance)
+	refillPerSecond := float64(requestsPerMinute) / 60.0
+	refillPerMs := refillPerSecond / 1000.0
+	ttl := time.Duration(math.Ceil(capacity/refillPerSecond)+60) * time.Second
+	return bucketLimit{capacity: capacity, refillPerMs: refillPerMs, ttl: ttl}
+}
+
 var (
 	// ErrDisabled is returned when rateLimit.enabled is false.
 	ErrDisabled = errors.New("risk control is disabled")
@@ -100,10 +128,8 @@ type Controller struct {
 	httpClient       *http.Client
 	enabled          bool
 
-	capacity    float64
-	refillPerMs float64
-	bucketTTL   time.Duration
-	graceTTL    time.Duration
+	limits   map[requestClass]bucketLimit
+	graceTTL time.Duration
 }
 
 // New builds risk control from the gateway configuration. It returns
@@ -123,12 +149,18 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 	if rl.BurstAllowance < 0 {
 		return nil, errors.New("rateLimit.burstAllowance must not be negative")
 	}
-	// A full minute's quota plus the configured burst lets a normal client
-	// load a page with many parallel requests before the sustained rate bites.
-	capacity := float64(rl.RequestsPerMinute + rl.BurstAllowance)
-	refillPerSecond := float64(rl.RequestsPerMinute) / 60.0
-	refillPerMs := refillPerSecond / 1000.0
-	bucketTTL := time.Duration(math.Ceil(capacity/refillPerSecond)+60) * time.Second
+	if rl.MutationRequestsPerMinute <= 0 {
+		return nil, errors.New("rateLimit.mutationRequestsPerMinute must be greater than zero")
+	}
+	if rl.MutationBurstAllowance < 0 {
+		return nil, errors.New("rateLimit.mutationBurstAllowance must not be negative")
+	}
+	if rl.ChallengeRequestsPerMinute <= 0 {
+		return nil, errors.New("rateLimit.challengeRequestsPerMinute must be greater than zero")
+	}
+	if rl.ChallengeBurstAllowance < 0 {
+		return nil, errors.New("rateLimit.challengeBurstAllowance must not be negative")
+	}
 	graceSeconds := rl.CaptchaGraceSeconds
 	if graceSeconds <= 0 {
 		graceSeconds = 300
@@ -158,10 +190,12 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 		logger:           logger,
 		now:              func() time.Time { return time.Now().UTC() },
 		enabled:          true,
-		capacity:         capacity,
-		refillPerMs:      refillPerMs,
-		bucketTTL:        bucketTTL,
-		graceTTL:         time.Duration(graceSeconds) * time.Second,
+		limits: map[requestClass]bucketLimit{
+			classRead:      newBucketLimit(rl.RequestsPerMinute, rl.BurstAllowance),
+			classMutation:  newBucketLimit(rl.MutationRequestsPerMinute, rl.MutationBurstAllowance),
+			classChallenge: newBucketLimit(rl.ChallengeRequestsPerMinute, rl.ChallengeBurstAllowance),
+		},
+		graceTTL: time.Duration(graceSeconds) * time.Second,
 	}
 	if redisClient != nil {
 		c.store = NewRedisStore(redisClient)
@@ -182,7 +216,9 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 func (c *Controller) Enabled() bool { return c != nil && c.enabled }
 
 // Handler wraps the gateway route handler with risk control. Exempt routes pass
-// through unchanged.
+// through unchanged. Reads use the general bucket plus its grace window;
+// mutations and auth-challenge opens use their own stricter buckets; factor
+// code requests always require a fresh proof.
 func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 	if !c.Enabled() {
 		return next
@@ -195,70 +231,115 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 		}
 
 		clientIP := proxy.ResolveClientIP(ctx.Request, c.trustedProxyHops)
-		key := clientIP
 		now := c.now()
 		reqCtx := ctx.Request.Context()
+		policy := classifyRiskRequest(ctx.Request)
+		token := captchaTokenFromRequest(ctx.Request, c.cfg.CaptchaCookieName)
 
-		inGrace, err := c.store.InGrace(reqCtx, key, now)
-		if err != nil {
-			c.logger.Warn("Risk control grace lookup failed; failing open", "error", err)
-			next(ctx)
+		if policy.forcedCaptcha {
+			if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, now) {
+				next(ctx)
+				return
+			}
+			c.challenge(ctx, clientIP, policy.reason)
 			return
 		}
-		if inGrace {
-			next(ctx)
-			return
-		}
 
-		if token := captchaTokenFromRequest(ctx.Request, c.cfg.CaptchaCookieName); token != "" {
-			claims, verifyErr := c.verifier.Verify(reqCtx, token)
-			if verifyErr == nil && captchaIPMatches(claims.IP, clientIP) {
-				ttl := claims.ExpiresAt.Sub(now)
-				if ttl < time.Second {
-					ttl = time.Second
-				}
-				fresh, markErr := c.store.MarkCaptchaUsed(reqCtx, claims.ID, ttl, now)
-				if markErr != nil {
-					c.logger.Warn("Risk control failed to mark captcha token consumed; failing open", "error", markErr)
-					fresh = true
-				}
-				if fresh {
-					if err := c.store.GrantGrace(reqCtx, key, c.graceTTL, now); err != nil {
-						c.logger.Warn("Risk control failed to grant grace", "error", err)
-					}
-					if err := c.store.ResetBucket(reqCtx, key); err != nil {
-						c.logger.Warn("Risk control failed to reset bucket", "error", err)
-					}
-					c.logger.Info("Captcha proof accepted; granting grace",
-						"client", clientIP, "provider", claims.Provider, "kind", claims.Kind,
-						"graceSeconds", int(c.graceTTL.Seconds()))
-					next(ctx)
-					return
-				}
-			} else if verifyErr != nil {
-				c.logger.Debug("Rejected captcha proof token", "client", clientIP, "error", verifyErr)
+		if policy.class == classRead {
+			inGrace, err := c.store.InGrace(reqCtx, clientIP, now)
+			if err != nil {
+				c.logger.Warn("Risk control grace lookup failed; failing open", "error", err)
+				next(ctx)
+				return
+			}
+			if inGrace {
+				next(ctx)
+				return
 			}
 		}
 
-		allowed, err := c.store.Take(reqCtx, key, c.capacity, c.refillPerMs, c.bucketTTL, now)
+		if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, now) {
+			next(ctx)
+			return
+		}
+
+		limit := c.limitFor(policy.class)
+		allowed, err := c.store.Take(reqCtx, bucketKeyFor(clientIP, policy.class), limit.capacity, limit.refillPerMs, limit.ttl, now)
 		if err != nil {
 			c.logger.Warn("Risk control bucket lookup failed; failing open", "error", err)
 			next(ctx)
 			return
 		}
 		if !allowed {
-			c.challenge(ctx, clientIP)
+			c.challenge(ctx, clientIP, policy.reason)
 			return
 		}
 		next(ctx)
 	}
 }
 
-func (c *Controller) challenge(ctx *gin.Context, clientIP string) {
+func (c *Controller) limitFor(class requestClass) bucketLimit {
+	if limit, ok := c.limits[class]; ok {
+		return limit
+	}
+	return c.limits[classRead]
+}
+
+func bucketKeyFor(clientIP string, class requestClass) string {
+	if class == classRead {
+		// Keep the established read-bucket key shape for rolling upgrades.
+		return clientIP
+	}
+	return clientIP + "|" + string(class)
+}
+
+func (c *Controller) acceptCaptchaProof(
+	reqCtx context.Context,
+	clientIP, token string,
+	policy requestPolicy,
+	now time.Time,
+) bool {
+	claims, verifyErr := c.verifier.Verify(reqCtx, token)
+	if verifyErr != nil {
+		c.logger.Debug("Rejected captcha proof token", "client", clientIP, "error", verifyErr)
+		return false
+	}
+	if !captchaIPMatches(claims.IP, clientIP) {
+		c.logger.Debug("Rejected captcha proof token", "client", clientIP, "error", "IP mismatch")
+		return false
+	}
+	ttl := claims.ExpiresAt.Sub(now)
+	if ttl < time.Second {
+		ttl = time.Second
+	}
+	fresh, markErr := c.store.MarkCaptchaUsed(reqCtx, claims.ID, ttl, now)
+	if markErr != nil {
+		c.logger.Warn("Risk control failed to mark captcha token consumed; failing open", "error", markErr)
+		fresh = true
+	}
+	if !fresh {
+		return false
+	}
+	if err := c.store.ResetBucket(reqCtx, bucketKeyFor(clientIP, policy.class)); err != nil {
+		c.logger.Warn("Risk control failed to reset bucket", "error", err)
+	}
+	if err := c.store.GrantGrace(reqCtx, clientIP, c.graceTTL, now); err != nil {
+		c.logger.Warn("Risk control failed to grant grace", "error", err)
+	}
+	c.logger.Info("Captcha proof accepted; granting grace",
+		"client", clientIP, "provider", claims.Provider, "kind", claims.Kind,
+		"policy", policy.class, "reason", policy.reason,
+		"graceSeconds", int(c.graceTTL.Seconds()))
+	return true
+}
+
+func (c *Controller) challenge(ctx *gin.Context, clientIP, reason string) {
 	ctx.Header(HeaderCaptchaRequired, "1")
 	ctx.Header(HeaderCaptchaHeader, HeaderCaptchaToken)
 	ctx.Header("Cache-Control", "no-store")
-	c.logger.Debug("Risk control challenged request", "client", clientIP, "path", ctx.Request.URL.Path)
+	c.logger.Debug("Risk control challenged request",
+		"client", clientIP, "path", ctx.Request.URL.Path,
+		"method", ctx.Request.Method, "reason", reason)
 	apiErr := errs.New(
 		CodeCaptchaRequired,
 		"Additional verification is required. Complete a captcha and retry with the X-Captcha-Token header.",
@@ -292,6 +373,77 @@ func captchaIPMatches(claimed, actual string) bool {
 	claimedIP := net.ParseIP(claimed)
 	actualIP := net.ParseIP(actual)
 	return claimedIP != nil && actualIP != nil && claimedIP.Equal(actualIP)
+}
+
+// classifyRiskRequest picks the strictest applicable policy for a request.
+// Auth paths can be reached as /<service>/auth/... through Blade or /auth/...
+// when mounted at the edge.
+func classifyRiskRequest(r *http.Request) requestPolicy {
+	auth := authSubpath(r.URL.Path)
+	if isFactorCodeRequest(r.Method, auth) {
+		return requestPolicy{
+			class:         classMutation,
+			forcedCaptcha: true,
+			reason:        "factor_code",
+		}
+	}
+	if isChallengeOpenRequest(r.Method, auth) {
+		return requestPolicy{class: classChallenge, reason: "challenge_open"}
+	}
+	if isMutatingMethod(r.Method) {
+		return requestPolicy{class: classMutation, reason: "mutation"}
+	}
+	return requestPolicy{class: classRead, reason: "read"}
+}
+
+func authSubpath(path string) []string {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
+	if len(parts) >= 2 && parts[1] == "auth" {
+		return parts[2:]
+	}
+	if len(parts) >= 1 && parts[0] == "auth" {
+		return parts[1:]
+	}
+	return nil
+}
+
+// isFactorCodeRequest matches POST /auth/challenge/{id}/factors/{factorId},
+// the endpoint that sends email/SMS factor codes and other side effects.
+func isFactorCodeRequest(method string, auth []string) bool {
+	if method != http.MethodPost || len(auth) != 4 {
+		return false
+	}
+	return auth[0] == "challenge" && auth[1] != "" &&
+		auth[2] == "factors" && auth[3] != ""
+}
+
+// isChallengeOpenRequest matches the endpoints that create an auth challenge:
+// the main challenge, QR login, passkey assertion starts, and sudo challenges.
+func isChallengeOpenRequest(method string, auth []string) bool {
+	if method != http.MethodPost || len(auth) == 0 {
+		return false
+	}
+	switch {
+	case len(auth) == 1 && auth[0] == "challenge":
+		return true
+	case len(auth) == 1 && auth[0] == "sudo":
+		return true
+	case len(auth) == 2 && auth[0] == "qr" && auth[1] == "generate":
+		return true
+	case len(auth) == 2 && auth[0] == "passkey" && auth[1] == "start":
+		return true
+	case len(auth) == 4 && auth[0] == "challenge" && auth[2] == "passkey" && auth[3] == "start":
+		return true
+	}
+	return false
+}
+
+func isMutatingMethod(method string) bool {
+	switch method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+		return true
+	}
+	return false
 }
 
 // isExemptRequest keeps public/status and captcha-solving routes outside the

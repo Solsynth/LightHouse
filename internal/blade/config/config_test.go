@@ -44,6 +44,10 @@ func TestLoadConfig_RateLimit(t *testing.T) {
 enabled = true
 requestsPerMinute = 60
 burstAllowance = 5
+mutationRequestsPerMinute = 12
+mutationBurstAllowance = 3
+challengeRequestsPerMinute = 2
+challengeBurstAllowance = 1
 captchaGraceSeconds = 120
 captchaJwksUrl = "http://stargate:5000/.well-known/jwks"
 captchaIssuer = "https://api.example"
@@ -59,10 +63,34 @@ captchaAudience = "https://app.example"
 	}
 	rl := cfg.RateLimit
 	if !rl.Enabled || rl.RequestsPerMinute != 60 || rl.BurstAllowance != 5 ||
+		rl.MutationRequestsPerMinute != 12 || rl.MutationBurstAllowance != 3 ||
+		rl.ChallengeRequestsPerMinute != 2 || rl.ChallengeBurstAllowance != 1 ||
 		rl.CaptchaGraceSeconds != 120 || rl.CaptchaCookieName != "CaptchaToken" ||
 		rl.CaptchaJWKSURL != "http://stargate:5000/.well-known/jwks" ||
 		rl.CaptchaIssuer != "https://api.example" || rl.CaptchaAudience != "https://app.example" {
 		t.Fatalf("rate limit config = %+v", rl)
+	}
+}
+
+func TestLoadConfig_RateLimitDefaults(t *testing.T) {
+	toml := `
+[rateLimit]
+enabled = true
+`
+	path := filepath.Join(t.TempDir(), "rate-defaults.toml")
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	rl := cfg.RateLimit
+	if rl.RequestsPerMinute != 120 || rl.BurstAllowance != 10 ||
+		rl.MutationRequestsPerMinute != 20 || rl.MutationBurstAllowance != 5 ||
+		rl.ChallengeRequestsPerMinute != 4 || rl.ChallengeBurstAllowance != 1 ||
+		rl.CaptchaGraceSeconds != 300 || rl.CaptchaCookieName != "CaptchaToken" {
+		t.Fatalf("rate limit defaults = %+v", rl)
 	}
 }
 
