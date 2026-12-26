@@ -26,7 +26,9 @@ import (
 )
 
 const (
-	postMentionPollDefault = time.Second
+	// postMentionPollDefault balances mention latency against database load:
+	// each stream runs one indexed query per tick.
+	postMentionPollDefault = 2 * time.Second
 	postMentionPollBatch   = 100
 )
 

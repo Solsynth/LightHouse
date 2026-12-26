@@ -18,7 +18,9 @@ import (
 )
 
 const (
-	chatMentionPollDefault = time.Second
+	// chatMentionPollDefault balances mention latency against database load:
+	// each stream runs one lightweight indexed query per tick.
+	chatMentionPollDefault = 2 * time.Second
 	chatMentionPollBatch   = 100
 )
 
