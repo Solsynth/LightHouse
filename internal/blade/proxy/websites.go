@@ -40,12 +40,12 @@ func (p *Proxy) handleWebsite(c *gin.Context, site config.WebsiteDomain) {
 		route = config.WebsiteRoute{Path: "/", Prefix: true}
 	}
 
+	// A route destination wins over the domain default as a whole: a route
+	// naming a Service must not inherit the domain's Upstream URI.
 	upstream := strings.TrimSpace(route.Upstream)
 	service := strings.TrimSpace(route.Service)
-	if upstream == "" {
+	if upstream == "" && service == "" {
 		upstream = strings.TrimSpace(site.Upstream)
-	}
-	if service == "" {
 		service = strings.TrimSpace(site.Service)
 	}
 

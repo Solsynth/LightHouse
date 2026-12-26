@@ -104,13 +104,22 @@ func TestWebsiteRoutesSupportPrefixRewriteAndExternalUpstream(t *testing.T) {
 	}))
 	defer site.Close()
 
+	var gotStargatePath string
+	stargate := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotStargatePath = r.URL.Path
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer stargate.Close()
+
 	p := &Proxy{
+		serviceURLs: map[string]string{"stargate": stargate.URL},
 		websites: map[string]config.WebsiteDomain{
 			"docs.example.com": {
 				Host:     "docs.example.com",
 				Upstream: site.URL,
 				Routes: []config.WebsiteRoute{
 					{Path: "/help", Prefix: true, Target: "/", Upstream: docs.URL},
+					{Path: "/status", Prefix: true, Service: "stargate"},
 				},
 			},
 			"only-routes.example": {
@@ -140,6 +149,14 @@ func TestWebsiteRoutesSupportPrefixRewriteAndExternalUpstream(t *testing.T) {
 	}
 	if gotSitePath != "/" {
 		t.Fatalf("site upstream path = %q, want /", gotSitePath)
+	}
+
+	// A route naming a Service overrides the domain's Upstream instead of
+	// inheriting both destinations at once.
+	rec = &closeNotifyRecorder{ResponseRecorder: httptest.NewRecorder()}
+	r.ServeHTTP(rec, websiteTestRequest("docs.example.com", "/status/health"))
+	if rec.Code != http.StatusOK || gotStargatePath != "/status/health" {
+		t.Fatalf("service route status = %d path = %q, want 200 /status/health", rec.Code, gotStargatePath)
 	}
 
 	// A path outside a route falls back to the domain's default upstream.
