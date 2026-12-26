@@ -581,5 +581,13 @@ func isExemptRequest(r *http.Request) bool {
 	if len(parts) >= 2 && parts[0] == "auth" && parts[1] == "captcha" {
 		return true
 	}
+	// The hosted captcha page reads /auth/sign-in/config to validate its
+	// managed redirect target; it must work while the client is challenged.
+	if len(parts) >= 4 && parts[1] == "auth" && parts[2] == "sign-in" && parts[3] == "config" {
+		return true
+	}
+	if len(parts) >= 3 && parts[0] == "auth" && parts[1] == "sign-in" && parts[2] == "config" {
+		return true
+	}
 	return false
 }
