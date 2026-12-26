@@ -9,14 +9,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
 	"log/slog"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-	"github.com/gin-gonic/gin"
-	"github.com/google/uuid"
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/stargate/actionlog"
@@ -123,6 +123,16 @@ func (d Deps) oidcLogin(c *gin.Context) {
 	if !providerAvailable(provider, d) {
 		c.JSON(http.StatusServiceUnavailable, errs.New("OIDC_PROVIDER_UNAVAILABLE", "The requested OIDC provider is not configured.", http.StatusServiceUnavailable))
 		return
+	}
+	// A GitHub connect flow may ask for connector scopes (for example repo);
+	// plain login keeps the default user:email scope. This reuses the GitHub
+	// OAuth app Stargate already owns for social login.
+	if flow != "login" {
+		if scoped, ok := svc.(interface{ setRequestedScopes([]string) }); ok {
+			if scopes := parseRequestedScopes(c.Query("scopes") + " " + c.Query("scope")); len(scopes) > 0 {
+				scoped.setRequestedScopes(scopes)
+			}
+		}
 	}
 	// Bangumi is a data-source grant, not a login identity: it has no email
 	// and no registration path. Only the authenticated connect flow may use it.

@@ -376,6 +376,9 @@ apple = { clientId = "", teamId = "", keyId = "", privateKeyPath = "Keys/Solarpa
 microsoft = { clientId = "", clientSecret = "", discoveryEndpoint = "" }
 steam = { apiKey = "" }
 discord = { clientId = "", clientSecret = "" }
+# GitHub also backs the authenticated connect flow used by connector consumers
+# (for example Persona's GitHub connector): flow=connect may request extra
+# scopes such as repo with this same OAuth app. Plain login stays user:email.
 github = { clientId = "", clientSecret = "" }
 afdian = { clientId = "", clientSecret = "" }
 twitter = { clientId = "", clientSecret = "" }

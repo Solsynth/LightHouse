@@ -50,8 +50,12 @@ type userInfo struct {
 	PreferredUsername string
 	ProfilePictureUrl string
 	Provider          string
-	RefreshToken      string
-	AccessToken       string
+	// Scope is the provider-granted OAuth scope list returned by the token
+	// endpoint, stored in connection metadata for services that need to know
+	// whether a connection carries the scopes a connector requires.
+	Scope        string
+	RefreshToken string
+	AccessToken  string
 	// TokenExpiresAt is when the provider's access token stops working. Zero
 	// means the provider did not say; Stargate then treats the token as
 	// non-expiring and leaves refresh to a later explicit call.
@@ -83,6 +87,9 @@ func (u *userInfo) toMetadata() map[string]any {
 	}
 	if u.ProfilePictureUrl != "" {
 		meta["profile_picture_url"] = u.ProfilePictureUrl
+	}
+	if strings.TrimSpace(u.Scope) != "" {
+		meta["scope"] = strings.TrimSpace(u.Scope)
 	}
 	if !u.TokenExpiresAt.IsZero() {
 		meta["token_expires_at"] = u.TokenExpiresAt.UTC().Format(time.RFC3339)
@@ -259,6 +266,7 @@ type tokenResponse struct {
 	ExpiresIn    int    `json:"expires_in"`
 	RefreshToken string `json:"refresh_token"`
 	IdToken      string `json:"id_token"`
+	Scope        string `json:"scope"`
 }
 
 // exchangeCodeForTokens mirrors OidcService.ExchangeCodeForTokensAsync with

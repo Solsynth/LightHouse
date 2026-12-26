@@ -22,18 +22,65 @@ import (
 
 // --- GitHub ---
 
-type githubProvider struct{ base *baseProvider }
+type githubProvider struct {
+	base   *baseProvider
+	scopes []string
+}
 
 func (p *githubProvider) name() string { return p.base.name }
 
+// setRequestedScopes lets the authenticated connect flow request the extra
+// GitHub scopes a connector needs (for example repo) with the same OAuth app
+// that is already registered for login. Plain login keeps user:email.
+func (p *githubProvider) setRequestedScopes(scopes []string) {
+	p.scopes = append([]string(nil), scopes...)
+}
+
 func (p *githubProvider) authorizationURL(ctx context.Context, state, nonce string) (string, error) {
+	scope := strings.Join(p.scopes, " ")
+	if strings.TrimSpace(scope) == "" {
+		scope = "user:email"
+	}
 	q := url.Values{}
 	q.Set("client_id", p.base.cfg.ClientId)
 	q.Set("redirect_uri", p.base.cfg.RedirectUri)
-	q.Set("scope", "user:email")
+	q.Set("scope", scope)
 	q.Set("state", state)
 	// The C# omits response_type (GitHub OAuth implies code).
 	return "https://github.com/login/oauth/authorize?" + q.Encode(), nil
+}
+
+// parseRequestedScopes normalizes a connect-flow scopes parameter into GitHub's
+// space-delimited scope list. Unknown characters are dropped rather than
+// forwarded; an empty result keeps the provider default.
+func parseRequestedScopes(raw string) []string {
+	fields := strings.FieldsFunc(raw, func(r rune) bool {
+		return r == ' ' || r == ',' || r == '\t' || r == '\n'
+	})
+	out := make([]string, 0, len(fields))
+	seen := map[string]bool{}
+	for _, field := range fields {
+		scope := strings.TrimSpace(field)
+		if scope == "" || seen[scope] || len(scope) > 64 {
+			continue
+		}
+		valid := true
+		for _, r := range scope {
+			if !(r >= 'a' && r <= 'z') && !(r >= 'A' && r <= 'Z') && !(r >= '0' && r <= '9') && r != ':' && r != '_' && r != '-' {
+				valid = false
+				break
+			}
+		}
+		if !valid {
+			continue
+		}
+		seen[scope] = true
+		out = append(out, scope)
+		if len(out) >= 20 {
+			break
+		}
+	}
+	return out
 }
 
 func (p *githubProvider) processCallback(ctx context.Context, data *callbackData) (*userInfo, error) {
@@ -50,6 +97,7 @@ func (p *githubProvider) processCallback(ctx context.Context, data *callbackData
 	}
 	userInfo.AccessToken = tokenResponse.AccessToken
 	userInfo.RefreshToken = tokenResponse.RefreshToken
+	userInfo.Scope = tokenResponse.Scope
 	return userInfo, nil
 }
 
