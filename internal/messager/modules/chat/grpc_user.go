@@ -19,7 +19,9 @@ import (
 // sources.
 type userChatServer struct {
 	gen.UnimplementedDyUserChatServiceServer
-	db *gorm.DB
+	db           *gorm.DB
+	chat         *instance
+	pollInterval time.Duration
 }
 
 const (

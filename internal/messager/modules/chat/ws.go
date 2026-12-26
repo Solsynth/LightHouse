@@ -202,6 +202,20 @@ func (i *instance) wsSendMessage(ctx context.Context, accountID string, data jso
 		i.wsError(ctx, accountID, "messages.send requires a valid chat_room_id.")
 		return
 	}
+	recorder := i.sendMessageSynthetic(ctx, accountID, roomID, data)
+
+	if recorder.Code >= http.StatusBadRequest {
+		i.log.Debug("chat: websocket send failed", "account_id", accountID, "room_id", roomID, "status", recorder.Code)
+		i.wsError(ctx, accountID, wsErrorMessage(recorder.Body.Bytes()))
+		return
+	}
+	i.pushToAccounts(ctx, []string{accountID}, "messages.delivered", json.RawMessage(recorder.Body.Bytes()))
+}
+
+// sendMessageSynthetic drives the HTTP send pipeline with a synthetic request
+// so both the websocket and fleet-gRPC paths validate, persist, broadcast and
+// fan out exactly like a REST send.
+func (i *instance) sendMessageSynthetic(ctx context.Context, accountID string, roomID uuid.UUID, data []byte) *httptest.ResponseRecorder {
 	recorder := httptest.NewRecorder()
 	request := httptest.NewRequest(http.MethodPost, "/api/chat/"+roomID.String()+"/messages", bytes.NewReader(data))
 	request = request.WithContext(ctx)
@@ -210,15 +224,8 @@ func (i *instance) wsSendMessage(ctx context.Context, accountID string, data jso
 	c.Request = request
 	c.Params = gin.Params{{Key: "id", Value: roomID.String()}}
 	c.Set(authn.ContextKeyUser, &gen.DyAccount{Id: accountID})
-
 	i.sendMessage(c)
-
-	if recorder.Code >= http.StatusBadRequest {
-		i.log.Debug("chat: websocket send failed", "account_id", accountID, "room_id", roomID, "status", recorder.Code)
-		i.wsError(ctx, accountID, wsErrorMessage(recorder.Body.Bytes()))
-		return
-	}
-	i.pushToAccounts(ctx, []string{accountID}, "messages.delivered", json.RawMessage(recorder.Body.Bytes()))
+	return recorder
 }
 
 // --- messages.read --------------------------------------------------------

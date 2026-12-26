@@ -11,9 +11,12 @@ option go_package = "src.solsynth.dev/sosys/lighthouse/shared/proto;proto";
 
 import "google/protobuf/timestamp.proto";
 
-// DyUserPostService lists published posts authored by an account.
+// DyUserPostService lists published posts authored by an account, streams
+// posts mentioning an account, and lets automated agents publish replies.
 service DyUserPostService {
   rpc ListUserPosts(DyListUserPostsRequest) returns (DyUserPostsResponse);
+  rpc StreamPostMentions(DyStreamPostMentionsRequest) returns (stream DyPostMention);
+  rpc CreateUserPost(DyCreateUserPostRequest) returns (DyCreateUserPostResponse);
 }
 
 message DyListUserPostsRequest {
@@ -33,10 +36,41 @@ message DyUserPostsResponse {
   repeated DyUserPost posts = 1;
 }
 
+message DyStreamPostMentionsRequest {
+  string account_id = 1;
+  google.protobuf.Timestamp since = 2;
+}
+
+message DyPostMention {
+  string post_id = 1;
+  string publisher_id = 2;
+  string author_account_id = 3;
+  string title = 4;
+  string description = 5;
+  string content = 6;
+  string replied_post_id = 7;
+  google.protobuf.Timestamp created_at = 8;
+}
+
+message DyCreateUserPostRequest {
+  string account_id = 1;
+  string content = 2;
+  string title = 3;
+  string replied_post_id = 4;
+  string publisher_name = 5;
+}
+
+message DyCreateUserPostResponse {
+  DyPostMention post = 1;
+}
+
 // DyUserChatService lists recent messages in rooms an account still belongs
-// to. Encrypted messages are skipped.
+// to and streams mentions for automated chat agents. Encrypted messages are
+// skipped by both mention streaming and plaintext sends.
 service DyUserChatService {
   rpc ListUserChatMessages(DyListUserChatMessagesRequest) returns (DyUserChatMessagesResponse);
+  rpc StreamChatMentions(DyStreamChatMentionsRequest) returns (stream DyChatMention);
+  rpc SendChatMessage(DySendChatMessageRequest) returns (DySendChatMessageResponse);
 }
 
 message DyListUserChatMessagesRequest {
@@ -55,6 +89,41 @@ message DyUserChatMessage {
 
 message DyUserChatMessagesResponse {
   repeated DyUserChatMessage messages = 1;
+}
+
+message DyStreamChatMentionsRequest {
+  string account_id = 1;
+  repeated string room_ids = 2;
+  google.protobuf.Timestamp since = 3;
+}
+
+message DyChatMention {
+  string message_id = 1;
+  string room_id = 2;
+  string room_name = 3;
+  string sender_account_id = 4;
+  string sender_name = 5;
+  string content = 6;
+  string replied_message_id = 7;
+  string replied_message_content = 8;
+  google.protobuf.Timestamp created_at = 9;
+}
+
+message DySendChatMessageRequest {
+  string account_id = 1;
+  string room_id = 2;
+  string content = 3;
+  string replied_message_id = 4;
+  string client_message_id = 5;
+}
+
+message DySendChatMessageResponse {
+  string message_id = 1;
+  string room_id = 2;
+  string sender_account_id = 3;
+  string content = 4;
+  string replied_message_id = 5;
+  google.protobuf.Timestamp created_at = 6;
 }
 
 // DyUserEmailService lists recent email headers in an account's mailboxes.

@@ -200,6 +200,278 @@ func (x *DyUserPostsResponse) GetPosts() []*DyUserPost {
 	return nil
 }
 
+type DyStreamPostMentionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Since         *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=since,proto3" json:"since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DyStreamPostMentionsRequest) Reset() {
+	*x = DyStreamPostMentionsRequest{}
+	mi := &file_persona_source_proto_msgTypes[3]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyStreamPostMentionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyStreamPostMentionsRequest) ProtoMessage() {}
+
+func (x *DyStreamPostMentionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[3]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyStreamPostMentionsRequest.ProtoReflect.Descriptor instead.
+func (*DyStreamPostMentionsRequest) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{3}
+}
+
+func (x *DyStreamPostMentionsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DyStreamPostMentionsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+type DyPostMention struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	PostId          string                 `protobuf:"bytes,1,opt,name=post_id,json=postId,proto3" json:"post_id,omitempty"`
+	PublisherId     string                 `protobuf:"bytes,2,opt,name=publisher_id,json=publisherId,proto3" json:"publisher_id,omitempty"`
+	AuthorAccountId string                 `protobuf:"bytes,3,opt,name=author_account_id,json=authorAccountId,proto3" json:"author_account_id,omitempty"`
+	Title           string                 `protobuf:"bytes,4,opt,name=title,proto3" json:"title,omitempty"`
+	Description     string                 `protobuf:"bytes,5,opt,name=description,proto3" json:"description,omitempty"`
+	Content         string                 `protobuf:"bytes,6,opt,name=content,proto3" json:"content,omitempty"`
+	RepliedPostId   string                 `protobuf:"bytes,7,opt,name=replied_post_id,json=repliedPostId,proto3" json:"replied_post_id,omitempty"`
+	CreatedAt       *timestamppb.Timestamp `protobuf:"bytes,8,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DyPostMention) Reset() {
+	*x = DyPostMention{}
+	mi := &file_persona_source_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyPostMention) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyPostMention) ProtoMessage() {}
+
+func (x *DyPostMention) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyPostMention.ProtoReflect.Descriptor instead.
+func (*DyPostMention) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *DyPostMention) GetPostId() string {
+	if x != nil {
+		return x.PostId
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetPublisherId() string {
+	if x != nil {
+		return x.PublisherId
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetAuthorAccountId() string {
+	if x != nil {
+		return x.AuthorAccountId
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetDescription() string {
+	if x != nil {
+		return x.Description
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetRepliedPostId() string {
+	if x != nil {
+		return x.RepliedPostId
+	}
+	return ""
+}
+
+func (x *DyPostMention) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type DyCreateUserPostRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	Content       string                 `protobuf:"bytes,2,opt,name=content,proto3" json:"content,omitempty"`
+	Title         string                 `protobuf:"bytes,3,opt,name=title,proto3" json:"title,omitempty"`
+	RepliedPostId string                 `protobuf:"bytes,4,opt,name=replied_post_id,json=repliedPostId,proto3" json:"replied_post_id,omitempty"`
+	PublisherName string                 `protobuf:"bytes,5,opt,name=publisher_name,json=publisherName,proto3" json:"publisher_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DyCreateUserPostRequest) Reset() {
+	*x = DyCreateUserPostRequest{}
+	mi := &file_persona_source_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyCreateUserPostRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyCreateUserPostRequest) ProtoMessage() {}
+
+func (x *DyCreateUserPostRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyCreateUserPostRequest.ProtoReflect.Descriptor instead.
+func (*DyCreateUserPostRequest) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *DyCreateUserPostRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DyCreateUserPostRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DyCreateUserPostRequest) GetTitle() string {
+	if x != nil {
+		return x.Title
+	}
+	return ""
+}
+
+func (x *DyCreateUserPostRequest) GetRepliedPostId() string {
+	if x != nil {
+		return x.RepliedPostId
+	}
+	return ""
+}
+
+func (x *DyCreateUserPostRequest) GetPublisherName() string {
+	if x != nil {
+		return x.PublisherName
+	}
+	return ""
+}
+
+type DyCreateUserPostResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Post          *DyPostMention         `protobuf:"bytes,1,opt,name=post,proto3" json:"post,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DyCreateUserPostResponse) Reset() {
+	*x = DyCreateUserPostResponse{}
+	mi := &file_persona_source_proto_msgTypes[6]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyCreateUserPostResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyCreateUserPostResponse) ProtoMessage() {}
+
+func (x *DyCreateUserPostResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[6]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyCreateUserPostResponse.ProtoReflect.Descriptor instead.
+func (*DyCreateUserPostResponse) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{6}
+}
+
+func (x *DyCreateUserPostResponse) GetPost() *DyPostMention {
+	if x != nil {
+		return x.Post
+	}
+	return nil
+}
+
 type DyListUserChatMessagesRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
@@ -210,7 +482,7 @@ type DyListUserChatMessagesRequest struct {
 
 func (x *DyListUserChatMessagesRequest) Reset() {
 	*x = DyListUserChatMessagesRequest{}
-	mi := &file_persona_source_proto_msgTypes[3]
+	mi := &file_persona_source_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -222,7 +494,7 @@ func (x *DyListUserChatMessagesRequest) String() string {
 func (*DyListUserChatMessagesRequest) ProtoMessage() {}
 
 func (x *DyListUserChatMessagesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[3]
+	mi := &file_persona_source_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -235,7 +507,7 @@ func (x *DyListUserChatMessagesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyListUserChatMessagesRequest.ProtoReflect.Descriptor instead.
 func (*DyListUserChatMessagesRequest) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{3}
+	return file_persona_source_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *DyListUserChatMessagesRequest) GetAccountId() string {
@@ -266,7 +538,7 @@ type DyUserChatMessage struct {
 
 func (x *DyUserChatMessage) Reset() {
 	*x = DyUserChatMessage{}
-	mi := &file_persona_source_proto_msgTypes[4]
+	mi := &file_persona_source_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -278,7 +550,7 @@ func (x *DyUserChatMessage) String() string {
 func (*DyUserChatMessage) ProtoMessage() {}
 
 func (x *DyUserChatMessage) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[4]
+	mi := &file_persona_source_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -291,7 +563,7 @@ func (x *DyUserChatMessage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyUserChatMessage.ProtoReflect.Descriptor instead.
 func (*DyUserChatMessage) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{4}
+	return file_persona_source_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *DyUserChatMessage) GetId() string {
@@ -345,7 +617,7 @@ type DyUserChatMessagesResponse struct {
 
 func (x *DyUserChatMessagesResponse) Reset() {
 	*x = DyUserChatMessagesResponse{}
-	mi := &file_persona_source_proto_msgTypes[5]
+	mi := &file_persona_source_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -357,7 +629,7 @@ func (x *DyUserChatMessagesResponse) String() string {
 func (*DyUserChatMessagesResponse) ProtoMessage() {}
 
 func (x *DyUserChatMessagesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[5]
+	mi := &file_persona_source_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -370,12 +642,340 @@ func (x *DyUserChatMessagesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyUserChatMessagesResponse.ProtoReflect.Descriptor instead.
 func (*DyUserChatMessagesResponse) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{5}
+	return file_persona_source_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *DyUserChatMessagesResponse) GetMessages() []*DyUserChatMessage {
 	if x != nil {
 		return x.Messages
+	}
+	return nil
+}
+
+type DyStreamChatMentionsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AccountId     string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	RoomIds       []string               `protobuf:"bytes,2,rep,name=room_ids,json=roomIds,proto3" json:"room_ids,omitempty"`
+	Since         *timestamppb.Timestamp `protobuf:"bytes,3,opt,name=since,proto3" json:"since,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DyStreamChatMentionsRequest) Reset() {
+	*x = DyStreamChatMentionsRequest{}
+	mi := &file_persona_source_proto_msgTypes[10]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyStreamChatMentionsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyStreamChatMentionsRequest) ProtoMessage() {}
+
+func (x *DyStreamChatMentionsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[10]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyStreamChatMentionsRequest.ProtoReflect.Descriptor instead.
+func (*DyStreamChatMentionsRequest) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{10}
+}
+
+func (x *DyStreamChatMentionsRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DyStreamChatMentionsRequest) GetRoomIds() []string {
+	if x != nil {
+		return x.RoomIds
+	}
+	return nil
+}
+
+func (x *DyStreamChatMentionsRequest) GetSince() *timestamppb.Timestamp {
+	if x != nil {
+		return x.Since
+	}
+	return nil
+}
+
+type DyChatMention struct {
+	state                 protoimpl.MessageState `protogen:"open.v1"`
+	MessageId             string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	RoomId                string                 `protobuf:"bytes,2,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	RoomName              string                 `protobuf:"bytes,3,opt,name=room_name,json=roomName,proto3" json:"room_name,omitempty"`
+	SenderAccountId       string                 `protobuf:"bytes,4,opt,name=sender_account_id,json=senderAccountId,proto3" json:"sender_account_id,omitempty"`
+	SenderName            string                 `protobuf:"bytes,5,opt,name=sender_name,json=senderName,proto3" json:"sender_name,omitempty"`
+	Content               string                 `protobuf:"bytes,6,opt,name=content,proto3" json:"content,omitempty"`
+	RepliedMessageId      string                 `protobuf:"bytes,7,opt,name=replied_message_id,json=repliedMessageId,proto3" json:"replied_message_id,omitempty"`
+	RepliedMessageContent string                 `protobuf:"bytes,8,opt,name=replied_message_content,json=repliedMessageContent,proto3" json:"replied_message_content,omitempty"`
+	CreatedAt             *timestamppb.Timestamp `protobuf:"bytes,9,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields         protoimpl.UnknownFields
+	sizeCache             protoimpl.SizeCache
+}
+
+func (x *DyChatMention) Reset() {
+	*x = DyChatMention{}
+	mi := &file_persona_source_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DyChatMention) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DyChatMention) ProtoMessage() {}
+
+func (x *DyChatMention) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DyChatMention.ProtoReflect.Descriptor instead.
+func (*DyChatMention) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *DyChatMention) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetRoomName() string {
+	if x != nil {
+		return x.RoomName
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetSenderAccountId() string {
+	if x != nil {
+		return x.SenderAccountId
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetSenderName() string {
+	if x != nil {
+		return x.SenderName
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetRepliedMessageId() string {
+	if x != nil {
+		return x.RepliedMessageId
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetRepliedMessageContent() string {
+	if x != nil {
+		return x.RepliedMessageContent
+	}
+	return ""
+}
+
+func (x *DyChatMention) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
+	}
+	return nil
+}
+
+type DySendChatMessageRequest struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	AccountId        string                 `protobuf:"bytes,1,opt,name=account_id,json=accountId,proto3" json:"account_id,omitempty"`
+	RoomId           string                 `protobuf:"bytes,2,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	Content          string                 `protobuf:"bytes,3,opt,name=content,proto3" json:"content,omitempty"`
+	RepliedMessageId string                 `protobuf:"bytes,4,opt,name=replied_message_id,json=repliedMessageId,proto3" json:"replied_message_id,omitempty"`
+	ClientMessageId  string                 `protobuf:"bytes,5,opt,name=client_message_id,json=clientMessageId,proto3" json:"client_message_id,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *DySendChatMessageRequest) Reset() {
+	*x = DySendChatMessageRequest{}
+	mi := &file_persona_source_proto_msgTypes[12]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DySendChatMessageRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DySendChatMessageRequest) ProtoMessage() {}
+
+func (x *DySendChatMessageRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[12]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DySendChatMessageRequest.ProtoReflect.Descriptor instead.
+func (*DySendChatMessageRequest) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{12}
+}
+
+func (x *DySendChatMessageRequest) GetAccountId() string {
+	if x != nil {
+		return x.AccountId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageRequest) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageRequest) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DySendChatMessageRequest) GetRepliedMessageId() string {
+	if x != nil {
+		return x.RepliedMessageId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageRequest) GetClientMessageId() string {
+	if x != nil {
+		return x.ClientMessageId
+	}
+	return ""
+}
+
+type DySendChatMessageResponse struct {
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	MessageId        string                 `protobuf:"bytes,1,opt,name=message_id,json=messageId,proto3" json:"message_id,omitempty"`
+	RoomId           string                 `protobuf:"bytes,2,opt,name=room_id,json=roomId,proto3" json:"room_id,omitempty"`
+	SenderAccountId  string                 `protobuf:"bytes,3,opt,name=sender_account_id,json=senderAccountId,proto3" json:"sender_account_id,omitempty"`
+	Content          string                 `protobuf:"bytes,4,opt,name=content,proto3" json:"content,omitempty"`
+	RepliedMessageId string                 `protobuf:"bytes,5,opt,name=replied_message_id,json=repliedMessageId,proto3" json:"replied_message_id,omitempty"`
+	CreatedAt        *timestamppb.Timestamp `protobuf:"bytes,6,opt,name=created_at,json=createdAt,proto3" json:"created_at,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
+}
+
+func (x *DySendChatMessageResponse) Reset() {
+	*x = DySendChatMessageResponse{}
+	mi := &file_persona_source_proto_msgTypes[13]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DySendChatMessageResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DySendChatMessageResponse) ProtoMessage() {}
+
+func (x *DySendChatMessageResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_persona_source_proto_msgTypes[13]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DySendChatMessageResponse.ProtoReflect.Descriptor instead.
+func (*DySendChatMessageResponse) Descriptor() ([]byte, []int) {
+	return file_persona_source_proto_rawDescGZIP(), []int{13}
+}
+
+func (x *DySendChatMessageResponse) GetMessageId() string {
+	if x != nil {
+		return x.MessageId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageResponse) GetRoomId() string {
+	if x != nil {
+		return x.RoomId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageResponse) GetSenderAccountId() string {
+	if x != nil {
+		return x.SenderAccountId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageResponse) GetContent() string {
+	if x != nil {
+		return x.Content
+	}
+	return ""
+}
+
+func (x *DySendChatMessageResponse) GetRepliedMessageId() string {
+	if x != nil {
+		return x.RepliedMessageId
+	}
+	return ""
+}
+
+func (x *DySendChatMessageResponse) GetCreatedAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.CreatedAt
 	}
 	return nil
 }
@@ -390,7 +990,7 @@ type DyListUserEmailsRequest struct {
 
 func (x *DyListUserEmailsRequest) Reset() {
 	*x = DyListUserEmailsRequest{}
-	mi := &file_persona_source_proto_msgTypes[6]
+	mi := &file_persona_source_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -402,7 +1002,7 @@ func (x *DyListUserEmailsRequest) String() string {
 func (*DyListUserEmailsRequest) ProtoMessage() {}
 
 func (x *DyListUserEmailsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[6]
+	mi := &file_persona_source_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -415,7 +1015,7 @@ func (x *DyListUserEmailsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyListUserEmailsRequest.ProtoReflect.Descriptor instead.
 func (*DyListUserEmailsRequest) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{6}
+	return file_persona_source_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *DyListUserEmailsRequest) GetAccountId() string {
@@ -445,7 +1045,7 @@ type DyUserEmail struct {
 
 func (x *DyUserEmail) Reset() {
 	*x = DyUserEmail{}
-	mi := &file_persona_source_proto_msgTypes[7]
+	mi := &file_persona_source_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -457,7 +1057,7 @@ func (x *DyUserEmail) String() string {
 func (*DyUserEmail) ProtoMessage() {}
 
 func (x *DyUserEmail) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[7]
+	mi := &file_persona_source_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -470,7 +1070,7 @@ func (x *DyUserEmail) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyUserEmail.ProtoReflect.Descriptor instead.
 func (*DyUserEmail) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{7}
+	return file_persona_source_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *DyUserEmail) GetId() string {
@@ -517,7 +1117,7 @@ type DyUserEmailsResponse struct {
 
 func (x *DyUserEmailsResponse) Reset() {
 	*x = DyUserEmailsResponse{}
-	mi := &file_persona_source_proto_msgTypes[8]
+	mi := &file_persona_source_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -529,7 +1129,7 @@ func (x *DyUserEmailsResponse) String() string {
 func (*DyUserEmailsResponse) ProtoMessage() {}
 
 func (x *DyUserEmailsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_persona_source_proto_msgTypes[8]
+	mi := &file_persona_source_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -542,7 +1142,7 @@ func (x *DyUserEmailsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DyUserEmailsResponse.ProtoReflect.Descriptor instead.
 func (*DyUserEmailsResponse) Descriptor() ([]byte, []int) {
-	return file_persona_source_proto_rawDescGZIP(), []int{8}
+	return file_persona_source_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *DyUserEmailsResponse) GetEmails() []*DyUserEmail {
@@ -570,7 +1170,30 @@ const file_persona_source_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\">\n" +
 	"\x13DyUserPostsResponse\x12'\n" +
-	"\x05posts\x18\x01 \x03(\v2\x11.proto.DyUserPostR\x05posts\"R\n" +
+	"\x05posts\x18\x01 \x03(\v2\x11.proto.DyUserPostR\x05posts\"n\n" +
+	"\x1bDyStreamPostMentionsRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x120\n" +
+	"\x05since\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\xac\x02\n" +
+	"\rDyPostMention\x12\x17\n" +
+	"\apost_id\x18\x01 \x01(\tR\x06postId\x12!\n" +
+	"\fpublisher_id\x18\x02 \x01(\tR\vpublisherId\x12*\n" +
+	"\x11author_account_id\x18\x03 \x01(\tR\x0fauthorAccountId\x12\x14\n" +
+	"\x05title\x18\x04 \x01(\tR\x05title\x12 \n" +
+	"\vdescription\x18\x05 \x01(\tR\vdescription\x12\x18\n" +
+	"\acontent\x18\x06 \x01(\tR\acontent\x12&\n" +
+	"\x0freplied_post_id\x18\a \x01(\tR\rrepliedPostId\x129\n" +
+	"\n" +
+	"created_at\x18\b \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xb7\x01\n" +
+	"\x17DyCreateUserPostRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x18\n" +
+	"\acontent\x18\x02 \x01(\tR\acontent\x12\x14\n" +
+	"\x05title\x18\x03 \x01(\tR\x05title\x12&\n" +
+	"\x0freplied_post_id\x18\x04 \x01(\tR\rrepliedPostId\x12%\n" +
+	"\x0epublisher_name\x18\x05 \x01(\tR\rpublisherName\"D\n" +
+	"\x18DyCreateUserPostResponse\x12(\n" +
+	"\x04post\x18\x01 \x01(\v2\x14.proto.DyPostMentionR\x04post\"R\n" +
 	"\x1dDyListUserChatMessagesRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x12\n" +
@@ -584,7 +1207,41 @@ const file_persona_source_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"R\n" +
 	"\x1aDyUserChatMessagesResponse\x124\n" +
-	"\bmessages\x18\x01 \x03(\v2\x18.proto.DyUserChatMessageR\bmessages\"L\n" +
+	"\bmessages\x18\x01 \x03(\v2\x18.proto.DyUserChatMessageR\bmessages\"\x89\x01\n" +
+	"\x1bDyStreamChatMentionsRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x19\n" +
+	"\broom_ids\x18\x02 \x03(\tR\aroomIds\x120\n" +
+	"\x05since\x18\x03 \x01(\v2\x1a.google.protobuf.TimestampR\x05since\"\xec\x02\n" +
+	"\rDyChatMention\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x17\n" +
+	"\aroom_id\x18\x02 \x01(\tR\x06roomId\x12\x1b\n" +
+	"\troom_name\x18\x03 \x01(\tR\broomName\x12*\n" +
+	"\x11sender_account_id\x18\x04 \x01(\tR\x0fsenderAccountId\x12\x1f\n" +
+	"\vsender_name\x18\x05 \x01(\tR\n" +
+	"senderName\x12\x18\n" +
+	"\acontent\x18\x06 \x01(\tR\acontent\x12,\n" +
+	"\x12replied_message_id\x18\a \x01(\tR\x10repliedMessageId\x126\n" +
+	"\x17replied_message_content\x18\b \x01(\tR\x15repliedMessageContent\x129\n" +
+	"\n" +
+	"created_at\x18\t \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"\xc6\x01\n" +
+	"\x18DySendChatMessageRequest\x12\x1d\n" +
+	"\n" +
+	"account_id\x18\x01 \x01(\tR\taccountId\x12\x17\n" +
+	"\aroom_id\x18\x02 \x01(\tR\x06roomId\x12\x18\n" +
+	"\acontent\x18\x03 \x01(\tR\acontent\x12,\n" +
+	"\x12replied_message_id\x18\x04 \x01(\tR\x10repliedMessageId\x12*\n" +
+	"\x11client_message_id\x18\x05 \x01(\tR\x0fclientMessageId\"\x82\x02\n" +
+	"\x19DySendChatMessageResponse\x12\x1d\n" +
+	"\n" +
+	"message_id\x18\x01 \x01(\tR\tmessageId\x12\x17\n" +
+	"\aroom_id\x18\x02 \x01(\tR\x06roomId\x12*\n" +
+	"\x11sender_account_id\x18\x03 \x01(\tR\x0fsenderAccountId\x12\x18\n" +
+	"\acontent\x18\x04 \x01(\tR\acontent\x12,\n" +
+	"\x12replied_message_id\x18\x05 \x01(\tR\x10repliedMessageId\x129\n" +
+	"\n" +
+	"created_at\x18\x06 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"L\n" +
 	"\x17DyListUserEmailsRequest\x12\x1d\n" +
 	"\n" +
 	"account_id\x18\x01 \x01(\tR\taccountId\x12\x12\n" +
@@ -597,11 +1254,15 @@ const file_persona_source_proto_rawDesc = "" +
 	"\n" +
 	"created_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\tcreatedAt\"B\n" +
 	"\x14DyUserEmailsResponse\x12*\n" +
-	"\x06emails\x18\x01 \x03(\v2\x12.proto.DyUserEmailR\x06emails2_\n" +
+	"\x06emails\x18\x01 \x03(\v2\x12.proto.DyUserEmailR\x06emails2\x84\x02\n" +
 	"\x11DyUserPostService\x12J\n" +
-	"\rListUserPosts\x12\x1d.proto.DyListUserPostsRequest\x1a\x1a.proto.DyUserPostsResponse2t\n" +
+	"\rListUserPosts\x12\x1d.proto.DyListUserPostsRequest\x1a\x1a.proto.DyUserPostsResponse\x12P\n" +
+	"\x12StreamPostMentions\x12\".proto.DyStreamPostMentionsRequest\x1a\x14.proto.DyPostMention0\x01\x12Q\n" +
+	"\x0eCreateUserPost\x12\x1e.proto.DyCreateUserPostRequest\x1a\x1f.proto.DyCreateUserPostResponse2\x9c\x02\n" +
 	"\x11DyUserChatService\x12_\n" +
-	"\x14ListUserChatMessages\x12$.proto.DyListUserChatMessagesRequest\x1a!.proto.DyUserChatMessagesResponse2c\n" +
+	"\x14ListUserChatMessages\x12$.proto.DyListUserChatMessagesRequest\x1a!.proto.DyUserChatMessagesResponse\x12P\n" +
+	"\x12StreamChatMentions\x12\".proto.DyStreamChatMentionsRequest\x1a\x14.proto.DyChatMention0\x01\x12T\n" +
+	"\x0fSendChatMessage\x12\x1f.proto.DySendChatMessageRequest\x1a .proto.DySendChatMessageResponse2c\n" +
 	"\x12DyUserEmailService\x12M\n" +
 	"\x0eListUserEmails\x12\x1e.proto.DyListUserEmailsRequest\x1a\x1b.proto.DyUserEmailsResponseB6Z4src.solsynth.dev/sosys/lighthouse/shared/proto;protob\x06proto3"
 
@@ -617,37 +1278,59 @@ func file_persona_source_proto_rawDescGZIP() []byte {
 	return file_persona_source_proto_rawDescData
 }
 
-var file_persona_source_proto_msgTypes = make([]protoimpl.MessageInfo, 9)
+var file_persona_source_proto_msgTypes = make([]protoimpl.MessageInfo, 17)
 var file_persona_source_proto_goTypes = []any{
 	(*DyListUserPostsRequest)(nil),        // 0: proto.DyListUserPostsRequest
 	(*DyUserPost)(nil),                    // 1: proto.DyUserPost
 	(*DyUserPostsResponse)(nil),           // 2: proto.DyUserPostsResponse
-	(*DyListUserChatMessagesRequest)(nil), // 3: proto.DyListUserChatMessagesRequest
-	(*DyUserChatMessage)(nil),             // 4: proto.DyUserChatMessage
-	(*DyUserChatMessagesResponse)(nil),    // 5: proto.DyUserChatMessagesResponse
-	(*DyListUserEmailsRequest)(nil),       // 6: proto.DyListUserEmailsRequest
-	(*DyUserEmail)(nil),                   // 7: proto.DyUserEmail
-	(*DyUserEmailsResponse)(nil),          // 8: proto.DyUserEmailsResponse
-	(*timestamppb.Timestamp)(nil),         // 9: google.protobuf.Timestamp
+	(*DyStreamPostMentionsRequest)(nil),   // 3: proto.DyStreamPostMentionsRequest
+	(*DyPostMention)(nil),                 // 4: proto.DyPostMention
+	(*DyCreateUserPostRequest)(nil),       // 5: proto.DyCreateUserPostRequest
+	(*DyCreateUserPostResponse)(nil),      // 6: proto.DyCreateUserPostResponse
+	(*DyListUserChatMessagesRequest)(nil), // 7: proto.DyListUserChatMessagesRequest
+	(*DyUserChatMessage)(nil),             // 8: proto.DyUserChatMessage
+	(*DyUserChatMessagesResponse)(nil),    // 9: proto.DyUserChatMessagesResponse
+	(*DyStreamChatMentionsRequest)(nil),   // 10: proto.DyStreamChatMentionsRequest
+	(*DyChatMention)(nil),                 // 11: proto.DyChatMention
+	(*DySendChatMessageRequest)(nil),      // 12: proto.DySendChatMessageRequest
+	(*DySendChatMessageResponse)(nil),     // 13: proto.DySendChatMessageResponse
+	(*DyListUserEmailsRequest)(nil),       // 14: proto.DyListUserEmailsRequest
+	(*DyUserEmail)(nil),                   // 15: proto.DyUserEmail
+	(*DyUserEmailsResponse)(nil),          // 16: proto.DyUserEmailsResponse
+	(*timestamppb.Timestamp)(nil),         // 17: google.protobuf.Timestamp
 }
 var file_persona_source_proto_depIdxs = []int32{
-	9, // 0: proto.DyUserPost.created_at:type_name -> google.protobuf.Timestamp
-	1, // 1: proto.DyUserPostsResponse.posts:type_name -> proto.DyUserPost
-	9, // 2: proto.DyUserChatMessage.created_at:type_name -> google.protobuf.Timestamp
-	4, // 3: proto.DyUserChatMessagesResponse.messages:type_name -> proto.DyUserChatMessage
-	9, // 4: proto.DyUserEmail.created_at:type_name -> google.protobuf.Timestamp
-	7, // 5: proto.DyUserEmailsResponse.emails:type_name -> proto.DyUserEmail
-	0, // 6: proto.DyUserPostService.ListUserPosts:input_type -> proto.DyListUserPostsRequest
-	3, // 7: proto.DyUserChatService.ListUserChatMessages:input_type -> proto.DyListUserChatMessagesRequest
-	6, // 8: proto.DyUserEmailService.ListUserEmails:input_type -> proto.DyListUserEmailsRequest
-	2, // 9: proto.DyUserPostService.ListUserPosts:output_type -> proto.DyUserPostsResponse
-	5, // 10: proto.DyUserChatService.ListUserChatMessages:output_type -> proto.DyUserChatMessagesResponse
-	8, // 11: proto.DyUserEmailService.ListUserEmails:output_type -> proto.DyUserEmailsResponse
-	9, // [9:12] is the sub-list for method output_type
-	6, // [6:9] is the sub-list for method input_type
-	6, // [6:6] is the sub-list for extension type_name
-	6, // [6:6] is the sub-list for extension extendee
-	0, // [0:6] is the sub-list for field type_name
+	17, // 0: proto.DyUserPost.created_at:type_name -> google.protobuf.Timestamp
+	1,  // 1: proto.DyUserPostsResponse.posts:type_name -> proto.DyUserPost
+	17, // 2: proto.DyStreamPostMentionsRequest.since:type_name -> google.protobuf.Timestamp
+	17, // 3: proto.DyPostMention.created_at:type_name -> google.protobuf.Timestamp
+	4,  // 4: proto.DyCreateUserPostResponse.post:type_name -> proto.DyPostMention
+	17, // 5: proto.DyUserChatMessage.created_at:type_name -> google.protobuf.Timestamp
+	8,  // 6: proto.DyUserChatMessagesResponse.messages:type_name -> proto.DyUserChatMessage
+	17, // 7: proto.DyStreamChatMentionsRequest.since:type_name -> google.protobuf.Timestamp
+	17, // 8: proto.DyChatMention.created_at:type_name -> google.protobuf.Timestamp
+	17, // 9: proto.DySendChatMessageResponse.created_at:type_name -> google.protobuf.Timestamp
+	17, // 10: proto.DyUserEmail.created_at:type_name -> google.protobuf.Timestamp
+	15, // 11: proto.DyUserEmailsResponse.emails:type_name -> proto.DyUserEmail
+	0,  // 12: proto.DyUserPostService.ListUserPosts:input_type -> proto.DyListUserPostsRequest
+	3,  // 13: proto.DyUserPostService.StreamPostMentions:input_type -> proto.DyStreamPostMentionsRequest
+	5,  // 14: proto.DyUserPostService.CreateUserPost:input_type -> proto.DyCreateUserPostRequest
+	7,  // 15: proto.DyUserChatService.ListUserChatMessages:input_type -> proto.DyListUserChatMessagesRequest
+	10, // 16: proto.DyUserChatService.StreamChatMentions:input_type -> proto.DyStreamChatMentionsRequest
+	12, // 17: proto.DyUserChatService.SendChatMessage:input_type -> proto.DySendChatMessageRequest
+	14, // 18: proto.DyUserEmailService.ListUserEmails:input_type -> proto.DyListUserEmailsRequest
+	2,  // 19: proto.DyUserPostService.ListUserPosts:output_type -> proto.DyUserPostsResponse
+	4,  // 20: proto.DyUserPostService.StreamPostMentions:output_type -> proto.DyPostMention
+	6,  // 21: proto.DyUserPostService.CreateUserPost:output_type -> proto.DyCreateUserPostResponse
+	9,  // 22: proto.DyUserChatService.ListUserChatMessages:output_type -> proto.DyUserChatMessagesResponse
+	11, // 23: proto.DyUserChatService.StreamChatMentions:output_type -> proto.DyChatMention
+	13, // 24: proto.DyUserChatService.SendChatMessage:output_type -> proto.DySendChatMessageResponse
+	16, // 25: proto.DyUserEmailService.ListUserEmails:output_type -> proto.DyUserEmailsResponse
+	19, // [19:26] is the sub-list for method output_type
+	12, // [12:19] is the sub-list for method input_type
+	12, // [12:12] is the sub-list for extension type_name
+	12, // [12:12] is the sub-list for extension extendee
+	0,  // [0:12] is the sub-list for field type_name
 }
 
 func init() { file_persona_source_proto_init() }
@@ -661,7 +1344,7 @@ func file_persona_source_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_persona_source_proto_rawDesc), len(file_persona_source_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   9,
+			NumMessages:   17,
 			NumExtensions: 0,
 			NumServices:   3,
 		},

@@ -91,7 +91,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	i.sphere, _ = module.Get[ports.Sphere](host.Ports, ports.PortSphere)
 
 	if host.GRPC != nil {
-		gen.RegisterDyUserChatServiceServer(host.GRPC, &userChatServer{db: i.db})
+		gen.RegisterDyUserChatServiceServer(host.GRPC, &userChatServer{db: i.db, chat: i})
 	}
 	i.registerChatRoutes(host.API)
 	i.registerRoomRoutes(host.API)

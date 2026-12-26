@@ -25,16 +25,21 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	DyUserPostService_ListUserPosts_FullMethodName = "/proto.DyUserPostService/ListUserPosts"
+	DyUserPostService_ListUserPosts_FullMethodName      = "/proto.DyUserPostService/ListUserPosts"
+	DyUserPostService_StreamPostMentions_FullMethodName = "/proto.DyUserPostService/StreamPostMentions"
+	DyUserPostService_CreateUserPost_FullMethodName     = "/proto.DyUserPostService/CreateUserPost"
 )
 
 // DyUserPostServiceClient is the client API for DyUserPostService service.
 //
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
-// DyUserPostService lists published posts authored by an account.
+// DyUserPostService lists published posts authored by an account, streams
+// posts mentioning an account, and lets automated agents publish replies.
 type DyUserPostServiceClient interface {
 	ListUserPosts(ctx context.Context, in *DyListUserPostsRequest, opts ...grpc.CallOption) (*DyUserPostsResponse, error)
+	StreamPostMentions(ctx context.Context, in *DyStreamPostMentionsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DyPostMention], error)
+	CreateUserPost(ctx context.Context, in *DyCreateUserPostRequest, opts ...grpc.CallOption) (*DyCreateUserPostResponse, error)
 }
 
 type dyUserPostServiceClient struct {
@@ -55,13 +60,45 @@ func (c *dyUserPostServiceClient) ListUserPosts(ctx context.Context, in *DyListU
 	return out, nil
 }
 
+func (c *dyUserPostServiceClient) StreamPostMentions(ctx context.Context, in *DyStreamPostMentionsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DyPostMention], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DyUserPostService_ServiceDesc.Streams[0], DyUserPostService_StreamPostMentions_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DyStreamPostMentionsRequest, DyPostMention]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DyUserPostService_StreamPostMentionsClient = grpc.ServerStreamingClient[DyPostMention]
+
+func (c *dyUserPostServiceClient) CreateUserPost(ctx context.Context, in *DyCreateUserPostRequest, opts ...grpc.CallOption) (*DyCreateUserPostResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DyCreateUserPostResponse)
+	err := c.cc.Invoke(ctx, DyUserPostService_CreateUserPost_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DyUserPostServiceServer is the server API for DyUserPostService service.
 // All implementations must embed UnimplementedDyUserPostServiceServer
 // for forward compatibility.
 //
-// DyUserPostService lists published posts authored by an account.
+// DyUserPostService lists published posts authored by an account, streams
+// posts mentioning an account, and lets automated agents publish replies.
 type DyUserPostServiceServer interface {
 	ListUserPosts(context.Context, *DyListUserPostsRequest) (*DyUserPostsResponse, error)
+	StreamPostMentions(*DyStreamPostMentionsRequest, grpc.ServerStreamingServer[DyPostMention]) error
+	CreateUserPost(context.Context, *DyCreateUserPostRequest) (*DyCreateUserPostResponse, error)
 	mustEmbedUnimplementedDyUserPostServiceServer()
 }
 
@@ -74,6 +111,12 @@ type UnimplementedDyUserPostServiceServer struct{}
 
 func (UnimplementedDyUserPostServiceServer) ListUserPosts(context.Context, *DyListUserPostsRequest) (*DyUserPostsResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListUserPosts not implemented")
+}
+func (UnimplementedDyUserPostServiceServer) StreamPostMentions(*DyStreamPostMentionsRequest, grpc.ServerStreamingServer[DyPostMention]) error {
+	return status.Error(codes.Unimplemented, "method StreamPostMentions not implemented")
+}
+func (UnimplementedDyUserPostServiceServer) CreateUserPost(context.Context, *DyCreateUserPostRequest) (*DyCreateUserPostResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method CreateUserPost not implemented")
 }
 func (UnimplementedDyUserPostServiceServer) mustEmbedUnimplementedDyUserPostServiceServer() {}
 func (UnimplementedDyUserPostServiceServer) testEmbeddedByValue()                           {}
@@ -114,6 +157,35 @@ func _DyUserPostService_ListUserPosts_Handler(srv interface{}, ctx context.Conte
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DyUserPostService_StreamPostMentions_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DyStreamPostMentionsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DyUserPostServiceServer).StreamPostMentions(m, &grpc.GenericServerStream[DyStreamPostMentionsRequest, DyPostMention]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DyUserPostService_StreamPostMentionsServer = grpc.ServerStreamingServer[DyPostMention]
+
+func _DyUserPostService_CreateUserPost_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DyCreateUserPostRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DyUserPostServiceServer).CreateUserPost(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DyUserPostService_CreateUserPost_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DyUserPostServiceServer).CreateUserPost(ctx, req.(*DyCreateUserPostRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DyUserPostService_ServiceDesc is the grpc.ServiceDesc for DyUserPostService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -125,13 +197,25 @@ var DyUserPostService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListUserPosts",
 			Handler:    _DyUserPostService_ListUserPosts_Handler,
 		},
+		{
+			MethodName: "CreateUserPost",
+			Handler:    _DyUserPostService_CreateUserPost_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamPostMentions",
+			Handler:       _DyUserPostService_StreamPostMentions_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "persona_source.proto",
 }
 
 const (
 	DyUserChatService_ListUserChatMessages_FullMethodName = "/proto.DyUserChatService/ListUserChatMessages"
+	DyUserChatService_StreamChatMentions_FullMethodName   = "/proto.DyUserChatService/StreamChatMentions"
+	DyUserChatService_SendChatMessage_FullMethodName      = "/proto.DyUserChatService/SendChatMessage"
 )
 
 // DyUserChatServiceClient is the client API for DyUserChatService service.
@@ -139,9 +223,12 @@ const (
 // For semantics around ctx use and closing/ending streaming RPCs, please refer to https://pkg.go.dev/google.golang.org/grpc/?tab=doc#ClientConn.NewStream.
 //
 // DyUserChatService lists recent messages in rooms an account still belongs
-// to. Encrypted messages are skipped.
+// to and streams mentions for automated chat agents. Encrypted messages are
+// skipped by both mention streaming and plaintext sends.
 type DyUserChatServiceClient interface {
 	ListUserChatMessages(ctx context.Context, in *DyListUserChatMessagesRequest, opts ...grpc.CallOption) (*DyUserChatMessagesResponse, error)
+	StreamChatMentions(ctx context.Context, in *DyStreamChatMentionsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DyChatMention], error)
+	SendChatMessage(ctx context.Context, in *DySendChatMessageRequest, opts ...grpc.CallOption) (*DySendChatMessageResponse, error)
 }
 
 type dyUserChatServiceClient struct {
@@ -162,14 +249,46 @@ func (c *dyUserChatServiceClient) ListUserChatMessages(ctx context.Context, in *
 	return out, nil
 }
 
+func (c *dyUserChatServiceClient) StreamChatMentions(ctx context.Context, in *DyStreamChatMentionsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DyChatMention], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &DyUserChatService_ServiceDesc.Streams[0], DyUserChatService_StreamChatMentions_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DyStreamChatMentionsRequest, DyChatMention]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DyUserChatService_StreamChatMentionsClient = grpc.ServerStreamingClient[DyChatMention]
+
+func (c *dyUserChatServiceClient) SendChatMessage(ctx context.Context, in *DySendChatMessageRequest, opts ...grpc.CallOption) (*DySendChatMessageResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(DySendChatMessageResponse)
+	err := c.cc.Invoke(ctx, DyUserChatService_SendChatMessage_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // DyUserChatServiceServer is the server API for DyUserChatService service.
 // All implementations must embed UnimplementedDyUserChatServiceServer
 // for forward compatibility.
 //
 // DyUserChatService lists recent messages in rooms an account still belongs
-// to. Encrypted messages are skipped.
+// to and streams mentions for automated chat agents. Encrypted messages are
+// skipped by both mention streaming and plaintext sends.
 type DyUserChatServiceServer interface {
 	ListUserChatMessages(context.Context, *DyListUserChatMessagesRequest) (*DyUserChatMessagesResponse, error)
+	StreamChatMentions(*DyStreamChatMentionsRequest, grpc.ServerStreamingServer[DyChatMention]) error
+	SendChatMessage(context.Context, *DySendChatMessageRequest) (*DySendChatMessageResponse, error)
 	mustEmbedUnimplementedDyUserChatServiceServer()
 }
 
@@ -182,6 +301,12 @@ type UnimplementedDyUserChatServiceServer struct{}
 
 func (UnimplementedDyUserChatServiceServer) ListUserChatMessages(context.Context, *DyListUserChatMessagesRequest) (*DyUserChatMessagesResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ListUserChatMessages not implemented")
+}
+func (UnimplementedDyUserChatServiceServer) StreamChatMentions(*DyStreamChatMentionsRequest, grpc.ServerStreamingServer[DyChatMention]) error {
+	return status.Error(codes.Unimplemented, "method StreamChatMentions not implemented")
+}
+func (UnimplementedDyUserChatServiceServer) SendChatMessage(context.Context, *DySendChatMessageRequest) (*DySendChatMessageResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method SendChatMessage not implemented")
 }
 func (UnimplementedDyUserChatServiceServer) mustEmbedUnimplementedDyUserChatServiceServer() {}
 func (UnimplementedDyUserChatServiceServer) testEmbeddedByValue()                           {}
@@ -222,6 +347,35 @@ func _DyUserChatService_ListUserChatMessages_Handler(srv interface{}, ctx contex
 	return interceptor(ctx, in, info, handler)
 }
 
+func _DyUserChatService_StreamChatMentions_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(DyStreamChatMentionsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(DyUserChatServiceServer).StreamChatMentions(m, &grpc.GenericServerStream[DyStreamChatMentionsRequest, DyChatMention]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type DyUserChatService_StreamChatMentionsServer = grpc.ServerStreamingServer[DyChatMention]
+
+func _DyUserChatService_SendChatMessage_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(DySendChatMessageRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(DyUserChatServiceServer).SendChatMessage(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: DyUserChatService_SendChatMessage_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(DyUserChatServiceServer).SendChatMessage(ctx, req.(*DySendChatMessageRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // DyUserChatService_ServiceDesc is the grpc.ServiceDesc for DyUserChatService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -233,8 +387,18 @@ var DyUserChatService_ServiceDesc = grpc.ServiceDesc{
 			MethodName: "ListUserChatMessages",
 			Handler:    _DyUserChatService_ListUserChatMessages_Handler,
 		},
+		{
+			MethodName: "SendChatMessage",
+			Handler:    _DyUserChatService_SendChatMessage_Handler,
+		},
 	},
-	Streams:  []grpc.StreamDesc{},
+	Streams: []grpc.StreamDesc{
+		{
+			StreamName:    "StreamChatMentions",
+			Handler:       _DyUserChatService_StreamChatMentions_Handler,
+			ServerStreams: true,
+		},
+	},
 	Metadata: "persona_source.proto",
 }
 
