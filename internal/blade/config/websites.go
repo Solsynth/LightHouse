@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"net"
 	"strings"
 )
@@ -22,10 +23,54 @@ type WebsitesConfig struct {
 // used directly (handy for outside services and explicit instances). If
 // Routes is empty every path is forwarded verbatim to the domain destination.
 type WebsiteDomain struct {
-	Host     string         `mapstructure:"host"`
-	Service  string         `mapstructure:"service"`
-	Upstream string         `mapstructure:"upstream"`
-	Routes   []WebsiteRoute `mapstructure:"routes"`
+	Host     string `mapstructure:"host"`
+	Service  string `mapstructure:"service"`
+	Upstream string `mapstructure:"upstream"`
+	// Risk overrides the site's risk-control level: low, normal, high, or
+	// strict. "always" requires a captcha proof for every navigation.
+	Risk      string            `mapstructure:"risk"`
+	Routes    []WebsiteRoute    `mapstructure:"routes"`
+	RiskRules []WebsiteRiskRule `mapstructure:"riskRules"`
+}
+
+// WebsiteRiskRule overrides the risk level for matching website paths.
+// Matching mirrors WebsiteRoute (exact unless Prefix is set); Regex compiles
+// Path as a Go regular expression. Risk is required and uses the same values
+// as WebsiteDomain.Risk.
+type WebsiteRiskRule struct {
+	Path   string `mapstructure:"path"`
+	Prefix bool   `mapstructure:"prefix"`
+	Regex  bool   `mapstructure:"regex"`
+	Risk   string `mapstructure:"risk"`
+}
+
+// Website risk level names. Lower levels enlarge the per-client token bucket;
+// higher levels shrink it; always forces a captcha challenge.
+const (
+	WebsiteRiskLow    = "low"
+	WebsiteRiskNormal = "normal"
+	WebsiteRiskHigh   = "high"
+	WebsiteRiskStrict = "strict"
+	WebsiteRiskAlways = "always"
+)
+
+// NormalizeWebsiteRiskLevel validates and canonicalizes a website risk level.
+// Empty means normal.
+func NormalizeWebsiteRiskLevel(raw string) (string, error) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "", WebsiteRiskNormal:
+		return WebsiteRiskNormal, nil
+	case WebsiteRiskLow, "relaxed":
+		return WebsiteRiskLow, nil
+	case WebsiteRiskHigh:
+		return WebsiteRiskHigh, nil
+	case WebsiteRiskStrict:
+		return WebsiteRiskStrict, nil
+	case WebsiteRiskAlways:
+		return WebsiteRiskAlways, nil
+	default:
+		return "", fmt.Errorf("invalid website risk level %q (expected low, normal, high, strict, or always)", raw)
+	}
 }
 
 // WebsiteRoute overrides the destination for matching paths on a website.

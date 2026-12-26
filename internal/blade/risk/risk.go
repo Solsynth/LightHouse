@@ -13,6 +13,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -65,6 +66,68 @@ type requestPolicy struct {
 	class         requestClass
 	forcedCaptcha bool
 	reason        string
+}
+
+// riskScope isolates per-website rules from the default gateway buckets and
+// from other websites/rules.
+type riskScope struct {
+	id string
+}
+
+func (s riskScope) bucketKey(clientIP string, class requestClass) string {
+	if s.id == "" {
+		return bucketKeyFor(clientIP, class)
+	}
+	if class == classRead {
+		return clientIP + "|" + s.id
+	}
+	return clientIP + "|" + s.id + "|" + string(class)
+}
+
+func (s riskScope) graceKey(clientIP string) string {
+	if s.id == "" {
+		return clientIP
+	}
+	return clientIP + "|" + s.id + "|grace"
+}
+
+type websiteRiskRule struct {
+	path   string
+	prefix bool
+	regex  *regexp.Regexp
+	level  string
+	scope  riskScope
+}
+
+type websiteRiskPolicy struct {
+	host  string
+	level string
+	scope riskScope
+	rules []websiteRiskRule
+}
+
+func (p websiteRiskPolicy) resolve(path string) (string, riskScope) {
+	if path == "" {
+		path = "/"
+	}
+	for _, rule := range p.rules {
+		switch {
+		case rule.regex != nil:
+			if !rule.regex.MatchString(path) {
+				continue
+			}
+		case rule.prefix:
+			if !strings.HasPrefix(path, rule.path) {
+				continue
+			}
+		default:
+			if path != rule.path {
+				continue
+			}
+		}
+		return rule.level, rule.scope
+	}
+	return p.level, p.scope
 }
 
 func newBucketLimit(requestsPerMinute, burstAllowance int) bucketLimit {
@@ -137,7 +200,7 @@ type Controller struct {
 
 	limits         map[requestClass]bucketLimit
 	graceTTL       time.Duration
-	websiteHosts   map[string]struct{}
+	websites       map[string]websiteRiskPolicy
 	captchaPageURL *url.URL
 }
 
@@ -220,13 +283,22 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 	c.verifier = NewVerifier(jwksURL, rl.CaptchaIssuer, rl.CaptchaAudience, c.httpClient, c.now)
 
 	if len(cfg.Websites.Domains) > 0 {
-		c.websiteHosts = make(map[string]struct{}, len(cfg.Websites.Domains))
+		c.websites = make(map[string]websiteRiskPolicy, len(cfg.Websites.Domains))
 		for _, site := range cfg.Websites.Domains {
-			if host := config.NormalizeWebsiteHost(site.Host); host != "" {
-				c.websiteHosts[host] = struct{}{}
+			host := config.NormalizeWebsiteHost(site.Host)
+			if host == "" {
+				continue
 			}
+			if _, exists := c.websites[host]; exists {
+				continue
+			}
+			policy, err := buildWebsiteRiskPolicy(host, site)
+			if err != nil {
+				return nil, err
+			}
+			c.websites[host] = policy
 		}
-		if len(c.websiteHosts) > 0 {
+		if len(c.websites) > 0 {
 			raw := strings.TrimSpace(cfg.Websites.CaptchaPageURL)
 			if raw == "" {
 				raw = strings.TrimRight(strings.TrimSpace(cfg.SiteURL), "/") + "/auth/captcha"
@@ -239,6 +311,48 @@ func New(cfg *config.Config, redisClient *redis.Client, logger *slog.Logger, opt
 		}
 	}
 	return c, nil
+}
+
+func buildWebsiteRiskPolicy(host string, site config.WebsiteDomain) (websiteRiskPolicy, error) {
+	level, err := config.NormalizeWebsiteRiskLevel(site.Risk)
+	if err != nil {
+		return websiteRiskPolicy{}, fmt.Errorf("websites.domains %q: %w", host, err)
+	}
+	policy := websiteRiskPolicy{host: host, level: level}
+	if level != config.WebsiteRiskNormal {
+		policy.scope = riskScope{id: "website:" + host}
+	}
+	for i, rule := range site.RiskRules {
+		rawLevel := rule.Risk
+		if strings.TrimSpace(rawLevel) == "" {
+			rawLevel = level
+		}
+		ruleLevel, err := config.NormalizeWebsiteRiskLevel(rawLevel)
+		if err != nil {
+			return websiteRiskPolicy{}, fmt.Errorf("websites.domains %q riskRules[%d]: %w", host, i, err)
+		}
+		pattern := strings.TrimSpace(rule.Path)
+		if pattern == "" {
+			return websiteRiskPolicy{}, fmt.Errorf("websites.domains %q riskRules[%d]: path must not be empty", host, i)
+		}
+		compiled := websiteRiskRule{
+			path:   pattern,
+			prefix: rule.Prefix,
+			level:  ruleLevel,
+			scope:  riskScope{id: fmt.Sprintf("website:%s:rule:%d", host, i)},
+		}
+		if rule.Regex {
+			expr, compileErr := regexp.Compile(pattern)
+			if compileErr != nil {
+				return websiteRiskPolicy{}, fmt.Errorf("websites.domains %q riskRules[%d]: invalid regex: %w", host, i, compileErr)
+			}
+			compiled.regex = expr
+		} else if !strings.HasPrefix(pattern, "/") {
+			return websiteRiskPolicy{}, fmt.Errorf("websites.domains %q riskRules[%d]: path must start with /", host, i)
+		}
+		policy.rules = append(policy.rules, compiled)
+	}
+	return policy, nil
 }
 
 // Enabled reports whether the controller will enforce limits.
@@ -255,7 +369,7 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 
 	return func(ctx *gin.Context) {
 		rawHost := proxy.RequestHost(ctx.Request, c.trustedProxyHops)
-		website := c.isWebsiteHost(rawHost)
+		site, website := c.websitePolicyFor(rawHost)
 		if website && ctx.Request.URL.Path == WebsiteCaptchaCallbackPath {
 			c.handleWebsiteCaptchaCallback(ctx, rawHost)
 			return
@@ -266,30 +380,33 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 		}
 
 		clientIP := proxy.ResolveClientIP(ctx.Request, c.trustedProxyHops)
-		// Website static assets, XHR and API subresources are not captcha
-		// gates: redirecting a JS/CSS request to the captcha page would break
-		// the page (and the captcha page's own assets). Protect document
-		// navigations, which is where a browser can honor a managed redirect.
-		if website && !isWebsiteDocumentRequest(ctx.Request) {
-			next(ctx)
-			return
+		websiteLevel := config.WebsiteRiskNormal
+		scope := riskScope{}
+		websiteAlways := false
+		document := isWebsiteDocumentRequest(ctx.Request)
+		if website {
+			websiteLevel, scope = site.resolve(ctx.Request.URL.Path)
+			websiteAlways = websiteLevel == config.WebsiteRiskAlways
+			// Website static assets, XHR and API subresources are not captcha
+			// gates: redirecting a JS/CSS request to the captcha page would
+			// break the page (and the captcha page's own assets). Always-guarded
+			// rules intentionally cover non-document requests too.
+			if !document && !websiteAlways {
+				next(ctx)
+				return
+			}
 		}
 		now := c.now()
 		reqCtx := ctx.Request.Context()
 		policy := classifyRiskRequest(ctx.Request)
+		if websiteAlways && !policy.forcedCaptcha {
+			policy.forcedCaptcha = true
+			policy.reason = "website_always"
+		}
 		token := captchaTokenFromRequest(ctx.Request, c.cfg.CaptchaCookieName)
 
-		if policy.forcedCaptcha {
-			if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, now) {
-				next(ctx)
-				return
-			}
-			c.respondChallenge(ctx, clientIP, rawHost, website, policy.reason)
-			return
-		}
-
-		if policy.class == classRead {
-			inGrace, err := c.store.InGrace(reqCtx, clientIP, now)
+		if websiteAlways && policy.class == classRead {
+			inGrace, err := c.store.InGrace(reqCtx, scope.graceKey(clientIP), now)
 			if err != nil {
 				c.logger.Warn("Risk control grace lookup failed; failing open", "error", err)
 				next(ctx)
@@ -301,13 +418,35 @@ func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 			}
 		}
 
-		if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, now) {
+		if policy.forcedCaptcha {
+			if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, scope, now) {
+				next(ctx)
+				return
+			}
+			c.respondChallenge(ctx, clientIP, rawHost, website, policy.reason)
+			return
+		}
+
+		if policy.class == classRead {
+			inGrace, err := c.store.InGrace(reqCtx, scope.graceKey(clientIP), now)
+			if err != nil {
+				c.logger.Warn("Risk control grace lookup failed; failing open", "error", err)
+				next(ctx)
+				return
+			}
+			if inGrace {
+				next(ctx)
+				return
+			}
+		}
+
+		if token != "" && c.acceptCaptchaProof(reqCtx, clientIP, token, policy, scope, now) {
 			next(ctx)
 			return
 		}
 
-		limit := c.limitFor(policy.class)
-		allowed, err := c.store.Take(reqCtx, bucketKeyFor(clientIP, policy.class), limit.capacity, limit.refillPerMs, limit.ttl, now)
+		limit := c.limitFor(policy.class, websiteLevel)
+		allowed, err := c.store.Take(reqCtx, scope.bucketKey(clientIP, policy.class), limit.capacity, limit.refillPerMs, limit.ttl, now)
 		if err != nil {
 			c.logger.Warn("Risk control bucket lookup failed; failing open", "error", err)
 			next(ctx)
@@ -372,11 +511,26 @@ func isSafeWebsiteRedirect(raw string) bool {
 	return err == nil && !u.IsAbs() && u.Host == ""
 }
 
-func (c *Controller) limitFor(class requestClass) bucketLimit {
-	if limit, ok := c.limits[class]; ok {
+func (c *Controller) limitFor(class requestClass, level string) bucketLimit {
+	limit, ok := c.limits[class]
+	if !ok {
+		limit = c.limits[classRead]
+	}
+	factor := 1.0
+	switch level {
+	case config.WebsiteRiskLow:
+		factor = 2.0
+	case config.WebsiteRiskHigh:
+		factor = 0.5
+	case config.WebsiteRiskStrict:
+		factor = 0.25
+	}
+	if factor == 1.0 {
 		return limit
 	}
-	return c.limits[classRead]
+	limit.capacity = math.Max(1, limit.capacity*factor)
+	limit.refillPerMs *= factor
+	return limit
 }
 
 func bucketKeyFor(clientIP string, class requestClass) string {
@@ -391,6 +545,7 @@ func (c *Controller) acceptCaptchaProof(
 	reqCtx context.Context,
 	clientIP, token string,
 	policy requestPolicy,
+	scope riskScope,
 	now time.Time,
 ) bool {
 	claims, verifyErr := c.verifier.Verify(reqCtx, token)
@@ -414,33 +569,33 @@ func (c *Controller) acceptCaptchaProof(
 	if !fresh {
 		return false
 	}
-	if err := c.store.ResetBucket(reqCtx, bucketKeyFor(clientIP, policy.class)); err != nil {
+	if err := c.store.ResetBucket(reqCtx, scope.bucketKey(clientIP, policy.class)); err != nil {
 		c.logger.Warn("Risk control failed to reset bucket", "error", err)
 	}
-	if err := c.store.GrantGrace(reqCtx, clientIP, c.graceTTL, now); err != nil {
+	if err := c.store.GrantGrace(reqCtx, scope.graceKey(clientIP), c.graceTTL, now); err != nil {
 		c.logger.Warn("Risk control failed to grant grace", "error", err)
 	}
 	c.logger.Info("Captcha proof accepted; granting grace",
 		"client", clientIP, "provider", claims.Provider, "kind", claims.Kind,
-		"policy", policy.class, "reason", policy.reason,
+		"policy", policy.class, "reason", policy.reason, "scope", scope.id,
 		"graceSeconds", int(c.graceTTL.Seconds()))
 	return true
 }
 
 func (c *Controller) respondChallenge(ctx *gin.Context, clientIP, rawHost string, website bool, reason string) {
-	if website && c.captchaPageURL != nil {
+	if website && c.captchaPageURL != nil && isWebsiteDocumentRequest(ctx.Request) {
 		c.redirectToCaptcha(ctx, clientIP, rawHost, reason)
 		return
 	}
 	c.challenge(ctx, clientIP, reason)
 }
 
-func (c *Controller) isWebsiteHost(host string) bool {
-	if len(c.websiteHosts) == 0 {
-		return false
+func (c *Controller) websitePolicyFor(host string) (websiteRiskPolicy, bool) {
+	if len(c.websites) == 0 {
+		return websiteRiskPolicy{}, false
 	}
-	_, ok := c.websiteHosts[config.NormalizeWebsiteHost(host)]
-	return ok
+	policy, ok := c.websites[config.NormalizeWebsiteHost(host)]
+	return policy, ok
 }
 
 func (c *Controller) isCaptchaPageRequest(r *http.Request) bool {

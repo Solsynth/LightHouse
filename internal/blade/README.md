@@ -425,9 +425,33 @@ upstream = "https://docs.example.com"
 - In `mode=managed`, the captcha page exchanges the proof for a unified JWT,
   stores it in the `CaptchaToken` cookie (shared on the deployment's cookie
   domain), and redirects back to the original URL without adding `?captcha_tk`.
-  The banner on the captcha page names the target website. The cookie must be
-  scoped to a domain shared with the protected website (for example
-  `solian.app` / `*.solian.app`).
+  The banner on the captcha page names the target website. For hosts outside
+  the captcha page's cookie domain, Blade's `/__blade/captcha/callback`
+  handoff sets a first-party cookie and redirects back.
+- Per-site risk can be tuned with `risk` on a domain (`low`, `normal`, `high`,
+  `strict`, or `always`) and with `riskRules` for specific paths. `low` doubles
+  the bucket capacity/refill, `high` halves it, and `strict` quarters it.
+  `always` requires a captcha proof for matching requests and keeps a scoped
+  grace window after a valid proof. Rules match exact paths by default,
+  prefixes with `prefix = true`, or Go regular expressions with
+  `regex = true`.
+
+```toml
+[[websites.domains]]
+host = "src.solsynth.dev"
+upstream = "http://sweetcompute:3000"
+risk = "high"
+
+[[websites.domains.riskRules]]
+path = "/compare"
+prefix = true
+risk = "always"
+
+[[websites.domains.riskRules]]
+path = "^/[^/]+/[^/]+/compare(/|$)"
+regex = true
+risk = "always"
+```
 
 ## Request Flow
 

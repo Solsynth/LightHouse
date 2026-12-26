@@ -776,3 +776,146 @@ func TestRiskManagedWebsiteHandoffRejectsBadInputs(t *testing.T) {
 		})
 	}
 }
+
+func TestRiskWebsiteRiskLevelsAdjustPerSiteBuckets(t *testing.T) {
+	_, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.RateLimit.RequestsPerMinute = 4
+	cfg.RateLimit.BurstAllowance = 0
+	cfg.SiteURL = "https://id.example.com"
+	cfg.Websites.Domains = []config.WebsiteDomain{
+		{Host: "strict.example", Upstream: "http://web.invalid", Risk: "strict"},
+		{Host: "low.example", Upstream: "http://web.invalid", Risk: "low"},
+	}
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	nav := func(host, path string) *httptest.ResponseRecorder {
+		req := testRequest(http.MethodGet, path)
+		req.Host = host
+		req.Header.Set("Accept", "text/html")
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// strict: base capacity 4 * 0.25 = 1. First navigation passes, second is
+	// managed-redirected.
+	if rec := nav("strict.example", "/one"); rec.Code != http.StatusOK {
+		t.Fatalf("strict first status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := nav("strict.example", "/two"); rec.Code != http.StatusFound {
+		t.Fatalf("strict second status = %d body = %s, want 302", rec.Code, rec.Body.String())
+	}
+
+	// low: base capacity 4 * 2 = 8. Several navigations pass without a captcha
+	// and the strict site's exhausted bucket does not affect it.
+	for i := range 6 {
+		if rec := nav("low.example", "/page"); rec.Code != http.StatusOK {
+			t.Fatalf("low navigation %d status = %d body = %s", i, rec.Code, rec.Body.String())
+		}
+	}
+}
+
+func TestRiskWebsiteAlwaysRulesRequireCaptchaPerScopedGrace(t *testing.T) {
+	signer, jwks := newTestSigner(t)
+	cfg := testConfig(jwks.URL)
+	cfg.RateLimit.RequestsPerMinute = 100
+	cfg.RateLimit.BurstAllowance = 0
+	cfg.SiteURL = "https://id.example.com"
+	cfg.Websites.Domains = []config.WebsiteDomain{{
+		Host:     "src.example",
+		Upstream: "http://web.invalid",
+		Risk:     "high",
+		RiskRules: []config.WebsiteRiskRule{
+			{Path: "/compare", Prefix: true, Risk: "always"},
+			{Path: `^/[^/]+/[^/]+/compare(/|$)`, Regex: true, Risk: "always"},
+		},
+	}}
+	now := time.Now().UTC()
+	controller, err := New(cfg, nil, nil, WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	router, _ := newTestRouter(t, controller)
+
+	nav := func(path, accept string, token string) *httptest.ResponseRecorder {
+		req := testRequest(http.MethodGet, path)
+		req.Host = "src.example"
+		req.Header.Set("Accept", accept)
+		if token != "" {
+			req.AddCookie(&http.Cookie{Name: "CaptchaToken", Value: token})
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Even with a full bucket, an always-guarded page is redirected to the
+	// managed captcha page.
+	rec := nav("/compare/one", "text/html", "")
+	if rec.Code != http.StatusFound {
+		t.Fatalf("compare without proof status = %d body = %s, want 302", rec.Code, rec.Body.String())
+	}
+	location, err := url.Parse(rec.Header().Get("Location"))
+	if err != nil || location.Query().Get("mode") != "managed" {
+		t.Fatalf("managed Location = %q (%v)", rec.Header().Get("Location"), err)
+	}
+
+	// Non-document requests to the same guarded path are rejected with a JSON
+	// risk challenge instead of an HTML redirect.
+	if rec := nav("/compare/diff", "application/json", ""); rec.Code != http.StatusLocked {
+		t.Fatalf("compare XHR without proof status = %d body = %s, want 423", rec.Code, rec.Body.String())
+	}
+
+	// Regex rule covers Gitea's /{owner}/{repo}/compare/... paths.
+	if rec := nav("/acme/forge/compare/main...feature", "text/html", ""); rec.Code != http.StatusFound {
+		t.Fatalf("gitea compare without proof status = %d body = %s, want 302", rec.Code, rec.Body.String())
+	}
+
+	// A fresh proof passes and opens only the rule's scoped grace window.
+	token := signer.token(t, func(c jwt.MapClaims) { c["ip"] = testClientIP })
+	if rec := nav("/acme/forge/compare/main...feature", "text/html", token); rec.Code != http.StatusOK {
+		t.Fatalf("compare with proof status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := nav("/acme/forge/compare/other", "text/html", ""); rec.Code != http.StatusOK {
+		t.Fatalf("compare within scoped grace status = %d body = %s", rec.Code, rec.Body.String())
+	}
+	if rec := nav("/acme/forge/compare/diff", "application/json", ""); rec.Code != http.StatusOK {
+		t.Fatalf("compare XHR within scoped grace status = %d body = %s", rec.Code, rec.Body.String())
+	}
+
+	// After the grace window expires the guarded page demands a new proof.
+	now = now.Add(61 * time.Second)
+	if rec := nav("/compare/other", "text/html", ""); rec.Code != http.StatusFound {
+		t.Fatalf("compare after grace status = %d body = %s, want 302", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRiskWebsiteRiskConfigValidation(t *testing.T) {
+	_, jwks := newTestSigner(t)
+	cases := []struct {
+		name string
+		site config.WebsiteDomain
+	}{
+		{"invalid level", config.WebsiteDomain{Host: "bad.example", Risk: "extreme"}},
+		{"invalid rule level", config.WebsiteDomain{Host: "bad.example", RiskRules: []config.WebsiteRiskRule{{Path: "/x", Risk: "extreme"}}}},
+		{"empty rule path", config.WebsiteDomain{Host: "bad.example", RiskRules: []config.WebsiteRiskRule{{Risk: "always"}}}},
+		{"relative path", config.WebsiteDomain{Host: "bad.example", RiskRules: []config.WebsiteRiskRule{{Path: "compare", Risk: "always"}}}},
+		{"bad regex", config.WebsiteDomain{Host: "bad.example", RiskRules: []config.WebsiteRiskRule{{Path: "(", Regex: true, Risk: "always"}}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := testConfig(jwks.URL)
+			cfg.SiteURL = "https://id.example.com"
+			cfg.Websites.Domains = []config.WebsiteDomain{tc.site}
+			if _, err := New(cfg, nil, nil); err == nil {
+				t.Fatalf("New accepted invalid website risk config: %+v", tc.site)
+			}
+		})
+	}
+}

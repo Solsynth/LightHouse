@@ -96,6 +96,10 @@ captchaCookieName = "CaptchaToken"
 # [[websites.domains]]
 # host = "solian.app"
 # upstream = "http://floatland:3000"   # explicit http(s) URI for outside services
+# # Optional site risk level: low, normal, high, strict, or always. Low doubles
+# # the bucket capacity/refill, high halves it, strict quarters it; always
+# # demands a captcha proof for matching requests.
+# # risk = "high"
 # # Optional path rules override the domain destination. Without Target the
 # # request path is preserved; Target + Prefix replaces the matched prefix.
 # [[websites.domains.routes]]
@@ -103,6 +107,13 @@ captchaCookieName = "CaptchaToken"
 # prefix = true
 # target = "/"
 # upstream = "https://docs.example.com"
+# # Optional risk overrides for specific paths (exact by default, prefix =
+# # true, or regex = true for a Go regular expression). A matched rule uses its
+# # own scoped bucket/grace window isolated from the site and other rules.
+# [[websites.domains.riskRules]]
+# path = "/compare"
+# prefix = true
+# risk = "always"
 
 [health]
 checkIntervalSeconds = 1000

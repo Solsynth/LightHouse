@@ -318,3 +318,47 @@ value = "pinned"
 		t.Fatalf("mediaProxy.signingKey = %+v", entry)
 	}
 }
+
+func TestLoadConfig_WebsitesRiskRules(t *testing.T) {
+	toml := `
+[websites]
+captchaPageUrl = "https://id.solian.app/auth/captcha"
+
+[[websites.domains]]
+host = "src.solsynth.dev"
+upstream = "http://sweetcompute:3000"
+risk = "high"
+
+[[websites.domains.riskRules]]
+path = "/compare"
+prefix = true
+risk = "always"
+
+[[websites.domains.riskRules]]
+path = "^/[^/]+/[^/]+/compare(/|$)"
+regex = true
+risk = "strict"
+`
+	path := filepath.Join(t.TempDir(), "websites-risk.toml")
+	if err := os.WriteFile(path, []byte(toml), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatalf("load: %v", err)
+	}
+	if len(cfg.Websites.Domains) != 1 {
+		t.Fatalf("domains = %+v", cfg.Websites.Domains)
+	}
+	site := cfg.Websites.Domains[0]
+	if site.Risk != "high" || len(site.RiskRules) != 2 {
+		t.Fatalf("site = %+v", site)
+	}
+	first, second := site.RiskRules[0], site.RiskRules[1]
+	if first.Path != "/compare" || !first.Prefix || first.Risk != "always" || first.Regex {
+		t.Fatalf("first risk rule = %+v", first)
+	}
+	if second.Path != "^/[^/]+/[^/]+/compare(/|$)" || !second.Regex || second.Prefix || second.Risk != "strict" {
+		t.Fatalf("second risk rule = %+v", second)
+	}
+}
