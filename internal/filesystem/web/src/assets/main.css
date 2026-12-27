@@ -19,33 +19,33 @@
   default: true;
   color-scheme: dark;
 
-  --color-base-100: #0f0e12;
-  --color-base-200: #1b1a21;
-  --color-base-300: #2b2934;
-  --color-base-content: #f1eef4;
+  --color-base-100: #171618;
+  --color-base-200: #1d1d20;
+  --color-base-300: #2e2e31;
+  --color-base-content: #edeaee;
 
-  --console-line: #413f49;
-  --console-line-soft: #2a2830;
-  --console-faint: #9c98a5;
-  --console-dim: #d0ccd6;
+  --console-line: #4b4b4f;
+  --console-line-soft: #2a2a2d;
+  --console-faint: #97959b;
+  --console-dim: #c8c5ca;
 
-  --color-primary: #bcc6ff;
-  --color-primary-content: #1b2047;
-  --color-secondary: #c8c4da;
+  --color-primary: #bac3ff;
+  --color-primary-content: #222c61;
+  --color-secondary: #c3c5dd;
   --color-secondary-content: #2d2f42;
-  --color-accent: #dfc2d1;
+  --color-accent: #d9bfcf;
   --color-accent-content: #3a2b35;
-  --color-neutral: #24222a;
-  --color-neutral-content: #d0ccd6;
+  --color-neutral: #242326;
+  --color-neutral-content: #c8c5ca;
 
-  --color-info: #a7d0ea;
-  --color-info-content: #121116;
-  --color-success: #add6ad;
-  --color-success-content: #121116;
-  --color-warning: #fdc46a;
-  --color-warning-content: #121116;
-  --color-error: #ffb7ae;
-  --color-error-content: #121116;
+  --color-info: #a1cce8;
+  --color-info-content: #171618;
+  --color-success: #a8d1a8;
+  --color-success-content: #171618;
+  --color-warning: #fdba55;
+  --color-warning-content: #171618;
+  --color-error: #ffb4ab;
+  --color-error-content: #171618;
 
   --radius-selector: 12px;
   --radius-field: 16px;
@@ -56,42 +56,42 @@
   --depth: 0;
   --noise: 0;
 
-  --surface-sheet: #1b1a21;
-  --surface-raised: #25232c;
-  --surface-raised-hover: #2d2a35;
-  --surface-tint: #24273d;
+  --surface-sheet: color-mix(in oklab, #1d1d20 65%, transparent);
+  --surface-raised: #232326;
+  --surface-raised-hover: #2a2a2e;
+  --surface-tint: #262833;
 
-  --field-fill: #201e26;
-  --field-fill-hover: #27242e;
-  --field-fill-focus: #2d2933;
-  --field-line: #3f3c48;
+  --field-fill: #232326;
+  --field-fill-hover: #28282c;
+  --field-fill-focus: #2d2d32;
+  --field-line: #3c3c40;
 }
 
-/* Daylight is the same table under a window: a near-white sheet on a cool
-   lavender desk, not an inverted dark theme. */
+/* Daylight console: the exact Solian / Express light ramp, so moving between
+   Express, Portal, and Drive shows zero color shift. */
 @plugin 'daisyui/theme' {
   name: 'snfs-light';
   default: false;
   color-scheme: light;
 
-  --color-base-100: #f2edf2;
-  --color-base-200: #fffdfe;
-  --color-base-300: #e8e2ea;
-  --color-base-content: #1d1a22;
+  --color-base-100: #faf7f9;
+  --color-base-200: #f6f2f6;
+  --color-base-300: #e4e1e5;
+  --color-base-content: #1f1f22;
 
-  --console-line: #d5cfd8;
-  --console-line-soft: #ece6ee;
-  --console-faint: #64606c;
-  --console-dim: #46424f;
+  --console-line: #d3d1d5;
+  --console-line-soft: #e9e6ea;
+  --console-faint: #636367;
+  --console-dim: #4b4b4f;
 
-  --color-primary: #4f5997;
+  --color-primary: #515b92;
   --color-primary-content: #ffffff;
   --color-secondary: #5b5d72;
   --color-secondary-content: #ffffff;
   --color-accent: #6d5966;
   --color-accent-content: #ffffff;
-  --color-neutral: #e8e2ea;
-  --color-neutral-content: #2a2730;
+  --color-neutral: #e4e1e5;
+  --color-neutral-content: #2a2a2d;
 
   --color-info: #2d5f79;
   --color-info-content: #ffffff;
@@ -111,15 +111,15 @@
   --depth: 0;
   --noise: 0;
 
-  --surface-sheet: #fffdfe;
-  --surface-raised: #f4eff5;
-  --surface-raised-hover: #eee8f0;
-  --surface-tint: #e9eaf7;
+  --surface-sheet: color-mix(in oklab, #f6f2f6 65%, transparent);
+  --surface-raised: #efebf0;
+  --surface-raised-hover: #e9e4eb;
+  --surface-tint: #e8e9f5;
 
-  --field-fill: #f3eef4;
-  --field-fill-hover: #ede7ef;
-  --field-fill-focus: #e7e0e9;
-  --field-line: #cdc6d0;
+  --field-fill: #efeaf0;
+  --field-fill-hover: #eae4eb;
+  --field-fill-focus: #e4dee6;
+  --field-line: #cbc5cc;
 }
 
 @theme {
@@ -132,6 +132,7 @@
   --radius-chip: 12px;
   --radius-input: 16px;
   --radius-control: 16px;
+  --radius-capsule: 999px;
   --radius-card: 20px;
   --radius-sheet: 28px;
 
@@ -352,7 +353,7 @@
   /* ── Chips ──────────────────────────────────────────────────────────── */
 
   .chip {
-    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-chip bg-base-300/45 px-2 py-0.5 text-2xs text-dim;
+    @apply inline-flex items-center gap-1 whitespace-nowrap rounded-full bg-base-300/45 px-2.5 py-0.5 text-2xs text-dim;
     transition:
       background-color var(--duration-base) var(--ease-out),
       color var(--duration-base) var(--ease-out),
@@ -820,7 +821,7 @@
   /* ── Navigation ─────────────────────────────────────────────────────── */
 
   .nav-row {
-    @apply flex items-center gap-2.5 rounded-control px-2.5 text-[12.5px] text-dim;
+    @apply relative flex items-center gap-2.5 rounded-chip px-2.5 text-[12.5px] font-medium text-dim;
     transition:
       background-color var(--duration-base) var(--ease-out),
       color var(--duration-base) var(--ease-out);
@@ -831,7 +832,7 @@
   }
 
   .nav-row-active {
-    @apply bg-tint font-semibold text-base-content;
+    @apply bg-base-300/80 font-semibold text-base-content;
   }
 
   .nav-row .nav-glyph {
@@ -864,7 +865,7 @@
   /* ── Segmented control ──────────────────────────────────────────────── */
 
   .seg {
-    @apply relative inline-flex items-center gap-0.5 rounded-[13px] bg-base-100/55 p-[3px];
+    @apply relative inline-flex items-center gap-0.5 rounded-full bg-base-200/75 p-[3px];
   }
 
   /* The thumb is one object that slides, so switching views reads as a
@@ -876,7 +877,7 @@
     inset-block: 3px;
     inset-inline-start: 3px;
     width: 28px;
-    border-radius: 10px;
+    border-radius: 999px;
     background-color: var(--color-base-300);
     transition:
       transform 300ms var(--ease-sheet),
@@ -928,7 +929,7 @@
   }
 
   .menu-trigger {
-    @apply flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-[11px] bg-base-300/30 px-2.5 text-[11.5px] text-dim;
+    @apply flex h-8 cursor-pointer list-none items-center gap-1.5 rounded-full bg-base-300/40 px-3 text-[11.5px] font-medium text-dim;
     transition:
       background-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out);
@@ -993,11 +994,6 @@
   .work-surface {
     background-color: var(--surface-sheet);
     border-radius: var(--radius-card);
-    box-shadow: var(--shadow-sheet);
-  }
-
-  html[data-theme='snfs-light'] .work-surface {
-    box-shadow: 0 36px 80px -60px rgb(31 26 34 / 0.35);
   }
 
   .app-bar {
@@ -1227,6 +1223,10 @@ textarea.textarea:focus {
 input.input::placeholder,
 textarea.textarea::placeholder {
   color: color-mix(in oklab, var(--color-faint) 80%, transparent);
+}
+
+.btn {
+  border-radius: var(--radius-capsule);
 }
 
 .btn.btn-outline:hover {

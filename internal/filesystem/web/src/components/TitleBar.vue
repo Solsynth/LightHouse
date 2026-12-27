@@ -76,7 +76,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <header class="app-bar flex h-14 shrink-0 items-center gap-2 px-2.5 md:px-4">
+  <header class="app-bar flex h-14 shrink-0 items-center gap-2 border-b border-line-soft/60 bg-base-100/92 px-3 backdrop-blur md:px-5">
     <button
       class="btn btn-ghost btn-xs grid size-8 place-items-center px-0 lg:hidden"
       type="button"
@@ -104,24 +104,22 @@ onBeforeUnmount(() => {
          so the two surfaces read as one product. -->
     <RouterLink
       to="/drive"
-      class="group flex shrink-0 items-center gap-2.5 rounded-control py-1 pl-1 pr-2 transition-colors hover:bg-base-200/60"
+      class="group flex shrink-0 items-center gap-2.5 rounded-full py-1 pl-1 pr-2 transition-colors hover:bg-base-200/60"
       :aria-label="t('app.home')"
       :title="`${t('app.product')} — ${t('app.fullName')}`"
     >
-      <span class="grid size-8 place-items-center rounded-[11px] bg-base-200/70">
-        <BrandMark :size="21" class="text-primary" />
-      </span>
-      <span class="text-[14px] font-semibold tracking-[0.01em] text-base-content">{{
+      <BrandMark :size="22" class="text-primary" />
+      <span class="text-[15px] font-bold tracking-[-0.015em] text-base-content">{{
         t('app.product')
       }}</span>
-      <span class="hidden text-2xs tracking-[0.015em] text-faint sm:inline">{{
+      <span class="hidden text-[11px] text-faint sm:inline">{{
         t('app.network')
       }}</span>
     </RouterLink>
 
     <div class="ml-2 hidden flex-1 justify-center md:flex">
       <button
-        class="group flex h-10 w-full max-w-[520px] items-center gap-2.5 rounded-[14px] bg-base-200/70 pl-3.5 pr-2 text-left transition-[background-color,transform] duration-[var(--duration-base)] ease-[var(--ease-sheet)] hover:-translate-y-px hover:bg-base-200"
+        class="group flex h-9 w-full max-w-[480px] items-center gap-2.5 rounded-full bg-[var(--field-fill)] pl-3.5 pr-2.5 text-left transition-[background-color,box-shadow] duration-[var(--duration-fast)] ease-[var(--ease-out)] hover:bg-[var(--field-fill-hover)]"
         type="button"
         :aria-label="t('app.searchFilesOrCommand')"
         @click="ui.paletteOpen = true"

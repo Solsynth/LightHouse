@@ -92,7 +92,7 @@ function selectPool(poolId: string | null) {
 
   <aside
     id="app-sidebar"
-    class="fixed inset-y-2 left-2 z-50 flex w-[256px] shrink-0 flex-col overflow-hidden rounded-[24px] bg-base-200 shadow-[0_40px_90px_-50px_rgb(0_0_0/0.9)] transition-transform duration-[260ms] ease-[var(--ease-sheet)] lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[248px] lg:translate-x-0 lg:overflow-visible lg:rounded-none lg:bg-transparent lg:shadow-none"
+    class="fixed inset-y-2 left-2 z-50 flex w-[256px] shrink-0 flex-col overflow-hidden rounded-[24px] bg-base-200 shadow-[0_40px_90px_-50px_rgb(0_0_0/0.9)] transition-transform duration-[260ms] ease-[var(--ease-sheet)] lg:static lg:inset-auto lg:z-auto lg:h-full lg:w-[252px] lg:translate-x-0 lg:overflow-hidden lg:rounded-card lg:bg-raised/85 lg:shadow-none"
     :class="[
       ui.sidebarOpen ? 'translate-x-0' : '-translate-x-[calc(100%+16px)]',
       ui.sidebarCollapsed ? 'lg:hidden' : '',

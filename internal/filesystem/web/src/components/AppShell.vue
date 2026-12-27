@@ -130,7 +130,7 @@ onBeforeUnmount(() => {
          is a separate panel. -->
     <TitleBar />
 
-    <div class="flex min-h-0 flex-1 gap-2 px-2 pb-2 md:gap-3 md:px-3 md:pb-3">
+    <div class="flex min-h-0 flex-1 gap-3 p-3 md:gap-4 md:p-4">
       <AppSidebar />
       <main
         id="main"
