@@ -33,6 +33,7 @@ func Factory() module.Factory[core.Services] {
 		Ports: []module.PortRequirement{
 			{ID: ports.PortPayments, Optional: true},
 			{ID: ports.PortOrderEvents, Optional: true},
+			{ID: ports.PortPerks, Optional: true},
 		},
 		Models: purchases.Models(),
 		SQL:    schemaHooks(),
@@ -73,7 +74,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	// here; the domain and wire contract already support it.
 	service := purchases.NewService(purchases.NewStore(host.Core.DB),
 		purchases.ParseSettings(host.ModuleSettings(purchases.ModuleID)),
-		payments, accounts, nil, set.Timeline, log)
+		payments, accounts, nil, set.Timeline, log, set.Perks)
 
 	purchasectl.Register(host.API, purchasectl.Deps{
 		Service: service,

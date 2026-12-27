@@ -14,6 +14,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/shopspring/decimal"
 
+	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/ports"
 )
 
@@ -59,6 +60,7 @@ type Service struct {
 	accounts  AccountStore
 	publisher PublisherRenamer
 	timeline  TimelineRecorder
+	perks     ports.Perks
 	log       *slog.Logger
 
 	now func() time.Time
@@ -66,8 +68,14 @@ type Service struct {
 
 // NewService wires the domain. payments may be nil; purchases then fail with
 // ports.ErrUnavailable, which the HTTP layer serves as 503. timeline may be
-// nil; a completed rename then skips its timeline event.
-func NewService(store *Store, settings Settings, payments ports.Payments, accounts AccountStore, publisher PublisherRenamer, timeline TimelineRecorder, log *slog.Logger) *Service {
+// nil; a completed rename then skips its timeline event. perks is optional;
+// without it the registration-invite limit falls back to the account's
+// hydrated perk level.
+func NewService(store *Store, settings Settings, payments ports.Payments, accounts AccountStore, publisher PublisherRenamer, timeline TimelineRecorder, log *slog.Logger, optionalPerks ...ports.Perks) *Service {
+	var perks ports.Perks
+	if len(optionalPerks) > 0 {
+		perks = optionalPerks[0]
+	}
 	return &Service{
 		store:     store,
 		settings:  settings,
@@ -75,6 +83,7 @@ func NewService(store *Store, settings Settings, payments ports.Payments, accoun
 		accounts:  accounts,
 		publisher: publisher,
 		timeline:  timeline,
+		perks:     perks,
 		log:       log,
 		now:       func() time.Time { return time.Now().UTC() },
 	}
@@ -229,13 +238,25 @@ func (s *Service) PurchaseRegistrationInvite(ctx context.Context, accountID stri
 	if err != nil {
 		return nil, err
 	}
-	since := s.now().Add(-time.Duration(options.PurchasePeriodDays) * 24 * time.Hour)
-	count, err := s.store.CountAffiliationPurchasesSince(ctx, id, since)
+	account, err := s.accountWithProfile(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	if count >= int64(options.MaxPurchases) {
-		return nil, ErrPurchaseLimit
+	level := 0
+	if account != nil && account.Profile != nil {
+		level = account.Profile.Level
+	}
+	limit, unlimited := registrationInviteLimit(options.MaxPurchases, level,
+		s.accountPerkLevel(ctx, id.String(), account), account != nil && account.IsSuperuser)
+	if !unlimited {
+		since := s.now().Add(-time.Duration(options.PurchasePeriodDays) * 24 * time.Hour)
+		count, err := s.store.CountAffiliationPurchasesSince(ctx, id, since)
+		if err != nil {
+			return nil, err
+		}
+		if count >= int64(limit) {
+			return nil, ErrPurchaseLimit
+		}
 	}
 	purchaseID := uuid.New()
 	order, err := s.createOrder(ctx, id, purchaseID, options.PricePoints, ProductAffiliationRegistrationInvite,
@@ -262,6 +283,63 @@ func (s *Service) PurchaseRegistrationInvite(ctx context.Context, accountID stri
 		return nil, err
 	}
 	return purchase.toWire(), nil
+}
+
+// registrationInviteLimit returns the registration-invite purchase limit for
+// one period. The configured maxPurchases is the base; account level adds the
+// same 10/30/60 tiers the realm quota uses, and each perk level adds one.
+// Superusers are unlimited.
+func registrationInviteLimit(base, level, perkLevel int, superuser bool) (int, bool) {
+	if superuser {
+		return 0, true
+	}
+	if base < 0 {
+		base = 0
+	}
+	if perkLevel < 0 {
+		perkLevel = 0
+	}
+	levelBonus := 0
+	switch {
+	case level >= 60:
+		levelBonus = 3
+	case level >= 30:
+		levelBonus = 2
+	case level >= 10:
+		levelBonus = 1
+	}
+	return base + levelBonus + perkLevel, false
+}
+
+// profileAccountLookup is the profile-aware lookup *store.Store implements.
+// AccountStore stays minimal for tests and alternate account stores, which
+// only need the nil-profile fallback.
+type profileAccountLookup interface {
+	GetAccountWithProfile(ctx context.Context, id uuid.UUID) (*model.Account, error)
+}
+
+func (s *Service) accountWithProfile(ctx context.Context, id uuid.UUID) (*model.Account, error) {
+	if s.accounts == nil {
+		return nil, nil
+	}
+	if lookup, ok := s.accounts.(profileAccountLookup); ok {
+		return lookup.GetAccountWithProfile(ctx, id)
+	}
+	return s.accounts.GetAccountByID(ctx, id)
+}
+
+func (s *Service) accountPerkLevel(ctx context.Context, accountID string, account *model.Account) int {
+	if s.perks != nil && s.perks.Available() {
+		if level, err := s.perks.Level(ctx, accountID); err == nil {
+			return max(level, 0)
+		} else if s.log != nil {
+			s.log.Warn("resolve purchase perk level", "account", accountID, "error", err)
+		}
+	}
+	if account != nil && account.PerkLevel > 0 {
+		return account.PerkLevel
+	}
+	return 0
 }
 
 // ── name change card ──────────────────────────────────────────────────────
