@@ -45,9 +45,13 @@ func (s *Store) ListNotifications(ctx context.Context, accountID uuid.UUID, reso
 	return items, int(total), nil
 }
 
-// ListNotificationsForSop returns the capped database page and duplicate count.
-func (s *Store) ListNotificationsForSop(ctx context.Context, accountID uuid.UUID, resolvedAppID, defaultAppID *string, offset, take, replayCount int, replayIDs []uuid.UUID) ([]*model.Notification, int, int, error) {
+// ListNotificationsWithReplay returns the capped database page and duplicate
+// count for polling/replay merging, optionally filtered to created_at > since.
+func (s *Store) ListNotificationsWithReplay(ctx context.Context, accountID uuid.UUID, resolvedAppID, defaultAppID *string, offset, take, replayCount int, replayIDs []uuid.UUID, since *time.Time) ([]*model.Notification, int, int, error) {
 	query := notificationQuery(ctx, s, accountID, resolvedAppID, defaultAppID).Model(&NotificationEntity{})
+	if since != nil {
+		query = query.Where("created_at > ?", since.UTC())
+	}
 	var total int64
 	if err := query.Count(&total).Error; err != nil {
 		return nil, 0, 0, err
@@ -55,6 +59,9 @@ func (s *Store) ListNotificationsForSop(ctx context.Context, accountID uuid.UUID
 	var duplicate int64
 	if len(replayIDs) > 0 {
 		dupQuery := notificationQuery(ctx, s, accountID, resolvedAppID, defaultAppID).Where("id IN ?", replayIDs).Model(&NotificationEntity{})
+		if since != nil {
+			dupQuery = dupQuery.Where("created_at > ?", since.UTC())
+		}
 		if err := dupQuery.Count(&duplicate).Error; err != nil {
 			return nil, 0, 0, err
 		}

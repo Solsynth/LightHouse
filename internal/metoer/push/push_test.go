@@ -16,28 +16,28 @@ import (
 	"src.solsynth.dev/sosys/metoer/model"
 )
 
-// TestShouldQueueSopReplay pins the C# signature:
-// !isSavable && any Sop subscription.
-func TestShouldQueueSopReplay(t *testing.T) {
+// TestShouldQueueReplay pins the replay queueing rules: non-savable
+// notifications are buffered when the account has no push subscriptions or has
+// active stream/poll interest.
+func TestShouldQueueReplay(t *testing.T) {
 	now := model.NowTime()
-	sop := &model.PushSubscription{ModelBase: model.ModelBase{Id: uuid.New(), CreatedAt: now, UpdatedAt: now}, Provider: model.PushProviderSop}
 	google := &model.PushSubscription{ModelBase: model.ModelBase{Id: uuid.New(), CreatedAt: now, UpdatedAt: now}, Provider: model.PushProviderGoogle}
 
-	if !ShouldQueueSopReplay(false, []*model.PushSubscription{sop}) {
-		t.Fatal("non-savable with Sop sub must queue replay")
+	if !ShouldQueueReplay(false, nil, false) {
+		t.Fatal("non-savable with no subscriptions must queue replay")
 	}
-	if ShouldQueueSopReplay(true, []*model.PushSubscription{sop}) {
+	if !ShouldQueueReplay(false, []*model.PushSubscription{google}, true) {
+		t.Fatal("non-savable with active stream interest must queue replay")
+	}
+	if ShouldQueueReplay(true, nil, true) {
 		t.Fatal("savable must not queue replay")
 	}
-	if ShouldQueueSopReplay(false, []*model.PushSubscription{google}) {
-		t.Fatal("non-savable without Sop sub must not queue replay")
-	}
-	if ShouldQueueSopReplay(false, nil) {
-		t.Fatal("no subscriptions must not queue replay")
+	if ShouldQueueReplay(false, []*model.PushSubscription{google}, false) {
+		t.Fatal("non-savable with push sub and no stream interest must not queue replay")
 	}
 }
 
-// TestGetSubscriptionPriority pins the C# provider priority table.
+// TestGetSubscriptionPriority pins the provider priority table.
 func TestGetSubscriptionPriority(t *testing.T) {
 	now := model.NowTime()
 	base := func(provider model.PushProvider) *model.PushSubscription {
@@ -46,33 +46,22 @@ func TestGetSubscriptionPriority(t *testing.T) {
 	voip := &model.Notification{PushType: new("VoIP")}
 	alert := &model.Notification{PushType: new("Alert")}
 
-	if p := getSubscriptionPriority(base(model.PushProviderSop), map[string]struct{}{}, alert); p != 0 {
-		t.Fatalf("disconnected sop priority = %d, want 0", p)
-	}
-	if p := getSubscriptionPriority(base(model.PushProviderSop), map[string]struct{}{"dev": {}}, alert); p != 0 {
-		t.Fatalf("unrelated connected sop priority = %d, want 0", p)
-	}
-	sop := base(model.PushProviderSop)
-	sop.DeviceId = "dev:sop"
-	if p := getSubscriptionPriority(sop, map[string]struct{}{"dev": {}}, alert); p != 5 {
-		t.Fatalf("connected sop priority = %d, want 5", p)
-	}
-	if p := getSubscriptionPriority(base(model.PushProviderGoogle), nil, alert); p != 2 {
+	if p := getSubscriptionPriority(base(model.PushProviderGoogle), alert); p != 2 {
 		t.Fatalf("google priority = %d, want 2", p)
 	}
-	if p := getSubscriptionPriority(base(model.PushProviderUnifiedPush), nil, alert); p != 1 {
+	if p := getSubscriptionPriority(base(model.PushProviderUnifiedPush), alert); p != 1 {
 		t.Fatalf("unified push priority = %d, want 1", p)
 	}
-	if p := getSubscriptionPriority(base(model.PushProviderApple), nil, alert); p != 4 {
+	if p := getSubscriptionPriority(base(model.PushProviderApple), alert); p != 4 {
 		t.Fatalf("apple alert priority = %d, want 4", p)
 	}
-	if p := getSubscriptionPriority(base(model.PushProviderApple), nil, voip); p != 3 {
+	if p := getSubscriptionPriority(base(model.PushProviderApple), voip); p != 3 {
 		t.Fatalf("apple voip priority = %d, want 3", p)
 	}
-	if p := getSubscriptionPriority(base(model.PushProviderAppk), nil, voip); p != 4 {
+	if p := getSubscriptionPriority(base(model.PushProviderAppk), voip); p != 4 {
 		t.Fatalf("appk voip priority = %d, want 4", p)
 	}
-	if p := getSubscriptionPriority(base(model.PushProviderAppk), nil, alert); p != 0 {
+	if p := getSubscriptionPriority(base(model.PushProviderAppk), alert); p != 0 {
 		t.Fatalf("appk alert priority = %d, want 0", p)
 	}
 }
@@ -139,13 +128,40 @@ func TestAppkPayload(t *testing.T) {
 	}
 }
 
-// TestNormalizeSopDeviceId pins the ":sop" suffix stripping.
-func TestNormalizeSopDeviceId(t *testing.T) {
-	if got := NormalizeSopDeviceId("abc:sop"); got != "abc" {
-		t.Fatalf("got %q", got)
+// TestNotificationStreamsAppScoping verifies that Broadcast respects per-stream
+// app filtering and tracks active stream interest.
+func TestNotificationStreamsAppScoping(t *testing.T) {
+	streams := NewNotificationStreams()
+	accountID := uuid.New()
+
+	if streams.HasActiveInterest(accountID) {
+		t.Fatal("fresh account should not have active interest")
 	}
-	if got := NormalizeSopDeviceId("abc"); got != "abc" {
-		t.Fatalf("got %q", got)
+
+	solianID, solianStream := streams.Subscribe(accountID, "dev-1", "dev.solsynth.solian")
+	allID, allStream := streams.Subscribe(accountID, "dev-2", "")
+	defer streams.Unsubscribe(accountID, solianID)
+	defer streams.Unsubscribe(accountID, allID)
+
+	if !streams.HasActiveInterest(accountID) {
+		t.Fatal("subscribed account must have active interest")
+	}
+
+	otherNotif := &model.Notification{ModelBase: model.ModelBase{Id: uuid.New()}, AppId: new("dev.solsynth.solarwatt")}
+	streams.Broadcast(accountID, otherNotif, "dev.solsynth.solarwatt", "dev.solsynth.solian")
+
+	if _, ok := solianStream.TryRead(); ok {
+		t.Fatal("solian stream must not receive solarwatt notification")
+	}
+	if got, ok := allStream.TryRead(); !ok || got.Id != otherNotif.Id {
+		t.Fatal("unfiltered stream must receive solarwatt notification")
+	}
+
+	solianNotif := &model.Notification{ModelBase: model.ModelBase{Id: uuid.New()}, AppId: new("dev.solsynth.solian")}
+	streams.Broadcast(accountID, solianNotif, "dev.solsynth.solian", "dev.solsynth.solian")
+
+	if got, ok := solianStream.TryRead(); !ok || got.Id != solianNotif.Id {
+		t.Fatal("solian stream must receive solian notification")
 	}
 }
 

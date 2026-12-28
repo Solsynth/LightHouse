@@ -22,15 +22,14 @@ type capability struct {
 }
 
 // capabilityRegistry is the static registry: NotificationController
-// ("notifications", "notifications.preferences"), SopNotificationController
-// ("notifications.sop"), EmailSendingPlanAdminController
-// ("admin.email-plans"), DeliveryObservabilityAdminController
-// ("admin.delivery-observability"), NotificationStatsAdminController
-// ("admin.stats").
+// ("notifications", "notifications.preferences", "notifications.stream"),
+// EmailSendingPlanAdminController ("admin.email-plans"),
+// DeliveryObservabilityAdminController ("admin.delivery-observability"),
+// NotificationStatsAdminController ("admin.stats").
 var capabilityRegistry = []capability{
 	{"notifications", 1, false},
 	{"notifications.preferences", 1, false},
-	{"notifications.sop", 1, false},
+	{"notifications.stream", 1, false},
 	{"admin.email-plans", 1, false},
 	{"admin.delivery-observability", 1, false},
 	{"admin.stats", 1, false},

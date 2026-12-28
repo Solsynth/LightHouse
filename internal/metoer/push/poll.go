@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"sort"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -23,27 +24,41 @@ func marshalNotificationPacket(n *model.Notification) []byte {
 	return data
 }
 
-// ListSopNotifications mirrors PushService.ListSopNotifications: the replay
-// buffer ∪ DB page, deduplicated by id (newest copy wins), ordered created_at
-// DESC, offset/take applied. Total = dbTotal + replayCount − duplicates.
-func (s *Service) ListSopNotifications(ctx context.Context, accountID uuid.UUID, offset, take int, appId string) ([]*model.Notification, int, error) {
-	replayNotifications, err := s.replay.GetNotifications(ctx, accountID)
+// PollNotifications merges the ephemeral replay buffer with saved DB
+// notifications, deduplicated by id (newest copy wins), ordered created_at
+// DESC, optionally filtered by since (strictly after), with offset/take
+// applied. Unlike the inbox list endpoint, polling never marks notifications
+// as viewed and never drains the replay buffer (so multiple devices can poll
+// independently).
+func (s *Service) PollNotifications(ctx context.Context, accountID uuid.UUID, offset, take int, appId string, since *time.Time) ([]*model.Notification, int, error) {
+	s.streams.MarkActive(accountID)
+
+	resolvedApp := s.ResolveAppId(appId, true)
+	defaultApp := s.GetDefaultAppId()
+
+	rawReplay, err := s.replay.GetNotifications(ctx, accountID)
 	if err != nil {
 		return nil, 0, err
 	}
-	replayIds := make([]uuid.UUID, 0, len(replayNotifications))
+	replayNotifications := make([]model.Notification, 0, len(rawReplay))
+	replayIds := make([]uuid.UUID, 0, len(rawReplay))
 	replaySet := map[uuid.UUID]struct{}{}
-	for _, n := range replayNotifications {
+	for _, n := range rawReplay {
+		if !matchesAppScope(n.AppIdValue(), resolvedApp, defaultApp) {
+			continue
+		}
+		if since != nil && !n.CreatedAt.Time().After(*since) {
+			continue
+		}
+		replayNotifications = append(replayNotifications, n)
 		if _, ok := replaySet[n.Id]; !ok {
 			replaySet[n.Id] = struct{}{}
 			replayIds = append(replayIds, n.Id)
 		}
 	}
 
-	appId = s.ResolveAppId(appId, true)
-	defaultApp := s.GetDefaultAppId()
-	dbNotifications, dbTotalCount, duplicateCount, err := s.st.ListNotificationsForSop(
-		ctx, accountID, &appId, new(defaultApp), offset, take, len(replayNotifications), replayIds)
+	dbNotifications, dbTotalCount, duplicateCount, err := s.st.ListNotificationsWithReplay(
+		ctx, accountID, &resolvedApp, new(defaultApp), offset, take, len(replayNotifications), replayIds, since)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -53,6 +68,9 @@ func (s *Service) ListSopNotifications(ctx context.Context, accountID uuid.UUID,
 		merged[replayNotifications[i].Id] = &replayNotifications[i]
 	}
 	for _, n := range dbNotifications {
+		if since != nil && !n.CreatedAt.Time().After(*since) {
+			continue
+		}
 		if existing, ok := merged[n.Id]; !ok || n.CreatedAt.Time().After(existing.CreatedAt.Time()) {
 			merged[n.Id] = n
 		}
@@ -66,6 +84,12 @@ func (s *Service) ListSopNotifications(ctx context.Context, accountID uuid.UUID,
 		return ordered[i].CreatedAt.Time().After(ordered[j].CreatedAt.Time())
 	})
 
+	if offset < 0 {
+		offset = 0
+	}
+	if take <= 0 {
+		take = 20
+	}
 	if offset > len(ordered) {
 		offset = len(ordered)
 	}
@@ -76,16 +100,6 @@ func (s *Service) ListSopNotifications(ctx context.Context, accountID uuid.UUID,
 	page := ordered[offset:end]
 
 	return page, dbTotalCount + len(replayNotifications) - duplicateCount, nil
-}
-
-// RemoveSopReplayNotifications mirrors PushService.RemoveSopReplayNotifications.
-func (s *Service) RemoveSopReplayNotifications(ctx context.Context, accountID uuid.UUID, notificationIds []uuid.UUID) error {
-	return s.replay.RemoveNotifications(ctx, accountID, notificationIds)
-}
-
-// MarkSopDeliveryReadAsync mirrors PushService.MarkSopDeliveryReadAsync.
-func (s *Service) MarkSopDeliveryReadAsync(ctx context.Context, subscriptionID uuid.UUID, notificationIds []uuid.UUID) {
-	s.obs.MarkSopDeliveryRead(ctx, subscriptionID, notificationIds)
 }
 
 // SaveNotification mirrors PushService.SaveNotification(SnNotification).

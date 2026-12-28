@@ -44,8 +44,8 @@ type Service struct {
 	apps          *PushService
 	st            *store.Store
 	enqueuer      Enqueuer
-	streams       *SopStreams
-	replay        *SopNotificationReplayBuffer
+	streams       *NotificationStreams
+	replay        *NotificationReplayBuffer
 	ws            *events.WebSocketService
 	obs           *observability.Service
 	logs          *grpcclient.ActionLogService
@@ -84,8 +84,8 @@ func New(
 	apps *PushService,
 	st *store.Store,
 	enqueuer Enqueuer,
-	streams *SopStreams,
-	replay *SopNotificationReplayBuffer,
+	streams *NotificationStreams,
+	replay *NotificationReplayBuffer,
 	ws *events.WebSocketService,
 	obs *observability.Service,
 	logs *grpcclient.ActionLogService,
@@ -148,6 +148,12 @@ func (s *Service) GetDefaultAppId() string { return s.apps.GetDefaultAppId() }
 // UnsubscribeDevice mirrors PushService.UnsubscribeDevice.
 func (s *Service) UnsubscribeDevice(ctx context.Context, deviceId string) error {
 	return s.st.DeleteSubscriptionsByDevice(ctx, deviceId)
+}
+
+// UnsubscribeCurrentDevice deletes subscriptions for the authenticated user's
+// current device (optionally restricted to a single provider).
+func (s *Service) UnsubscribeCurrentDevice(ctx context.Context, accountID uuid.UUID, deviceId string, provider *model.PushProvider) (int64, error) {
+	return s.st.DeleteCurrentDeviceSubscriptions(ctx, accountID, deviceId, provider)
 }
 
 // SubscribeDevice mirrors PushService.SubscribeDevice.
@@ -215,35 +221,6 @@ func (s *Service) SubscribeDevice(ctx context.Context, deviceId, deviceToken str
 	return subscription, nil
 }
 
-// RegisterSopToken mirrors PushService.RegisterSopToken.
-func (s *Service) RegisterSopToken(ctx context.Context, deviceId string, deviceName *string, account *gen.DyAccount, appId string) (string, *model.PushSubscription, error) {
-	token := fmt.Sprintf("%s%s", newSopToken(), newSopToken())
-	subscription, err := s.SubscribeDevice(ctx, deviceId, token, deviceName, model.PushProviderSop, account, true, appId)
-	if err != nil {
-		return "", nil, err
-	}
-	return token, subscription, nil
-}
-
-// newSopToken mirrors the C# token builder: two hex-encoded GUID byte
-// arrays, lowercase, concatenated (64 hex chars).
-func newSopToken() string {
-	bytes := uuid.New()
-	return strings.ToLower(strings.ReplaceAll(bytes.String(), "-", ""))
-}
-
-// GetSopSubscriptionByToken mirrors PushService.GetSopSubscriptionByToken.
-func (s *Service) GetSopSubscriptionByToken(ctx context.Context, token string) (*model.PushSubscription, error) {
-	sub, err := s.st.GetSopSubscriptionByToken(ctx, token)
-	if err != nil {
-		if errors.Is(err, store.ErrNotFound) {
-			return nil, nil
-		}
-		return nil, err
-	}
-	return sub, nil
-}
-
 // GetCurrentDeviceSubscriptions mirrors PushService.GetCurrentDeviceSubscriptions.
 func (s *Service) GetCurrentDeviceSubscriptions(ctx context.Context, accountID uuid.UUID, deviceId string) ([]*model.PushSubscription, error) {
 	return s.st.GetCurrentDeviceSubscriptions(ctx, accountID, deviceId)
@@ -260,39 +237,30 @@ func (s *Service) GetCurrentDeviceActiveSubscription(ctx context.Context, accoun
 		if !sub.IsActivated {
 			continue
 		}
-		if best == nil {
-			best = sub
-			continue
-		}
-		// OrderByDescending(Provider == Sop).ThenByDescending(UpdatedAt)
-		bestSop := best.Provider == model.PushProviderSop
-		subSop := sub.Provider == model.PushProviderSop
-		if subSop != bestSop {
-			if subSop {
-				best = sub
-			}
-			continue
-		}
-		if sub.UpdatedAt.Time().After(best.UpdatedAt.Time()) {
+		if best == nil || sub.UpdatedAt.Time().After(best.UpdatedAt.Time()) {
 			best = sub
 		}
 	}
 	return best, nil
 }
 
-// SubscribeSopStream mirrors PushService.SubscribeSopStream.
-func (s *Service) SubscribeSopStream(accountID uuid.UUID, deviceId string) (uuid.UUID, *SopStream) {
-	return s.streams.Subscribe(accountID, deviceId)
+// SubscribeStream registers a live SSE notification stream for an account.
+func (s *Service) SubscribeStream(accountID uuid.UUID, deviceId, appId string) (uuid.UUID, *NotificationStream) {
+	resolvedApp := ""
+	if strings.TrimSpace(appId) != "" {
+		resolvedApp = s.ResolveAppId(appId, true)
+	}
+	return s.streams.Subscribe(accountID, deviceId, resolvedApp)
 }
 
-// UnsubscribeSopStream mirrors PushService.UnsubscribeSopStream.
-func (s *Service) UnsubscribeSopStream(accountID, streamID uuid.UUID) {
+// UnsubscribeStream closes and removes a live SSE notification stream.
+func (s *Service) UnsubscribeStream(accountID, streamID uuid.UUID) {
 	s.streams.Unsubscribe(accountID, streamID)
 }
 
-// GetConnectedSopWebSocketDeviceIds mirrors
-// PushService.GetConnectedSopWebSocketDeviceIds.
-func (s *Service) GetConnectedSopWebSocketDeviceIds(accountID uuid.UUID) map[string]struct{} {
+// GetConnectedStreamDeviceIds returns device ids currently connected to the
+// SSE notification stream for accountID.
+func (s *Service) GetConnectedStreamDeviceIds(accountID uuid.UUID) map[string]struct{} {
 	return s.streams.ConnectedDeviceIds(accountID)
 }
 
@@ -375,7 +343,7 @@ func (s *Service) SendNotification(ctx context.Context, accountID uuid.UUID, top
 // DeliverPushNotification mirrors PushService.DeliverPushNotification.
 func (s *Service) DeliverPushNotification(ctx context.Context, notification *model.Notification, excludedWebSocketDeviceIds []string, isSavable bool) error {
 	s.obs.RecordNotificationSend(ctx, notification, "queue")
-	connectedSopDeviceIds := s.GetConnectedSopWebSocketDeviceIds(notification.AccountId)
+	connectedStreamDeviceIds := s.GetConnectedStreamDeviceIds(notification.AccountId)
 
 	appID := s.ResolveAppId(notification.AppIdValue(), true)
 	defaultApp := s.GetDefaultAppId()
@@ -384,19 +352,20 @@ func (s *Service) DeliverPushNotification(ctx context.Context, notification *mod
 		return err
 	}
 
-	if ShouldQueueSopReplay(isSavable, subscriptions) {
+	if ShouldQueueReplay(isSavable, subscriptions, s.streams.HasActiveInterest(notification.AccountId)) {
 		if err := s.replay.AppendNotification(ctx, notification); err != nil {
-			s.log.Warn("failed to append SOP replay notification", "notification_id", notification.Id, "error", err)
+			s.log.Warn("failed to append replay notification", "notification_id", notification.Id, "error", err)
 		}
 	}
 
-	s.streams.Broadcast(notification.AccountId, notification)
+	s.streams.Broadcast(notification.AccountId, notification, appID, defaultApp)
 
 	s.log.Info("delivering push notification", "topic", notification.Topic, "meta", notification.Meta)
 
+	websocketExclusions := buildWebSocketExclusions(connectedStreamDeviceIds, excludedWebSocketDeviceIds)
 	if len(subscriptions) == 0 {
 		s.log.Info("no push subscriptions found for account", "account_id", notification.AccountId)
-		return s.SendWebSocketNotification(ctx, notification, excludedWebSocketDeviceIds)
+		return s.SendWebSocketNotification(ctx, notification, websocketExclusions)
 	}
 
 	connectedWebSocketDeviceIds, err := s.getConnectedWebsocketDeviceIds(ctx, subscriptions)
@@ -408,15 +377,16 @@ func (s *Service) DeliverPushNotification(ctx context.Context, notification *mod
 
 	var remaining []*model.PushSubscription
 	for _, sub := range subscriptions {
-		if _, ok := connectedWebSocketDeviceIds[NormalizeSopDeviceId(sub.DeviceId)]; !ok {
-			remaining = append(remaining, sub)
+		if _, ok := connectedWebSocketDeviceIds[sub.DeviceId]; ok {
+			continue
 		}
+		if _, ok := connectedStreamDeviceIds[sub.DeviceId]; ok {
+			continue
+		}
+		remaining = append(remaining, sub)
 	}
-	subscriptionByDevice := s.selectSubscriptionsByDevice(remaining, connectedSopDeviceIds, notification)
+	subscriptionByDevice := s.selectSubscriptionsByDevice(remaining, notification)
 
-	s.recordSopDeliveryHolds(ctx, notification, subscriptions, connectedWebSocketDeviceIds)
-
-	websocketExclusions := buildWebSocketExclusions(connectedSopDeviceIds, excludedWebSocketDeviceIds)
 	if err := s.SendWebSocketNotification(ctx, notification, websocketExclusions); err != nil {
 		return err
 	}
@@ -521,22 +491,23 @@ func (s *Service) SendNotificationBatch(ctx context.Context, notification *model
 		}
 
 		s.obs.RecordNotificationSend(ctx, notification, "batch")
-		connectedSopDeviceIds := s.GetConnectedSopWebSocketDeviceIds(notification.AccountId)
+		connectedStreamDeviceIds := s.GetConnectedStreamDeviceIds(notification.AccountId)
 		subscriptions, err := s.st.ListActivatedSubscriptions(ctx, account, &appID, new(defaultApp))
 		if err != nil {
 			return err
 		}
 
-		if ShouldQueueSopReplay(save, subscriptions) {
+		if ShouldQueueReplay(save, subscriptions, s.streams.HasActiveInterest(notification.AccountId)) {
 			if err := s.replay.AppendNotification(ctx, notification); err != nil {
-				s.log.Warn("failed to append SOP replay notification", "notification_id", notification.Id, "error", err)
+				s.log.Warn("failed to append replay notification", "notification_id", notification.Id, "error", err)
 			}
 		}
 
-		s.streams.Broadcast(notification.AccountId, notification)
+		s.streams.Broadcast(notification.AccountId, notification, appID, defaultApp)
 
+		websocketExclusions := buildWebSocketExclusions(connectedStreamDeviceIds, excludedWebSocketDeviceIds)
 		if len(subscriptions) == 0 {
-			if err := s.SendWebSocketNotification(ctx, notification, excludedWebSocketDeviceIds); err != nil {
+			if err := s.SendWebSocketNotification(ctx, notification, websocketExclusions); err != nil {
 				return err
 			}
 			continue
@@ -551,15 +522,16 @@ func (s *Service) SendNotificationBatch(ctx context.Context, notification *model
 
 		var remaining []*model.PushSubscription
 		for _, sub := range subscriptions {
-			if _, ok := connectedWebSocketDeviceIds[NormalizeSopDeviceId(sub.DeviceId)]; !ok {
-				remaining = append(remaining, sub)
+			if _, ok := connectedWebSocketDeviceIds[sub.DeviceId]; ok {
+				continue
 			}
+			if _, ok := connectedStreamDeviceIds[sub.DeviceId]; ok {
+				continue
+			}
+			remaining = append(remaining, sub)
 		}
-		subscriptionByDevice := s.selectSubscriptionsByDevice(remaining, connectedSopDeviceIds, notification)
+		subscriptionByDevice := s.selectSubscriptionsByDevice(remaining, notification)
 
-		s.recordSopDeliveryHolds(ctx, notification, subscriptions, connectedWebSocketDeviceIds)
-
-		websocketExclusions := buildWebSocketExclusions(connectedSopDeviceIds, excludedWebSocketDeviceIds)
 		if err := s.SendWebSocketNotification(ctx, notification, websocketExclusions); err != nil {
 			return err
 		}
@@ -704,9 +676,6 @@ func (s *Service) SendPushNotification(ctx context.Context, subscription *model.
 			sendErr = fmt.Errorf("Notification pushed failed (%d) %s", appkResult.StatusCode, appkResult.Error)
 		}
 
-	case model.PushProviderSop:
-		return nil
-
 	case model.PushProviderUnifiedPush:
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, subscription.DeviceToken, nil)
 		if err != nil {
@@ -747,9 +716,7 @@ func (s *Service) SendPushNotification(ctx context.Context, subscription *model.
 			"provider", subscription.Provider.String(), "error", sendErr)
 	}
 
-	if subscription.Provider != model.PushProviderSop {
-		s.obs.RecordNotification(ctx, notification, subscription.Provider.ProviderName(), outcome, time.Since(startedAt).Milliseconds(), sendErr, &subscription.Id)
-	}
+	s.obs.RecordNotification(ctx, notification, subscription.Provider.ProviderName(), outcome, time.Since(startedAt).Milliseconds(), sendErr, &subscription.Id)
 
 	if outcome == model.DeliveryOutcomeSuccess {
 		s.log.Info("successfully pushed notification",
@@ -779,8 +746,8 @@ func (s *Service) getConnectedWebsocketDeviceIds(ctx context.Context, subscripti
 	var deviceIds []string
 	seen := map[string]struct{}{}
 	for _, sub := range subscriptions {
-		id := NormalizeSopDeviceId(sub.DeviceId)
-		if strings.TrimSpace(id) == "" {
+		id := strings.TrimSpace(sub.DeviceId)
+		if id == "" {
 			continue
 		}
 		if _, ok := seen[id]; ok {
@@ -802,24 +769,15 @@ func (s *Service) getConnectedWebsocketDeviceIds(ctx context.Context, subscripti
 
 func (s *Service) recordSkippedWebSocketDeliveries(ctx context.Context, notification *model.Notification, subscriptions []*model.PushSubscription, connected map[string]struct{}) {
 	for _, sub := range subscriptions {
-		if _, ok := connected[NormalizeSopDeviceId(sub.DeviceId)]; ok {
+		if _, ok := connected[sub.DeviceId]; ok {
 			s.obs.RecordNotification(ctx, notification, sub.Provider.ProviderName(), model.DeliveryOutcomeSkipped, 0, nil, &sub.Id)
 		}
 	}
 }
 
-func (s *Service) recordSopDeliveryHolds(ctx context.Context, notification *model.Notification, subscriptions []*model.PushSubscription, connected map[string]struct{}) {
-	for _, sub := range subscriptions {
-		if sub.Provider == model.PushProviderSop {
-			if _, ok := connected[NormalizeSopDeviceId(sub.DeviceId)]; !ok {
-				s.obs.RecordNotification(ctx, notification, "sop", model.DeliveryOutcomeHeld, 0, nil, &sub.Id)
-			}
-		}
-	}
-}
-
-// selectSubscriptionsByDevice mirrors PushService.SelectSubscriptionsByDevice.
-func (s *Service) selectSubscriptionsByDevice(subscriptions []*model.PushSubscription, connectedSopDeviceIds map[string]struct{}, notification *model.Notification) map[string]*model.PushSubscription {
+// selectSubscriptionsByDevice picks the highest-priority compatible push
+// subscription per device.
+func (s *Service) selectSubscriptionsByDevice(subscriptions []*model.PushSubscription, notification *model.Notification) map[string]*model.PushSubscription {
 	hasAnyAppk := isVoipPush(notification)
 	if hasAnyAppk {
 		hasAnyAppk = false
@@ -836,23 +794,18 @@ func (s *Service) selectSubscriptionsByDevice(subscriptions []*model.PushSubscri
 		if !isProviderCompatibleWithNotification(sub.Provider, notification, hasAnyAppk) {
 			continue
 		}
-		key := NormalizeSopDeviceId(sub.DeviceId)
+		key := sub.DeviceId
 		current, ok := result[key]
-		if !ok || getSubscriptionPriority(sub, connectedSopDeviceIds, notification) > getSubscriptionPriority(current, connectedSopDeviceIds, notification) {
+		if !ok || getSubscriptionPriority(sub, notification) > getSubscriptionPriority(current, notification) {
 			result[key] = sub
 		}
 	}
 	return result
 }
 
-// getSubscriptionPriority mirrors PushService.GetSubscriptionPriority.
-func getSubscriptionPriority(subscription *model.PushSubscription, connectedSopDeviceIds map[string]struct{}, notification *model.Notification) int {
+// getSubscriptionPriority returns the provider priority for notification delivery.
+func getSubscriptionPriority(subscription *model.PushSubscription, notification *model.Notification) int {
 	switch subscription.Provider {
-	case model.PushProviderSop:
-		if _, ok := connectedSopDeviceIds[NormalizeSopDeviceId(subscription.DeviceId)]; ok {
-			return 5
-		}
-		return 0
 	case model.PushProviderAppk:
 		if isVoipPush(notification) {
 			return 4
@@ -888,17 +841,14 @@ func isVoipPush(notification *model.Notification) bool {
 	return notification.PushType != nil && strings.EqualFold(*notification.PushType, "VoIP")
 }
 
-// ShouldQueueSopReplay mirrors PushService.ShouldQueueSopReplay.
-func ShouldQueueSopReplay(isSavable bool, subscriptions []*model.PushSubscription) bool {
+// ShouldQueueReplay reports whether a non-savable notification should be
+// appended to the ephemeral replay buffer for polling / reconnecting SSE
+// clients.
+func ShouldQueueReplay(isSavable bool, subscriptions []*model.PushSubscription, hasStreamInterest bool) bool {
 	if isSavable {
 		return false
 	}
-	for _, sub := range subscriptions {
-		if sub.Provider == model.PushProviderSop {
-			return true
-		}
-	}
-	return false
+	return len(subscriptions) == 0 || hasStreamInterest
 }
 
 // buildWebSocketExclusions mirrors PushService.BuildWebSocketExclusions.

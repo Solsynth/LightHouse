@@ -25,7 +25,7 @@ type PushProvider int
 const (
 	PushProviderApple       PushProvider = iota // 0
 	PushProviderGoogle                          // 1
-	PushProviderSop                             // 2
+	_                                           // 2 (formerly Sop, removed)
 	PushProviderUnifiedPush                     // 3
 	PushProviderAppk                            // 4
 )
@@ -37,8 +37,6 @@ func (p PushProvider) String() string {
 		return "Apple"
 	case PushProviderGoogle:
 		return "Google"
-	case PushProviderSop:
-		return "Sop"
 	case PushProviderUnifiedPush:
 		return "UnifiedPush"
 	case PushProviderAppk:
@@ -57,8 +55,6 @@ func (p PushProvider) ProviderName() string {
 		return "google"
 	case PushProviderAppk:
 		return "appk"
-	case PushProviderSop:
-		return "sop"
 	case PushProviderUnifiedPush:
 		return "unifiedpush"
 	default:

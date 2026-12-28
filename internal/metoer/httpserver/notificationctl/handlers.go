@@ -2,7 +2,9 @@ package notificationctl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -86,6 +88,173 @@ func list(deps Deps) gin.HandlerFunc {
 	}
 }
 
+func parseSinceQuery(c *gin.Context) (*time.Time, bool) {
+	raw := strings.TrimSpace(c.Query("since"))
+	if raw == "" {
+		return nil, true
+	}
+	parsed, err := time.Parse(time.RFC3339Nano, raw)
+	if err != nil {
+		parsed, err = time.Parse(time.RFC3339, raw)
+	}
+	if err != nil {
+		c.JSON(http.StatusBadRequest, errs.BadRequest("INVALID_SINCE", "The since parameter must be an RFC3339 timestamp."))
+		return nil, false
+	}
+	utc := parsed.UTC()
+	return &utc, true
+}
+
+// poll returns saved and ephemeral notifications without marking them viewed.
+// Authenticated directly with the user's main access token.
+func poll(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := middleware.CurrentUser(c)
+		if user == nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		accountID, err := uuid.Parse(user.Id)
+		if err != nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		since, ok := parseSinceQuery(c)
+		if !ok {
+			return
+		}
+		offset := queryInt(c, "offset", 0)
+		take := queryInt(c, "take", 20)
+		if take <= 0 {
+			take = 20
+		}
+		if take > 100 {
+			take = 100
+		}
+		app := c.Query("app")
+
+		notifications, totalCount, err := deps.Push.PollNotifications(c.Request.Context(), accountID, offset, take, app, since)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, errs.New("INTERNAL_ERROR", "Failed to poll notifications.", http.StatusInternalServerError))
+			return
+		}
+		c.Header("X-Total", strconv.Itoa(totalCount))
+		c.JSON(http.StatusOK, notificationsResponse(notifications))
+	}
+}
+
+const sseKeepaliveInterval = 25 * time.Second
+
+// stream pushes real-time notifications over Server-Sent Events using the
+// user's main access token. When `since` is provided, missed notifications
+// after that timestamp are replayed oldest-first before live events flow.
+func stream(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := middleware.CurrentUser(c)
+		session := middleware.CurrentSession(c)
+		if user == nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		accountID, err := uuid.Parse(user.Id)
+		if err != nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		since, ok := parseSinceQuery(c)
+		if !ok {
+			return
+		}
+
+		flusher, ok := c.Writer.(http.Flusher)
+		if !ok {
+			c.JSON(http.StatusInternalServerError, errs.New("INTERNAL_ERROR", "Streaming is not supported.", http.StatusInternalServerError))
+			return
+		}
+
+		deviceID := ""
+		if session != nil && session.ClientId != nil {
+			deviceID = *session.ClientId
+		}
+		app := c.Query("app")
+
+		streamID, notifStream := deps.Push.SubscribeStream(accountID, deviceID, app)
+		defer deps.Push.UnsubscribeStream(accountID, streamID)
+
+		c.Header("Content-Type", "text/event-stream")
+		c.Header("Cache-Control", "no-cache")
+		c.Header("Connection", "keep-alive")
+		c.Header("X-Accel-Buffering", "no")
+
+		writeEvent := func(eventName string, data string) {
+			_, _ = io.WriteString(c.Writer, "event: "+eventName+"\n")
+			_, _ = io.WriteString(c.Writer, "data: "+data+"\n\n")
+			flusher.Flush()
+		}
+
+		writeEvent("ready", `{"status":"connected"}`)
+
+		seen := map[uuid.UUID]struct{}{}
+		if since != nil {
+			missed, _, err := deps.Push.PollNotifications(c.Request.Context(), accountID, 0, 50, app, since)
+			if err == nil && len(missed) > 0 {
+				// PollNotifications returns newest-first; replay oldest-first.
+				for i := len(missed) - 1; i >= 0; i-- {
+					n := missed[i]
+					if _, dup := seen[n.Id]; dup {
+						continue
+					}
+					seen[n.Id] = struct{}{}
+					payload, _ := json.Marshal(notificationResponse(n))
+					writeEvent("notification", string(payload))
+				}
+			}
+		}
+
+		ctx := c.Request.Context()
+		liveCh := make(chan *model.Notification, 32)
+		go func() {
+			defer close(liveCh)
+			for notifStream.WaitToRead(ctx) {
+				for {
+					n, ok := notifStream.TryRead()
+					if !ok {
+						break
+					}
+					select {
+					case liveCh <- n:
+					case <-ctx.Done():
+						return
+					}
+				}
+			}
+		}()
+
+		keepalive := time.NewTicker(sseKeepaliveInterval)
+		defer keepalive.Stop()
+
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case n, open := <-liveCh:
+				if !open {
+					return
+				}
+				if _, dup := seen[n.Id]; dup {
+					continue
+				}
+				seen[n.Id] = struct{}{}
+				payload, _ := json.Marshal(notificationResponse(n))
+				writeEvent("notification", string(payload))
+			case <-keepalive.C:
+				_, _ = io.WriteString(c.Writer, ": keepalive\n\n")
+				flusher.Flush()
+			}
+		}
+	}
+}
+
 // markAllRead mirrors MarkAllNotificationsViewed.
 func markAllRead(deps Deps) gin.HandlerFunc {
 	return func(c *gin.Context) {
@@ -136,10 +305,6 @@ func subscribe(deps Deps) gin.HandlerFunc {
 		}
 		provider := model.PushProvider(*request.Provider)
 
-		if provider == model.PushProviderSop {
-			c.JSON(http.StatusBadRequest, errs.BadRequest("RING_NOTIFICATION_SOP_NOT_SUPPORTED", "Use /api/notifications/sop/subscription to register SOP provider."))
-			return
-		}
 		if request.DeviceToken == nil || strings.TrimSpace(*request.DeviceToken) == "" {
 			c.JSON(http.StatusBadRequest, errs.BadRequest("RING_NOTIFICATION_DEVICE_TOKEN_REQUIRED", "DeviceToken is required."))
 			return
@@ -147,21 +312,6 @@ func subscribe(deps Deps) gin.HandlerFunc {
 		if provider == model.PushProviderUnifiedPush && !isValidUnifiedPushEndpoint(*request.DeviceToken) {
 			c.JSON(http.StatusBadRequest, errs.BadRequest("RING_NOTIFICATION_INVALID_UP_ENDPOINT", "For UnifiedPush, DeviceToken must be a valid absolute HTTP(S) endpoint URL."))
 			return
-		}
-
-		accountID, err := uuid.Parse(user.Id)
-		if err != nil {
-			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
-			return
-		}
-
-		force := queryBool(c, "force")
-		if !force && session.ClientId != nil {
-			activeSubscription, err := deps.Push.GetCurrentDeviceActiveSubscription(c.Request.Context(), accountID, *session.ClientId)
-			if err == nil && activeSubscription != nil && activeSubscription.Provider == model.PushProviderSop {
-				c.JSON(http.StatusOK, activeSubscription)
-				return
-			}
 		}
 
 		var appId string
@@ -260,6 +410,40 @@ func currentSubscription(deps Deps) gin.HandlerFunc {
 			return
 		}
 		c.JSON(http.StatusOK, subscription)
+	}
+}
+
+// unsubscribeCurrent deletes push subscriptions for the current authenticated
+// device (optionally filtered by ?provider=<int>).
+func unsubscribeCurrent(deps Deps) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		user := middleware.CurrentUser(c)
+		session := middleware.CurrentSession(c)
+		if user == nil || session == nil || session.ClientId == nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		accountID, err := uuid.Parse(user.Id)
+		if err != nil {
+			c.JSON(http.StatusUnauthorized, errs.Unauthorized(""))
+			return
+		}
+		var provider *model.PushProvider
+		if raw := strings.TrimSpace(c.Query("provider")); raw != "" {
+			val, err := strconv.Atoi(raw)
+			if err != nil {
+				c.JSON(http.StatusBadRequest, errs.BadRequest("INVALID_PROVIDER", "The provider query parameter must be an integer."))
+				return
+			}
+			p := model.PushProvider(val)
+			provider = &p
+		}
+		affected, err := deps.Push.UnsubscribeCurrentDevice(c.Request.Context(), accountID, *session.ClientId, provider)
+		if err != nil {
+			c.JSON(http.StatusInternalServerError, errs.New("INTERNAL_ERROR", "Failed to delete subscriptions.", http.StatusInternalServerError))
+			return
+		}
+		c.JSON(http.StatusOK, affected)
 	}
 }
 

@@ -63,18 +63,18 @@ func (s *Store) ListSubscriptions(ctx context.Context, accountID uuid.UUID, reso
 	return items, nil
 }
 
-func (s *Store) GetSopSubscriptionByToken(ctx context.Context, token string) (*model.PushSubscription, error) {
-	var entity PushSubscriptionEntity
-	err := s.db(ctx).Where("provider = ? AND device_token = ? AND is_activated", int(model.PushProviderSop), token).Order("created_at").First(&entity).Error
-	if err != nil {
-		return nil, notFound(err)
+func (s *Store) DeleteCurrentDeviceSubscriptions(ctx context.Context, accountID uuid.UUID, deviceID string, provider *model.PushProvider) (int64, error) {
+	query := s.db(ctx).Unscoped().Where("account_id = ? AND device_id = ?", accountID, deviceID)
+	if provider != nil {
+		query = query.Where("provider = ?", int(*provider))
 	}
-	return subscriptionFromEntity(&entity), nil
+	result := query.Delete(&PushSubscriptionEntity{})
+	return result.RowsAffected, result.Error
 }
 
 func (s *Store) GetCurrentDeviceSubscriptions(ctx context.Context, accountID uuid.UUID, deviceID string) ([]*model.PushSubscription, error) {
 	var entities []PushSubscriptionEntity
-	if err := s.db(ctx).Where("account_id = ? AND device_id IN ?", accountID, []string{deviceID, deviceID + ":sop"}).Order("updated_at DESC").Find(&entities).Error; err != nil {
+	if err := s.db(ctx).Where("account_id = ? AND device_id = ?", accountID, deviceID).Order("updated_at DESC").Find(&entities).Error; err != nil {
 		return nil, err
 	}
 	items := make([]*model.PushSubscription, 0, len(entities))

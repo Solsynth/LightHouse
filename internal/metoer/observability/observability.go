@@ -7,7 +7,6 @@ package observability
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/google/uuid"
 
@@ -90,16 +89,7 @@ func (s *Service) RecordNotificationSend(ctx context.Context, n *model.Notificat
 	}
 }
 
-// MarkSopDeliveryRead promotes Held sop delivery records to Success
-// (MarkSopDeliveryReadAsync). Errors are logged and swallowed.
-func (s *Service) MarkSopDeliveryRead(ctx context.Context, subscriptionID uuid.UUID, notificationIDs []uuid.UUID) {
-	// Fire-and-forget: detach from the caller's cancellation so the read
-	// receipt lands even when the SSE client has already disconnected.
-	ctx = context.WithoutCancel(ctx)
-	if _, err := s.st.MarkSopDeliveryRead(ctx, subscriptionID, notificationIDs, time.Now().UTC()); err != nil {
-		s.log.Error("failed to mark SOP notification delivery as read", "error", err)
-	}
-}
+
 
 func truncateErr(err error) *string {
 	if err == nil {

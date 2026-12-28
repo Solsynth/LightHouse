@@ -36,7 +36,6 @@ import (
 	"src.solsynth.dev/sosys/metoer/httpserver"
 	"src.solsynth.dev/sosys/metoer/httpserver/adminctl"
 	"src.solsynth.dev/sosys/metoer/httpserver/notificationctl"
-	"src.solsynth.dev/sosys/metoer/httpserver/sopctl"
 	"src.solsynth.dev/sosys/metoer/middleware"
 	"src.solsynth.dev/sosys/metoer/migrate"
 	"src.solsynth.dev/sosys/metoer/observability"
@@ -140,8 +139,8 @@ func run(log *slog.Logger) error {
 	queueSvc := queue.New(cfg.ConsumerCountValue(), log)
 
 	appSenders := push.NewApps(cfg, &http.Client{Timeout: 30 * time.Second})
-	streams := push.NewSopStreams()
-	replay := push.NewSopNotificationReplayBuffer(rc.Cache)
+	streams := push.NewNotificationStreams()
+	replay := push.NewNotificationReplayBuffer(rc.Cache)
 	ws := &events.WebSocketService{Bus: nc, Blade: clients, Log: log}
 	actionLogs := &grpcclient.ActionLogService{Client: clients.ActionLog(), Log: log}
 	pushSvc := push.New(appSenders, st, queueSvc.EnqueuePushNotification, streams, replay, ws, obs, actionLogs, nil, log)
@@ -198,11 +197,6 @@ func run(log *slog.Logger) error {
 			Store: st,
 			Perm:  clients.Permission(),
 			Log:   log,
-		})
-		sopctl.Register(api, sopctl.Deps{
-			Push: pushSvc,
-			Perm: clients.Permission(),
-			Log:  log,
 		})
 		adminctl.Register(api, adminctl.Deps{
 			Plans: plans,

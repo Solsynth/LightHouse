@@ -159,20 +159,19 @@ var ringSwagger = buildDoc(
 	[]routeSpec{
 		{path: "/api/notifications/count", method: "GET", tag: "Notifications", summary: "Count unread notifications"},
 		{path: "/api/notifications", method: "GET", tag: "Notifications", summary: "List notifications (X-Total header)"},
+		{path: "/api/notifications/poll", method: "GET", tag: "Notifications", summary: "Poll notifications (saved + ephemeral, without marking read)"},
+		{path: "/api/notifications/stream", method: "GET", tag: "Notifications", summary: "Stream notifications over SSE using the main access token"},
 		{path: "/api/notifications/all/read", method: "POST", tag: "Notifications", summary: "Mark all notifications viewed", forbidden: true},
 		{path: "/api/notifications/subscription", method: "PUT", tag: "Notifications", summary: "Subscribe a device to push notifications", forbidden: true},
 		{path: "/api/notifications/subscription", method: "GET", tag: "Notifications", summary: "List the account's push subscriptions"},
 		{path: "/api/notifications/subscription/current", method: "GET", tag: "Notifications", summary: "Get the current device's active subscription"},
+		{path: "/api/notifications/subscription/current", method: "DELETE", tag: "Notifications", summary: "Unsubscribe the current device", forbidden: true},
 		{path: "/api/notifications/subscription/{subscriptionId}", method: "DELETE", tag: "Notifications", summary: "Unsubscribe a device", params: []string{"subscriptionId"}, forbidden: true},
 		{path: "/api/notifications/send", method: "POST", tag: "Notifications", summary: "Send a notification to accounts (batch)", forbidden: true},
 		{path: "/api/notifications/preferences", method: "GET", tag: "Notifications", summary: "List notification preferences"},
 		{path: "/api/notifications/preferences/{topic}", method: "GET", tag: "Notifications", summary: "Get a topic's preference level", params: []string{"topic"}},
 		{path: "/api/notifications/preferences/{topic}", method: "PUT", tag: "Notifications", summary: "Set a topic's preference level", params: []string{"topic"}, forbidden: true},
 		{path: "/api/notifications/preferences/{topic}", method: "DELETE", tag: "Notifications", summary: "Delete a topic preference", params: []string{"topic"}, forbidden: true},
-
-		{path: "/api/notifications/sop/subscription", method: "POST", tag: "SOP", summary: "Register a SOP push token", forbidden: true},
-		{path: "/api/notifications/sop", method: "GET", tag: "SOP", summary: "List notifications by SOP token (X-Total header)"},
-		{path: "/api/notifications/sop/stream", method: "GET", tag: "SOP", summary: "Stream notifications over SSE"},
 
 		{path: "/api/admin/email-plans", method: "POST", tag: "Email Plans", summary: "Create an email sending plan", forbidden: true},
 		{path: "/api/admin/email-plans", method: "GET", tag: "Email Plans", summary: "List email sending plans (X-Total header)", forbidden: true},

@@ -3,7 +3,6 @@ package push
 import (
 	"context"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -12,33 +11,35 @@ import (
 	"src.solsynth.dev/sosys/metoer/model"
 )
 
-// SopNotificationReplayBuffer ports
-// DysonNetwork.Ring.Notification.SopNotificationReplayBuffer: the offline
-// safety net for SOP devices, stored under the shared Redis keys
-// ring:sop:replay:{accountId} (data + lock, mirroring the C# GetCacheKey /
-// GetLockKey).
-type SopNotificationReplayBuffer struct {
+// NotificationReplayBuffer stores recent non-savable notifications in Redis so
+// polling and reconnecting SSE clients do not miss ephemeral pushes (such as
+// chat messages) when native push providers (FCM/APNs) are not registered.
+type NotificationReplayBuffer struct {
 	cache cache.CacheService
 }
 
 const (
 	maxReplayNotifications = 100
-	replayTtl              = 30 * 24 * time.Hour
+	replayTtl              = 24 * time.Hour
 	replayLockExpiry       = 10 * time.Second
 	replayLockWait         = 2 * time.Second
 	replayLockRetry        = 100 * time.Millisecond
 )
 
-// NewSopNotificationReplayBuffer builds the buffer over the shared cache
-// service.
-func NewSopNotificationReplayBuffer(c cache.CacheService) *SopNotificationReplayBuffer {
-	return &SopNotificationReplayBuffer{cache: c}
+// NewNotificationReplayBuffer builds the buffer over the shared cache service.
+func NewNotificationReplayBuffer(c cache.CacheService) *NotificationReplayBuffer {
+	return &NotificationReplayBuffer{cache: c}
 }
 
-func replayCacheKey(accountID uuid.UUID) string { return "ring:sop:replay:" + accountID.String() }
+func replayCacheKey(accountID uuid.UUID) string {
+	return "ring:notifications:replay:" + accountID.String()
+}
 
 // GetNotifications loads the replay list (empty when absent).
-func (b *SopNotificationReplayBuffer) GetNotifications(ctx context.Context, accountID uuid.UUID) ([]model.Notification, error) {
+func (b *NotificationReplayBuffer) GetNotifications(ctx context.Context, accountID uuid.UUID) ([]model.Notification, error) {
+	if b == nil || b.cache == nil {
+		return nil, nil
+	}
 	var notifications []model.Notification
 	found, err := b.cache.GetData(ctx, replayCacheKey(accountID), &notifications, "")
 	if err != nil {
@@ -51,8 +52,11 @@ func (b *SopNotificationReplayBuffer) GetNotifications(ctx context.Context, acco
 }
 
 // AppendNotification adds a notification under the lock, deduplicating by
-// id, ordering created_at DESC and capping at MaxReplayNotifications.
-func (b *SopNotificationReplayBuffer) AppendNotification(ctx context.Context, n *model.Notification) error {
+// id, ordering created_at DESC and capping at maxReplayNotifications.
+func (b *NotificationReplayBuffer) AppendNotification(ctx context.Context, n *model.Notification) error {
+	if b == nil || b.cache == nil {
+		return nil
+	}
 	accountID := n.AccountId
 	_, err := b.cache.ExecuteWithLock(ctx, replayCacheKey(accountID), replayLockExpiry, replayLockWait, replayLockRetry, func(ctx context.Context) error {
 		notifications, err := b.GetNotifications(ctx, accountID)
@@ -75,43 +79,4 @@ func (b *SopNotificationReplayBuffer) AppendNotification(ctx context.Context, n 
 		return b.cache.SetData(ctx, replayCacheKey(accountID), filtered, "List`1", replayTtl)
 	})
 	return err
-}
-
-// RemoveNotifications removes the given ids under the lock (no-op when the
-// id set is empty or nothing matched).
-func (b *SopNotificationReplayBuffer) RemoveNotifications(ctx context.Context, accountID uuid.UUID, ids []uuid.UUID) error {
-	removeSet := map[uuid.UUID]struct{}{}
-	for _, id := range ids {
-		removeSet[id] = struct{}{}
-	}
-	if len(removeSet) == 0 {
-		return nil
-	}
-	_, err := b.cache.ExecuteWithLock(ctx, replayCacheKey(accountID), replayLockExpiry, replayLockWait, replayLockRetry, func(ctx context.Context) error {
-		notifications, err := b.GetNotifications(ctx, accountID)
-		if err != nil {
-			return err
-		}
-		remaining := notifications[:0]
-		for _, item := range notifications {
-			if _, ok := removeSet[item.Id]; !ok {
-				remaining = append(remaining, item)
-			}
-		}
-		if len(remaining) == len(notifications) {
-			return nil // nothing removed (the C# skips the write)
-		}
-		return b.cache.SetData(ctx, replayCacheKey(accountID), remaining, "List`1", replayTtl)
-	})
-	return err
-}
-
-// NormalizeSopDeviceId mirrors PushService.NormalizeSopDeviceId: strips the
-// ":sop" suffix.
-func NormalizeSopDeviceId(deviceId string) string {
-	const sopSuffix = ":sop"
-	if strings.HasSuffix(deviceId, sopSuffix) {
-		return deviceId[:len(deviceId)-len(sopSuffix)]
-	}
-	return deviceId
 }

@@ -4,8 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
-
 	"src.solsynth.dev/sosys/metoer/model"
 )
 
@@ -24,10 +22,4 @@ func (s *Store) RecordNotificationSend(ctx context.Context, record *model.Notifi
 	return s.db(ctx).Create(&entity).Error
 }
 
-func (s *Store) MarkSopDeliveryRead(ctx context.Context, subscriptionID uuid.UUID, notificationIDs []uuid.UUID, now time.Time) (int64, error) {
-	if len(notificationIDs) == 0 {
-		return 0, nil
-	}
-	result := s.db(ctx).Model(&NotificationDeliveryRecordEntity{}).Where("provider = ? AND subscription_id = ? AND outcome = ? AND notification_id IN ?", "sop", subscriptionID, int(model.DeliveryOutcomeHeld), notificationIDs).Updates(map[string]any{"outcome": int(model.DeliveryOutcomeSuccess), "updated_at": now.UTC()})
-	return result.RowsAffected, result.Error
-}
+
