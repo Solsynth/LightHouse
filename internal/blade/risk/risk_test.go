@@ -450,9 +450,9 @@ func TestRiskChallengeOpenBucketAsksAfterTooManyOpens(t *testing.T) {
 	}
 	router, _ := newTestRouter(t, controller)
 
-	// First challenge open passes, then every challenge-opening endpoint
-	// shares the exhausted bucket: main challenge, QR generate, sudo, and
-	// passkey assertion starts.
+	// First challenge open passes, then every login challenge-opening endpoint
+	// shares the exhausted bucket: main challenge, QR generate, and passkey
+	// assertion starts. Sudo opens are exempt and keep passing.
 	cases := []struct {
 		path string
 		want int
@@ -460,7 +460,6 @@ func TestRiskChallengeOpenBucketAsksAfterTooManyOpens(t *testing.T) {
 		{"/stargate/auth/challenge", http.StatusOK},
 		{"/stargate/auth/challenge", http.StatusLocked},
 		{"/passport/auth/qr/generate", http.StatusLocked},
-		{"/stargate/auth/sudo", http.StatusLocked},
 		{"/stargate/auth/passkey/start", http.StatusLocked},
 		{"/stargate/auth/challenge/ch-1/passkey/start", http.StatusLocked},
 	}
@@ -470,6 +469,13 @@ func TestRiskChallengeOpenBucketAsksAfterTooManyOpens(t *testing.T) {
 		if rec.Code != tc.want {
 			t.Fatalf("POST %s status = %d body = %s, want %d", tc.path, rec.Code, rec.Body.String(), tc.want)
 		}
+	}
+
+	// Elevation ("sudo") opens are exempt: no bucket, no captcha challenge.
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, testRequest(http.MethodPost, "/stargate/auth/sudo"))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("POST /stargate/auth/sudo status = %d body = %s, want 200 (sudo opens are exempt)", rec.Code, rec.Body.String())
 	}
 }
 

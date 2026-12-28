@@ -47,8 +47,8 @@ serviceNames = ["ring", "pass", "drive", "sphere", "develop", "insight", "zone",
 coreServiceNames = ["ring", "pass", "drive", "sphere"]
 
 [rateLimit]
-requestsPerMinute = 120
-burstAllowance = 10
+requestsPerMinute = 240
+burstAllowance = 30
 
 [health]
 checkIntervalSeconds = 10
@@ -346,9 +346,11 @@ Current implementation follows `DysonTokenAuthHandler` behavior:
 
 `[rateLimit]` enables per-client token buckets in front of proxied traffic:
 reads use the general bucket and get a grace window after a valid proof, while
-mutations (`POST`/`PUT`/`PATCH`/`DELETE`), auth-challenge opens
-(`POST /auth/challenge`, QR/passkey/sudo starts), and factor-code requests have
-stricter policies. Factor-code requests (`POST /auth/challenge/{id}/factors/{factorId}`)
+mutations (`POST`/`PUT`/`PATCH`/`DELETE`), login-challenge opens
+(`POST /auth/challenge`, QR/passkey starts), and factor-code requests have
+stricter policies. Elevation (`POST /auth/sudo`) opens are exempt: their caller
+already holds an authenticated, interactive session, so they never see a
+challenge. Factor-code requests (`POST /auth/challenge/{id}/factors/{factorId}`)
 always require a fresh proof, even when the read grace window is active.
 When a client exceeds a bucket Blade answers `423 Locked` with:
 
@@ -370,10 +372,10 @@ the surface that unblocks it.
 ```toml
 [rateLimit]
 enabled = true
-requestsPerMinute = 120
-burstAllowance = 10
-mutationRequestsPerMinute = 20
-mutationBurstAllowance = 5
+requestsPerMinute = 240
+burstAllowance = 30
+mutationRequestsPerMinute = 60
+mutationBurstAllowance = 15
 challengeRequestsPerMinute = 4
 challengeBurstAllowance = 1
 captchaGraceSeconds = 300

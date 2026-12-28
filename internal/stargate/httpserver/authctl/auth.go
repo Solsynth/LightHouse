@@ -3103,9 +3103,6 @@ func (h *handler) completeSudoElevation(ctx context.Context, challenge *model.Au
 		h.logError("update elevation challenge", err)
 	}
 	h.d.Auth.RecordSudoElevated(ctx, challenge)
-	// A completed elevation releases its per-IP new-challenge quota slot,
-	// mirroring a completed login.
-	risk.ReleaseChallenge(ctx, h.d.Redis, derefStr(challenge.IpAddress), challenge.Id)
 	// The bound session's client polls the challenge document (it carries
 	// sudo_until); the event lets the account's other devices observe the
 	// elevation. Mirrors the challenge-completion side effects of the login
@@ -3138,25 +3135,21 @@ func (h *handler) createSudoChallenge(c *gin.Context) {
 	ipAddress := middleware.ClientIP(c.Request)
 	userAgent := c.Request.UserAgent()
 
-	// Rate limits mirror createChallenge: a fail2banned IP is refused, and the
-	// per-IP new-challenge quota is claimed before any further work (released
-	// once the elevation completes).
+	// A fail2banned IP is still refused, but elevation opens take no per-IP
+	// new-challenge quota: that limit guards anonymous login attempts, and the
+	// elevation caller already holds an authenticated, interactive session.
+	// Charging quota here also starved logins — an abandoned elevation never
+	// releases its slot (no session is minted to release it).
 	if !risk.IPAllowed(ctx, h.d.Redis, h.d.Cfg, ipAddress) {
 		c.JSON(http.StatusTooManyRequests, errs.New("RATE_LIMITED",
 			"Too many failed sign-in attempts. Try again later.", http.StatusTooManyRequests))
 		return
 	}
 	challengeID := uuid.NewString()
-	if !risk.ChallengeAllowed(ctx, h.d.Redis, h.d.Cfg, ipAddress, challengeID) {
-		c.JSON(http.StatusTooManyRequests, errs.New("RATE_LIMITED",
-			"Too many sign-in attempts from this network. Try again later.", http.StatusTooManyRequests))
-		return
-	}
 
 	factors, err := h.d.Store.GetAuthFactors(ctx, uuid.MustParse(user.Id))
 	if err != nil {
 		h.logError("sudo factors", err)
-		risk.ReleaseChallenge(ctx, h.d.Redis, ipAddress, challengeID)
 		c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
 		return
 	}
@@ -3170,7 +3163,6 @@ func (h *handler) createSudoChallenge(c *gin.Context) {
 	mode, err := h.d.Store.GetSecurityMode(ctx, user.Id)
 	if err != nil {
 		h.logError("sudo security mode", err)
-		risk.ReleaseChallenge(ctx, h.d.Redis, ipAddress, challengeID)
 		c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
 		return
 	}
@@ -3183,7 +3175,6 @@ func (h *handler) createSudoChallenge(c *gin.Context) {
 		steps = 1
 	}
 	if steps < 1 {
-		risk.ReleaseChallenge(ctx, h.d.Redis, ipAddress, challengeID)
 		c.JSON(http.StatusForbidden, errs.New("AUTH_NO_AUTH_FACTORS",
 			"Account has no authentication factors that can satisfy re-authentication.", http.StatusForbidden))
 		return
@@ -3210,7 +3201,6 @@ func (h *handler) createSudoChallenge(c *gin.Context) {
 	}
 	if err := h.d.Store.CreateAuthChallenge(ctx, challenge); err != nil {
 		h.logError("create elevation challenge", err)
-		risk.ReleaseChallenge(ctx, h.d.Redis, ipAddress, challengeID)
 		c.JSON(http.StatusInternalServerError, errs.New("SERVER_ERROR", "An internal server error occurred.", http.StatusInternalServerError))
 		return
 	}

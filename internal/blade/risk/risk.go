@@ -360,8 +360,9 @@ func (c *Controller) Enabled() bool { return c != nil && c.enabled }
 
 // Handler wraps the gateway route handler with risk control. Exempt routes pass
 // through unchanged. Reads use the general bucket plus its grace window;
-// mutations and auth-challenge opens use their own stricter buckets; factor
-// code requests always require a fresh proof.
+// mutations and login-challenge opens use their own stricter buckets; factor
+// code requests always require a fresh proof. Elevation ("sudo") opens are
+// exempt: their caller already holds an authenticated, interactive session.
 func (c *Controller) Handler(next gin.HandlerFunc) gin.HandlerFunc {
 	if !c.Enabled() {
 		return next
@@ -742,16 +743,17 @@ func isFactorCodeRequest(method string, auth []string) bool {
 		auth[2] == "factors" && auth[3] != ""
 }
 
-// isChallengeOpenRequest matches the endpoints that create an auth challenge:
-// the main challenge, QR login, passkey assertion starts, and sudo challenges.
+// isChallengeOpenRequest matches the endpoints that create a login challenge:
+// the main challenge, QR login, and passkey assertion starts. Elevation
+// ("sudo") opens are deliberately not challenges here: they are authenticated,
+// session-bound re-auth steps (see isExemptRequest), so their traffic never
+// competes with anonymous login attempts for the challenge bucket.
 func isChallengeOpenRequest(method string, auth []string) bool {
 	if method != http.MethodPost || len(auth) == 0 {
 		return false
 	}
 	switch {
 	case len(auth) == 1 && auth[0] == "challenge":
-		return true
-	case len(auth) == 1 && auth[0] == "sudo":
 		return true
 	case len(auth) == 2 && auth[0] == "qr" && auth[1] == "generate":
 		return true
@@ -803,6 +805,15 @@ func isExemptRequest(r *http.Request) bool {
 	}
 	if len(parts) >= 3 && parts[0] == "auth" && parts[1] == "sign-in" && parts[2] == "config" {
 		return true
+	}
+	// Elevation ("sudo") opens are authenticated, interactive re-auth steps,
+	// not anonymous login attempts: rate limiting them only punishes a client
+	// that already holds a session, and charging them here would starve the
+	// login-challenge bucket. Login challenge opens keep that stricter bucket.
+	if r.Method == http.MethodPost {
+		if auth := authSubpath(path); len(auth) == 1 && auth[0] == "sudo" {
+			return true
+		}
 	}
 	return false
 }

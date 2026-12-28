@@ -86,8 +86,8 @@ enabled = true
 		t.Fatalf("load: %v", err)
 	}
 	rl := cfg.RateLimit
-	if rl.RequestsPerMinute != 120 || rl.BurstAllowance != 10 ||
-		rl.MutationRequestsPerMinute != 20 || rl.MutationBurstAllowance != 5 ||
+	if rl.RequestsPerMinute != 240 || rl.BurstAllowance != 30 ||
+		rl.MutationRequestsPerMinute != 60 || rl.MutationBurstAllowance != 15 ||
 		rl.ChallengeRequestsPerMinute != 4 || rl.ChallengeBurstAllowance != 1 ||
 		rl.CaptchaGraceSeconds != 300 || rl.CaptchaCookieName != "CaptchaToken" {
 		t.Fatalf("rate limit defaults = %+v", rl)

@@ -107,7 +107,8 @@ type RateLimitConfig struct {
 	MutationRequestsPerMinute int `mapstructure:"mutationRequestsPerMinute"`
 	MutationBurstAllowance    int `mapstructure:"mutationBurstAllowance"`
 	// ChallengeRequestsPerMinute and ChallengeBurstAllowance govern endpoints
-	// that open an auth challenge (POST /auth/challenge, QR/passkey/sudo starts).
+	// that open a login challenge (POST /auth/challenge, QR/passkey starts).
+	// Elevation ("sudo") opens are exempt from risk control.
 	ChallengeRequestsPerMinute int `mapstructure:"challengeRequestsPerMinute"`
 	ChallengeBurstAllowance    int `mapstructure:"challengeBurstAllowance"`
 }
@@ -225,10 +226,10 @@ func Load(configPath string) (*Config, error) {
 	viper.SetDefault("cache.serializer", "JSON")
 	viper.SetDefault("cache.redisUrl", "")
 	viper.SetDefault("rateLimit.enabled", false)
-	viper.SetDefault("rateLimit.requestsPerMinute", 120)
-	viper.SetDefault("rateLimit.burstAllowance", 10)
-	viper.SetDefault("rateLimit.mutationRequestsPerMinute", 20)
-	viper.SetDefault("rateLimit.mutationBurstAllowance", 5)
+	viper.SetDefault("rateLimit.requestsPerMinute", 240)
+	viper.SetDefault("rateLimit.burstAllowance", 30)
+	viper.SetDefault("rateLimit.mutationRequestsPerMinute", 60)
+	viper.SetDefault("rateLimit.mutationBurstAllowance", 15)
 	viper.SetDefault("rateLimit.challengeRequestsPerMinute", 4)
 	viper.SetDefault("rateLimit.challengeBurstAllowance", 1)
 	viper.SetDefault("rateLimit.captchaGraceSeconds", 300)

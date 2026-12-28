@@ -66,13 +66,14 @@ coreServiceNames = ["drive", "sphere"]
 # Edge risk control: per-client token buckets. When exhausted the gateway answers
 # 423 with X-Captcha-Required: 1 and accepts a unified captcha proof token in
 # X-Captcha-Token (or the CaptchaToken cookie). Reads get a grace window;
-# mutations and auth-challenge opens use their own stricter buckets; factor code
-# requests always require a fresh proof.
+# mutations and login-challenge opens use their own stricter buckets; factor code
+# requests always require a fresh proof. Elevation ("sudo") opens are exempt:
+# their caller already holds an authenticated, interactive session.
 enabled = false
-requestsPerMinute = 120
-burstAllowance = 10
-mutationRequestsPerMinute = 20
-mutationBurstAllowance = 5
+requestsPerMinute = 240
+burstAllowance = 30
+mutationRequestsPerMinute = 60
+mutationBurstAllowance = 15
 challengeRequestsPerMinute = 4
 challengeBurstAllowance = 1
 captchaGraceSeconds = 300

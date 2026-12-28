@@ -677,3 +677,25 @@ func TestSudoPasskeyOnlyElevatesInOneCeremony(t *testing.T) {
 		t.Fatal("passkey ceremony did not elevate the session")
 	}
 }
+
+// TestSudoChallengeNeverListedAsPending pins that elevation challenges stay
+// out of the cross-device pending list. ListPendingChallenges exists so a
+// trusted device can approve a LOGIN attempt; an elevation is bound to the
+// session that opened it, so surfacing it there would ask other devices to
+// approve an action only the bound session can complete.
+func TestSudoChallengeNeverListedAsPending(t *testing.T) {
+	sh := newSudoHarness(t, sudoSeed{
+		factors: []sudoFactorSeed{sudoPasswordSeed(t, model.AuthFactorTypePassword, sudoTestPassword, 1)},
+	})
+	created := sh.createSudo(t)
+
+	pending, err := sh.h.d.Store.ListPendingChallenges(sh.ctx, sh.accountID)
+	if err != nil {
+		t.Fatalf("list pending challenges: %v", err)
+	}
+	for _, item := range pending {
+		if item.Id == created.Id {
+			t.Fatalf("elevation challenge %s surfaced in pending challenges: %+v", created.Id, pending)
+		}
+	}
+}

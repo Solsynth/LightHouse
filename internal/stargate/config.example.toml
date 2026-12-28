@@ -409,9 +409,12 @@ fail2banDeclineMax = 3
 # escalated to require all available factors (unless the account's mode
 # overrides it).
 challengeFailEscalateAfter = 2
-# Maximum number of new challenges a single IP may create within
+# Maximum number of new LOGIN challenges a single IP may create within
 # challengeWindow. A challenge that completes into a session releases its
 # slot, so successful logins never count against the quota. "0" disables it.
+# Elevation ("sudo") opens are exempt: their caller already holds an
+# authenticated, interactive session, and an abandoned elevation has no
+# session to release a slot for.
 maxChallengesPerIp = 3
 # Rolling window for the per-IP new-challenge quota.
 challengeWindow = "1h"
