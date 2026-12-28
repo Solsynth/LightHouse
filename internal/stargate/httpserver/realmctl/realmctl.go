@@ -89,6 +89,7 @@ func Register(api *gin.RouterGroup, d Deps) {
 	realms := api.Group("/realms")
 	realms.GET("/public", d.listCommunityRealms)
 	realms.GET("/quota", middleware.RequireAuth(), d.getQuota)
+	realms.GET("/permissions/effective", middleware.RequireAuth(), d.listEffectivePermissions)
 	realms.GET("/invites", middleware.RequireAuth(), d.listInvites)
 	realms.POST("/invites/:slug", middleware.RequireAuth(),
 		middleware.AskPermission(d.Perm, permission.RealmsInvitesManage), d.inviteMember)

@@ -17,6 +17,7 @@ func TestRegisterMountsPermissionAndGroupRoutes(t *testing.T) {
 		mounted[route.Method+" "+route.Path] = true
 	}
 	want := []string{
+		"GET /api/realms/permissions/effective",
 		"GET /api/realms/:slug/permissions/effective",
 		"GET /api/realms/:slug/permissions/grants/roles",
 		"PUT /api/realms/:slug/permissions/grants/roles/:roleLevel",

@@ -168,8 +168,31 @@ func (h *handler) realmMembership(ctx context.Context, realmID, accountID uuid.U
 	return value.GetValue(), true
 }
 
-// validatePostRealm verifies that the realm exists and the poster belongs to
-// it. It returns an HTTP status and message when the realm must be rejected.
+// realmPermission reports whether the account holds a realm-level permission
+// key (e.g. "post.create"). checked is false when no realm gRPC client is
+// reachable.
+func (h *handler) realmPermission(ctx context.Context, realmID, accountID uuid.UUID, permission string) (allowed, checked bool) {
+	if realmID == uuid.Nil || accountID == uuid.Nil {
+		return false, true
+	}
+	if h.core == nil || h.core.Clients == nil || h.core.Clients.Realm == nil {
+		return true, false
+	}
+	value, err := h.core.Clients.Realm.HasPermission(ctx, &gen.DyHasRealmPermissionRequest{
+		RealmId:    realmID.String(),
+		AccountId:  accountID.String(),
+		Permission: permission,
+	})
+	if err != nil {
+		h.log.Warn("posts: realm permission check failed", "realm", realmID, "permission", permission, "error", err)
+		return true, false
+	}
+	return value.GetValue(), true
+}
+
+// validatePostRealm verifies that the realm exists, the poster belongs to
+// it, and holds the post.create permission. It returns an HTTP status and
+// message when the realm must be rejected.
 func (h *handler) validatePostRealm(ctx context.Context, realmID, accountID uuid.UUID) (int, string) {
 	if _, err := h.realmByID(ctx, realmID); err != nil {
 		if errors.Is(err, errRealmUnavailable) {
@@ -191,6 +214,10 @@ func (h *handler) validatePostRealm(ctx context.Context, realmID, accountID uuid
 	}
 	if !member {
 		return 403, "REALM_MEMBERSHIP_REQUIRED"
+	}
+	allowed, permChecked := h.realmPermission(ctx, realmID, accountID, "post.create")
+	if permChecked && !allowed {
+		return 403, "REALM_POST_PERMISSION_DENIED"
 	}
 	return 0, ""
 }

@@ -14,6 +14,36 @@ import (
 
 // ─────────────────────────── effective permissions ───────────────────────────
 
+// listEffectivePermissions mirrors GET /permissions/effective: returns the
+// resolved permission map for every realm the authenticated account has
+// joined, so clients (post composer, chat rooms) can reflect permissions in
+// one request.
+func (d Deps) listEffectivePermissions(c *gin.Context) {
+	account := currentAccount(c)
+	if account == nil {
+		return
+	}
+	accountID, _ := accountIDOf(account)
+	ctx := c.Request.Context()
+	realmIDs, err := d.Store.JoinedRealmIDs(ctx, accountID)
+	if err != nil {
+		internalError(c, d.Log, err)
+		return
+	}
+	out := make([]realm.EffectivePermissions, 0, len(realmIDs))
+	for _, realmID := range realmIDs {
+		effective, err := d.Service.EffectivePermissions(ctx, realmID, accountID)
+		if err != nil {
+			internalError(c, d.Log, err)
+			return
+		}
+		out = append(out, realm.EffectivePermissions{
+			RealmId: realmID, AccountId: accountID, Permissions: effective,
+		})
+	}
+	c.JSON(http.StatusOK, out)
+}
+
 // effectivePermissions mirrors GET /:slug/permissions/effective: the resolved
 // key map for the authenticated account. Non-members get an empty map.
 func (d Deps) effectivePermissions(c *gin.Context) {
