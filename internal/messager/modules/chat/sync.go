@@ -38,58 +38,105 @@ func (i *instance) unreadForAccount(ctx context.Context, accountID string, roomI
 		query = query.Where("chat_room_id IN ?", roomIDs)
 	}
 	var members []*store.ChatMemberEntity
-	if err := query.Find(&members).Error; err != nil {
+	if err := query.Find(&members).Error; err != nil || len(members) == 0 {
 		return out
 	}
+
+	notifyByRoom := make(map[string]int, len(members))
+	memberRoomIDs := make([]uuid.UUID, 0, len(members))
 	for _, member := range members {
-		summary := unreadSummary{}
-		base := i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).
-			Where("chat_room_id = ? AND sender_id <> ?", member.ChatRoomID, member.ID).
-			Where("type <> 'placeholder' AND type NOT LIKE 'messages.%'")
-		if member.LastReadAt != nil {
-			base = base.Where("created_at > ?", *member.LastReadAt)
+		key := member.ChatRoomID.String()
+		out[key] = unreadSummary{}
+		notifyByRoom[key] = member.Notify
+		memberRoomIDs = append(memberRoomIDs, member.ChatRoomID)
+	}
+
+	type unreadRow struct {
+		ChatRoomID   uuid.UUID `gorm:"column:chat_room_id"`
+		UnreadTotal  int       `gorm:"column:unread_total"`
+		MentionTotal int       `gorm:"column:mention_total"`
+	}
+
+	isPostgres := i.db.Dialector.Name() == "postgres"
+	mentionExpr := "msg.members_mentioned LIKE ?"
+	mentionArg := `%"` + accountID + `"%`
+	if isPostgres {
+		mentionExpr = "msg.members_mentioned @> ?"
+		mentionArg = `["` + accountID + `"]`
+	}
+
+	const chunkSize = 500
+	for start := 0; start < len(memberRoomIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(memberRoomIDs) {
+			end = len(memberRoomIDs)
 		}
-		var hasUnread int64
-		_ = base.Count(&hasUnread).Error
-		summary.hasUnread = hasUnread > 0
-		switch member.Notify {
-		case int(model.ChatNotifyNone):
-			summary.count = 0
-		case int(model.ChatNotifyMentions):
-			var count int64
-			_ = base.Where("members_mentioned @> ?", `["`+accountID+`"]`).Count(&count).Error
-			summary.count = int(count)
-		default:
-			summary.count = int(hasUnread)
+		chunk := memberRoomIDs[start:end]
+		var rows []unreadRow
+		_ = i.db.WithContext(ctx).Raw(
+			`SELECT cm.chat_room_id AS chat_room_id,
+			        COUNT(*) AS unread_total,
+			        SUM(CASE WHEN `+mentionExpr+` THEN 1 ELSE 0 END) AS mention_total
+			 FROM chat_members cm
+			 JOIN chat_messages msg
+			   ON msg.chat_room_id = cm.chat_room_id
+			  AND msg.deleted_at IS NULL
+			  AND msg.sender_id <> cm.id
+			  AND msg.type <> 'placeholder'
+			  AND msg.type NOT LIKE 'messages.%'
+			  AND (cm.last_read_at IS NULL OR msg.created_at > cm.last_read_at)
+			 WHERE cm.deleted_at IS NULL
+			   AND cm.account_id = ?
+			   AND cm.joined_at IS NOT NULL
+			   AND cm.leave_at IS NULL
+			   AND cm.chat_room_id IN ?
+			 GROUP BY cm.chat_room_id`,
+			mentionArg, accountUUID, chunk,
+		).Scan(&rows).Error
+
+		for _, row := range rows {
+			key := row.ChatRoomID.String()
+			summary := unreadSummary{hasUnread: row.UnreadTotal > 0}
+			switch notifyByRoom[key] {
+			case int(model.ChatNotifyNone):
+				summary.count = 0
+			case int(model.ChatNotifyMentions):
+				summary.count = row.MentionTotal
+			default:
+				summary.count = row.UnreadTotal
+			}
+			out[key] = summary
 		}
-		out[member.ChatRoomID.String()] = summary
 	}
 	return out
 }
 
 func (i *instance) lastMessagesForAccount(ctx context.Context, accountID string) map[string]*model.ChatMessage {
-	out := map[string]*model.ChatMessage{}
 	accountUUID, err := uuid.Parse(accountID)
 	if err != nil {
-		return out
+		return map[string]*model.ChatMessage{}
 	}
-	var members []*store.ChatMemberEntity
-	_ = i.db.WithContext(ctx).
+	var roomIDs []uuid.UUID
+	_ = i.db.WithContext(ctx).Model(&store.ChatMemberEntity{}).
 		Where("account_id = ? AND joined_at IS NOT NULL AND leave_at IS NULL", accountUUID).
-		Find(&members).Error
-	for _, member := range members {
-		if message := i.latestMessage(ctx, member.ChatRoomID, accountID); message != nil {
-			out[member.ChatRoomID.String()] = message
-		}
-	}
-	return out
+		Pluck("chat_room_id", &roomIDs).Error
+	return i.latestMessagesForRooms(ctx, roomIDs, accountID)
 }
 
 func (i *instance) getChatSummary(c *gin.Context) {
 	ctx := c.Request.Context()
 	accountID := currentAccountID(c)
-	unread := i.unreadForAccount(ctx, accountID, nil)
-	last := i.lastMessagesForAccount(ctx, accountID)
+	accountUUID, err := uuid.Parse(accountID)
+	if err != nil {
+		httpx.OK(c, map[string]model.ChatRoomSummary{})
+		return
+	}
+	var roomIDs []uuid.UUID
+	_ = i.db.WithContext(ctx).Model(&store.ChatMemberEntity{}).
+		Where("account_id = ? AND joined_at IS NOT NULL AND leave_at IS NULL", accountUUID).
+		Pluck("chat_room_id", &roomIDs).Error
+	unread := i.unreadForAccount(ctx, accountID, roomIDs)
+	last := i.latestMessagesForRooms(ctx, roomIDs, accountID)
 	keys := map[string]bool{}
 	for key := range unread {
 		keys[key] = true
@@ -670,12 +717,34 @@ func (i *instance) syncJoinedRooms(c *gin.Context) {
 
 	// Rooms attached to member changes (including removed memberships).
 	roomIDsToHydrate := []uuid.UUID{}
+	hydratedRoomSeen := map[uuid.UUID]bool{}
+	addHydrateRoom := func(id uuid.UUID) {
+		if !hydratedRoomSeen[id] {
+			hydratedRoomSeen[id] = true
+			roomIDsToHydrate = append(roomIDsToHydrate, id)
+		}
+	}
 	for _, member := range changedMembers {
-		roomIDsToHydrate = append(roomIDsToHydrate, member.ChatRoomID)
+		addHydrateRoom(member.ChatRoomID)
 	}
 	for _, room := range changedRooms {
 		if !room.DeletedAt.Valid {
-			roomIDsToHydrate = append(roomIDsToHydrate, room.ID)
+			addHydrateRoom(room.ID)
+		}
+	}
+
+	// Historical rooms explicitly requested by the client because their local
+	// peer member records are missing (e.g. DMs showing "Direct Message").
+	repairRoomIDs := make([]uuid.UUID, 0)
+	for _, rawID := range request.MissingMemberRoomIDs {
+		parsed, err := uuid.Parse(strings.TrimSpace(rawID))
+		if err != nil || !activeSet[parsed] || hydratedRoomSeen[parsed] {
+			continue
+		}
+		addHydrateRoom(parsed)
+		repairRoomIDs = append(repairRoomIDs, parsed)
+		if len(repairRoomIDs) >= limit {
+			break
 		}
 	}
 	var roomEntities []*store.ChatRoomEntity
@@ -741,6 +810,23 @@ func (i *instance) syncJoinedRooms(c *gin.Context) {
 		changes = changes[:limit]
 	}
 
+	// Append explicitly repaired rooms after the cursor-ordered slice so
+	// historical room repairs never push out incremental changes or affect
+	// the sync watermark calculation below.
+	repairChanges := make([]roomSyncChange, 0, len(repairRoomIDs))
+	for _, roomID := range repairRoomIDs {
+		modelRoom, ok := hydrated[roomID.String()]
+		if !ok {
+			continue
+		}
+		roomCopy := modelRoom
+		repairChanges = append(repairChanges, roomSyncChange{
+			RoomID: roomID.String(),
+			Type:   "updated",
+			Room:   &roomCopy,
+		})
+	}
+
 	summaryChangedAt := map[uuid.UUID]time.Time{}
 	bump := func(roomID uuid.UUID, value time.Time) {
 		if existing, ok := summaryChangedAt[roomID]; !ok || value.After(existing) {
@@ -797,12 +883,13 @@ func (i *instance) syncJoinedRooms(c *gin.Context) {
 		summaryIDs = append(summaryIDs, member.ChatRoomID)
 	}
 	unread := i.unreadForAccount(ctx, accountID, summaryIDs)
+	latestByRoom := i.latestMessagesForRooms(ctx, summaryIDs, accountID)
 	summaries := make([]roomSummarySyncChange, 0, len(summaryIDs))
 	for _, roomID := range summaryIDs {
 		summary := roomSummarySyncChange{
 			RoomID:      roomID.String(),
 			ChangedAt:   model.NewTime(summaryChangedAt[roomID]),
-			LastMessage: i.latestMessage(ctx, roomID, accountID),
+			LastMessage: latestByRoom[roomID.String()],
 		}
 		if value, ok := unread[roomID.String()]; ok {
 			summary.UnreadCount = value.count
@@ -845,12 +932,17 @@ func (i *instance) syncJoinedRooms(c *gin.Context) {
 		}
 	}
 
+	allChanges := changes
+	if len(repairChanges) > 0 {
+		allChanges = append(append([]roomSyncChange{}, changes...), repairChanges...)
+	}
+
 	httpx.OK(c, roomSyncResponse{
-		Changes:           changes,
+		Changes:           allChanges,
 		Summaries:         summaries,
 		Groups:            i.listGroupModels(ctx, accountID),
 		CurrentTimestamp:  model.NewTime(latest),
-		TotalCount:        len(changes),
+		TotalCount:        len(allChanges),
 		SummaryTotalCount: len(summaries),
 	})
 }

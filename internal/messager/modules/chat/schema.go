@@ -15,9 +15,17 @@ func chatIndexes(ctx context.Context, db *gorm.DB) error {
 		`CREATE UNIQUE INDEX IF NOT EXISTS ix_chat_messages_chat_room_id_room_sequence
 			ON chat_messages (chat_room_id, room_sequence)`,
 
+		// Fast per-room latest-message and unread-since-last_read_at scans.
+		`CREATE INDEX IF NOT EXISTS ix_chat_messages_chat_room_id_created_at
+			ON chat_messages (chat_room_id, created_at DESC)`,
+
 		// One membership row per account and room.
 		`CREATE UNIQUE INDEX IF NOT EXISTS ix_chat_members_chat_room_id_account_id
 			ON chat_members (chat_room_id, account_id)`,
+
+		// Fast lookup of all rooms joined by an account (summary, unread, sync).
+		`CREATE INDEX IF NOT EXISTS ix_chat_members_account_id
+			ON chat_members (account_id)`,
 
 		// At most one live pin per (room, message).
 		`CREATE UNIQUE INDEX IF NOT EXISTS ix_chat_message_pins_room_message_live

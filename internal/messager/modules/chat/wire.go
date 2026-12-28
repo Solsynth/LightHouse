@@ -53,6 +53,7 @@ type syncRequest struct {
 	LastSyncMessageID     *string                    `json:"last_sync_message_id"`
 	MissingSequences      []int64                    `json:"missing_sequences"`
 	MissingSequenceRanges []syncSequenceRangeRequest `json:"missing_sequence_ranges"`
+	MissingMemberRoomIDs  []string                   `json:"missing_member_room_ids"`
 }
 
 type syncSequenceRangeRequest struct {

@@ -126,13 +126,20 @@ func (i *instance) accountsByID(ctx context.Context, ids []string) map[string]*g
 		seen[id] = true
 		unique = append(unique, id)
 	}
-	accounts, err := i.accounts.GetAccounts(ctx, unique)
-	if err != nil {
-		i.log.Warn("chat: loading accounts failed", "error", err)
-		return out
-	}
-	for _, account := range accounts {
-		out[account.GetId()] = account
+	const batchSize = 200
+	for start := 0; start < len(unique); start += batchSize {
+		end := start + batchSize
+		if end > len(unique) {
+			end = len(unique)
+		}
+		accounts, err := i.accounts.GetAccounts(ctx, unique[start:end])
+		if err != nil {
+			i.log.Warn("chat: loading accounts failed", "error", err)
+			continue
+		}
+		for _, account := range accounts {
+			out[account.GetId()] = account
+		}
 	}
 	return out
 }
@@ -495,16 +502,43 @@ func (i *instance) hydrateRooms(ctx context.Context, rooms []*store.ChatRoomEnti
 			directRoomIDs = append(directRoomIDs, room.ID)
 		}
 	}
-	directMembers := map[string][]*store.ChatMemberEntity{}
+	directMembers := map[string][]model.ChatMember{}
 	if len(directRoomIDs) > 0 {
-		var members []*store.ChatMemberEntity
+		var memberEntities []*store.ChatMemberEntity
 		query := i.db.WithContext(ctx).Where("chat_room_id IN ?", directRoomIDs)
 		if viewerAccountID != "" {
 			query = query.Where("account_id <> ?", viewerAccountID)
 		}
-		_ = query.Find(&members).Error
-		for _, member := range members {
-			directMembers[member.ChatRoomID.String()] = append(directMembers[member.ChatRoomID.String()], member)
+		_ = query.Find(&memberEntities).Error
+
+		seenDirectRooms := make(map[uuid.UUID]bool, len(directRoomIDs))
+		for _, member := range memberEntities {
+			seenDirectRooms[member.ChatRoomID] = true
+		}
+		// Historical DMs whose peer membership was soft-deleted still need the
+		// peer record so clients can display the other user's name and avatar
+		// instead of falling back to "Direct Message".
+		missingDirectRooms := make([]uuid.UUID, 0)
+		for _, roomID := range directRoomIDs {
+			if !seenDirectRooms[roomID] {
+				missingDirectRooms = append(missingDirectRooms, roomID)
+			}
+		}
+		if len(missingDirectRooms) > 0 {
+			var historicalMembers []*store.ChatMemberEntity
+			unscopedQuery := i.db.WithContext(ctx).Unscoped().Where("chat_room_id IN ?", missingDirectRooms)
+			if viewerAccountID != "" {
+				unscopedQuery = unscopedQuery.Where("account_id <> ?", viewerAccountID)
+			}
+			_ = unscopedQuery.Find(&historicalMembers).Error
+			memberEntities = append(memberEntities, historicalMembers...)
+		}
+
+		// Hydrate all direct-message peer accounts in one batched call instead
+		// of making one gRPC roundtrip per DM room.
+		hydratedMembers := i.memberModels(ctx, memberEntities)
+		for _, member := range hydratedMembers {
+			directMembers[member.ChatRoomID] = append(directMembers[member.ChatRoomID], member)
 		}
 	}
 	for _, room := range rooms {
@@ -523,7 +557,7 @@ func (i *instance) hydrateRooms(ctx context.Context, rooms []*store.ChatRoomEnti
 		}
 		if room.Type == int(model.ChatRoomDirectMessage) {
 			if members, ok := directMembers[room.ID.String()]; ok {
-				mapped.Members = i.memberModels(ctx, members)
+				mapped.Members = members
 			}
 		}
 		out = append(out, mapped)
@@ -718,19 +752,55 @@ func escapeMarkdownHeadingMarkers(content string) string {
 	return strings.Join(lines, "\n")
 }
 
+func (i *instance) latestMessagesForRooms(ctx context.Context, roomIDs []uuid.UUID, viewerAccountID string) map[string]*model.ChatMessage {
+	out := map[string]*model.ChatMessage{}
+	if len(roomIDs) == 0 {
+		return out
+	}
+	var entities []*store.ChatMessageEntity
+	const chunkSize = 500
+	isPostgres := i.db.Dialector.Name() == "postgres"
+	for start := 0; start < len(roomIDs); start += chunkSize {
+		end := start + chunkSize
+		if end > len(roomIDs) {
+			end = len(roomIDs)
+		}
+		chunk := roomIDs[start:end]
+		var batch []*store.ChatMessageEntity
+		if isPostgres {
+			_ = i.db.WithContext(ctx).Raw(
+				`SELECT DISTINCT ON (chat_room_id) *
+				 FROM chat_messages
+				 WHERE chat_room_id IN ?
+				 ORDER BY chat_room_id, created_at DESC, id DESC`,
+				chunk,
+			).Scan(&batch).Error
+		} else {
+			_ = i.db.WithContext(ctx).Raw(
+				`SELECT * FROM (
+				   SELECT *, ROW_NUMBER() OVER (PARTITION BY chat_room_id ORDER BY created_at DESC, id DESC) AS rn
+				   FROM chat_messages
+				   WHERE chat_room_id IN ?
+				 ) ranked
+				 WHERE rn = 1`,
+				chunk,
+			).Scan(&batch).Error
+		}
+		entities = append(entities, batch...)
+	}
+	if len(entities) == 0 {
+		return out
+	}
+	hydrated := i.hydrateMessages(ctx, entities, viewerAccountID)
+	for idx := range hydrated {
+		msg := hydrated[idx]
+		out[msg.ChatRoomID] = &msg
+	}
+	return out
+}
+
 func (i *instance) latestMessage(ctx context.Context, roomID uuid.UUID, viewerAccountID string) *model.ChatMessage {
-	var entity store.ChatMessageEntity
-	err := i.db.WithContext(ctx).Unscoped().
-		Where("chat_room_id = ?", roomID).
-		Order("created_at DESC").First(&entity).Error
-	if err != nil {
-		return nil
-	}
-	messages := i.hydrateMessages(ctx, []*store.ChatMessageEntity{&entity}, viewerAccountID)
-	if len(messages) == 0 {
-		return nil
-	}
-	return &messages[0]
+	return i.latestMessagesForRooms(ctx, []uuid.UUID{roomID}, viewerAccountID)[roomID.String()]
 }
 
 // --- text -----------------------------------------------------------------
