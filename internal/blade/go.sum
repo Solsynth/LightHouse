@@ -181,3 +181,5 @@ gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 nullprogram.com/x/optparse v1.0.0/go.mod h1:KdyPE+Igbe0jQUrVfMqDMeJQIJZEuyV7pjYmp6pbG50=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.27 h1:0W0IP2qqfHeQuvgfRYXAUe/sdnWrqLIolHeKaG4z0a4=
 src.solsynth.dev/sosys/lighthouse/shared v0.2.27/go.mod h1:wmMC92lbInv9ZAnQMxaVLJ5chKx69DOUoR9g8Nl5OMI=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.28 h1:wUVwrixNSy7Y6cJUNt9OrMxUVhF+EeHLujBxHPkn380=
+src.solsynth.dev/sosys/lighthouse/shared v0.2.28/go.mod h1:wmMC92lbInv9ZAnQMxaVLJ5chKx69DOUoR9g8Nl5OMI=
