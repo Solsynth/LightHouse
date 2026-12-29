@@ -1485,26 +1485,44 @@ func (s *FileService) PurgeFile(id string) error {
 	if err != nil {
 		return err
 	}
+	// A file named by a live consumer reference (or a folder around it, or a
+	// derivative under it) is not ours to destroy: the consumer still renders
+	// it. Protected rows are soft-deleted so they leave the active drive, and
+	// the last dereference purges them (DeleteFileReferences).
+	purgeIDs, protectedIDs, err := s.partitionPurgeableFiles(context.Background(), affectedIDs)
+	if err != nil {
+		return err
+	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var file database.CloudFile
-		if err := tx.Unscoped().Preload("Object").First(&file, "id = ?", id).Error; err != nil {
+		if err := tx.Unscoped().First(&file, "id = ?", id).Error; err != nil {
 			return err
+		}
+		if len(protectedIDs) > 0 {
+			if err := tx.Unscoped().Model(&database.CloudFile{}).
+				Where("id IN ? AND deleted_at IS NULL", protectedIDs).
+				Update("deleted_at", time.Now()).Error; err != nil {
+				return err
+			}
+		}
+		if len(purgeIDs) == 0 {
+			return nil
 		}
 		var files []database.CloudFile
-		if err := tx.Unscoped().Where("id IN ?", affectedIDs).Find(&files).Error; err != nil {
+		if err := tx.Unscoped().Where("id IN ?", purgeIDs).Find(&files).Error; err != nil {
 			return err
 		}
-		if err := tx.Unscoped().Delete(&database.CloudFile{}, "id IN ?", affectedIDs).Error; err != nil {
+		if err := tx.Unscoped().Delete(&database.CloudFile{}, "id IN ?", purgeIDs).Error; err != nil {
 			return err
 		}
 		if err := s.touchDerivedParentFlagsTx(tx, &file); err != nil {
 			return err
 		}
-		if err := tx.Unscoped().Delete(&database.FileACLEntry{}, "file_id IN ?", affectedIDs).Error; err != nil {
+		if err := tx.Unscoped().Delete(&database.FileACLEntry{}, "file_id IN ?", purgeIDs).Error; err != nil {
 			return err
 		}
 		if tx.Migrator().HasTable(&database.FilePermission{}) {
-			if err := tx.Unscoped().Delete(&database.FilePermission{}, "file_id IN ?", affectedIDs).Error; err != nil {
+			if err := tx.Unscoped().Delete(&database.FilePermission{}, "file_id IN ?", purgeIDs).Error; err != nil {
 				return err
 			}
 		}

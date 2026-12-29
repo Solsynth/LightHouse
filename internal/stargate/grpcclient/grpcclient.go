@@ -24,6 +24,7 @@ import (
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
 	"github.com/google/uuid"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpctls"
 	"src.solsynth.dev/sosys/stargate/config"
 	"src.solsynth.dev/sosys/stargate/model"
@@ -69,10 +70,12 @@ type Clients struct {
 	Payment gen.DyPaymentServiceClient
 	Develop gen.DyCustomAppServiceClient
 	Drive   gen.DyFileServiceClient
-	Pass    gen.DyProfileServiceClient
-	Nfc     gen.DyNfcServiceClient
-	Blade   gen.WebSocketServiceClient
-	Ring    gen.DyRingServiceClient
+	// DriveRefs shares the Drive connection and serves the file usage ledger.
+	DriveRefs gen.DyFileReferenceServiceClient
+	Pass      gen.DyProfileServiceClient
+	Nfc       gen.DyNfcServiceClient
+	Blade     gen.WebSocketServiceClient
+	Ring      gen.DyRingServiceClient
 	// PulsarPresence reads live sessions and playback history from Pulsar,
 	// which owns presence activities. The account timeline merges it with the
 	// legacy presence rows Stargate still stores.
@@ -133,6 +136,7 @@ func (c *Clients) FilterServices(enabled map[string]bool) {
 	}
 	if !enabled["drive"] {
 		c.Drive = nil
+		c.DriveRefs = nil
 	}
 	if !enabled["pass"] {
 		c.Pass = nil
@@ -144,6 +148,21 @@ func (c *Clients) FilterServices(enabled map[string]bool) {
 	if !enabled["ring"] {
 		c.Ring = nil
 	}
+}
+
+// FileRefs returns the file usage ledger client this process writes through.
+// A nil receiver or unset DriveRefs yields a disabled client whose calls are
+// no-ops; log may be nil.
+func (c *Clients) FileRefs(log *slog.Logger) *filerefs.Client {
+	var rpc gen.DyFileReferenceServiceClient
+	if c != nil {
+		rpc = c.DriveRefs
+	}
+	var warn func(msg string, args ...any)
+	if log != nil {
+		warn = log.Warn
+	}
+	return filerefs.New(rpc, "stargate", warn)
 }
 
 // NewClientsWithResolver resolves each fleet service through Blade while
@@ -179,6 +198,7 @@ func NewClientsWithResolver(cfg *config.Config, resolver *shareddiscovery.Resolv
 	}
 	if conn := dial("drive", cfg.Services.Drive.GRPC, false); conn != nil {
 		c.Drive = gen.NewDyFileServiceClient(conn)
+		c.DriveRefs = gen.NewDyFileReferenceServiceClient(conn)
 	}
 	if conn := dial("pass", cfg.Services.Pass.GRPC, false); conn != nil {
 		c.Pass = gen.NewDyProfileServiceClient(conn)

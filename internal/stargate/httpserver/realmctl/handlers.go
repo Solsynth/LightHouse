@@ -1,9 +1,11 @@
 package realmctl
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"sort"
+	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
@@ -12,6 +14,7 @@ import (
 	"src.solsynth.dev/sosys/stargate/middleware"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/realm"
+	"src.solsynth.dev/sosys/stargate/store"
 )
 
 // ─────────────────────────── realms ───────────────────────────
@@ -195,6 +198,12 @@ func (d Deps) createRealm(c *gin.Context) {
 		internalError(c, d.Log, err)
 		return
 	}
+	if request.PictureId != nil {
+		d.replaceRealmArtwork(c.Request.Context(), "realm.picture", entity.ID, entity.Picture)
+	}
+	if request.BackgroundId != nil {
+		d.replaceRealmArtwork(c.Request.Context(), "realm.background", entity.ID, entity.Background)
+	}
 	d.logAction(c, account.Id, model.ActionLogRealmCreate, map[string]any{
 		"realm_id": entity.ID.String(), "name": entity.Name, "slug": entity.Slug,
 		"is_community": entity.IsCommunity, "is_public": entity.IsPublic,
@@ -266,6 +275,12 @@ func (d Deps) updateRealm(c *gin.Context) {
 		internalError(c, d.Log, err)
 		return
 	}
+	if request.PictureId != nil {
+		d.replaceRealmArtwork(c.Request.Context(), "realm.picture", entity.ID, entity.Picture)
+	}
+	if request.BackgroundId != nil {
+		d.replaceRealmArtwork(c.Request.Context(), "realm.background", entity.ID, entity.Background)
+	}
 	d.logAction(c, account.Id, model.ActionLogRealmUpdate, map[string]any{
 		"realm_id":     entity.ID.String(),
 		"name_updated": request.Name != nil, "slug_updated": request.Slug != nil,
@@ -300,6 +315,7 @@ func (d Deps) deleteRealm(c *gin.Context) {
 		internalError(c, d.Log, err)
 		return
 	}
+	d.releaseRealmArtwork(c.Request.Context(), entity.ID)
 	d.logAction(c, account.Id, model.ActionLogRealmDelete, map[string]any{
 		"realm_id": entity.ID.String(), "realm_name": entity.Name, "realm_slug": entity.Slug,
 	})
@@ -1422,6 +1438,25 @@ func (d Deps) accountsByIDs(c *gin.Context, rows []realm.BoostLeaderboardEntry) 
 		out[id] = &accounts[i]
 	}
 	return out, nil
+}
+
+// replaceRealmArtwork records a realm artwork slot in the Drive usage ledger.
+// The call is best-effort and detached from the request context.
+func (d Deps) replaceRealmArtwork(ctx context.Context, situation string, realmID uuid.UUID, raw *datatypesJSON) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	fileID := ""
+	if ref := store.DecodeFileReference(raw); ref != nil {
+		fileID = ref.Id
+	}
+	d.Refs.Replace(rctx, situation, realmID.String(), fileID)
+}
+
+// releaseRealmArtwork drops every file reference a deleted realm held.
+func (d Deps) releaseRealmArtwork(ctx context.Context, realmID uuid.UUID) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	d.Refs.ReleaseResource(rctx, realmID.String(), "realm.picture", "realm.background")
 }
 
 // resolveArtwork resolves an optional file id into a jsonb reference, writing

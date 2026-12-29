@@ -1,0 +1,77 @@
+// DyFileReferenceService is the fleet-wide file usage ledger served by the
+// filesystem service. A reference row names one file, the service that uses
+// it, the situation it is used in (message attachment, post attachment,
+// profile picture, ...) and the resource key that binds the two (the message
+// id, post id, profile id, ...). Consumers call CreateReference when they
+// attach a file and DeleteReference / DeleteResourceReferences when the
+// usage goes away. Reference rows are what keep an attachment's bytes alive
+// after the uploader's drive copy is gone, and what tell the purge paths
+// when storage can finally be recycled.
+syntax = "proto3";
+
+package proto;
+
+option go_package = "src.solsynth.dev/sosys/lighthouse/shared/proto;proto";
+
+service DyFileReferenceService {
+  // CreateReference records a file usage. It is idempotent per
+  // (file, service, situation, resource): replaying an attach is a no-op.
+  rpc CreateReference(DyCreateFileReferenceRequest) returns (DyFileReferenceList);
+  // DeleteReference removes one or more usages matched by the request's
+  // (file, service, situation, resource) combination. Only the fields set
+  // in the request narrow the match, so an entity teardown passes just
+  // service + situation + resource to drop every file it referenced.
+  rpc DeleteReference(DyDeleteFileReferenceRequest) returns (DyDeleteFileReferenceResponse);
+  // ListReferences reports the live usages of one file.
+  rpc ListReferences(DyListFileReferencesRequest) returns (DyFileReferenceList);
+}
+
+// DyFileReference is one live usage of one file.
+message DyFileReference {
+  // file_id is the drive file being used.
+  string file_id = 1;
+  // service is the consuming service, e.g. "messager" or "sphere.posts".
+  string service = 2;
+  // situation is what the usage is, e.g. "message.attachment".
+  string situation = 3;
+  // resource_id is the consuming entity's id, e.g. the message or post id.
+  string resource_id = 4;
+  // created_at_unix_ms is when the usage was first recorded.
+  int64 created_at_unix_ms = 5;
+}
+
+message DyCreateFileReferenceRequest {
+  // file_ids are the drive files being attached. Every id gets the same
+  // (service, situation, resource) usage; unknown ids fail the whole call
+  // so a typo cannot silently skip a file.
+  repeated string file_ids = 1;
+  string service = 2;
+  string situation = 3;
+  string resource_id = 4;
+}
+
+message DyDeleteFileReferenceRequest {
+  // file_id narrows the match to one file. Leave empty to dereference
+  // every file of the (service, situation, resource) triple.
+  string file_id = 1;
+  string service = 2;
+  string situation = 3;
+  string resource_id = 4;
+  // resource_ids releases the same (service, situation) slot for several
+  // resources in one call, for cascade deletes (a deleted room's messages,
+  // a deleted folder's pages). When set, resource_id is ignored.
+  repeated string resource_ids = 5;
+}
+
+message DyDeleteFileReferenceResponse {
+  // removed counts the usages that were deleted.
+  int64 removed = 1;
+}
+
+message DyListFileReferencesRequest {
+  string file_id = 1;
+}
+
+message DyFileReferenceList {
+  repeated DyFileReference references = 1;
+}

@@ -493,6 +493,12 @@ func (s *Service) CreateEvent(ctx context.Context, accountID uuid.UUID, request 
 	if err := s.deps.Store.CreateCalendarEvent(ctx, event); err != nil {
 		return nil, err
 	}
+	if request.IconId != nil {
+		s.replaceEventFile(ctx, "calendar_event.icon", event.Id, event.Icon)
+	}
+	if request.BackgroundId != nil {
+		s.replaceEventFile(ctx, "calendar_event.background", event.Id, event.Background)
+	}
 	s.hydrateAccounts(ctx, []UserCalendarEvent{*event})
 	return event, nil
 }
@@ -549,6 +555,12 @@ func (s *Service) UpdateEvent(ctx context.Context, accountID, eventID uuid.UUID,
 		}
 		return nil, err
 	}
+	if request.IconId != nil {
+		s.replaceEventFile(ctx, "calendar_event.icon", event.Id, event.Icon)
+	}
+	if request.BackgroundId != nil {
+		s.replaceEventFile(ctx, "calendar_event.background", event.Id, event.Background)
+	}
 	event.UpdatedAt = modelTimePtrValue(s.now())
 	s.hydrateAccounts(ctx, []UserCalendarEvent{*event})
 	return event, nil
@@ -570,6 +582,7 @@ func (s *Service) DeleteEvent(ctx context.Context, accountID, eventID uuid.UUID)
 		}
 		return err
 	}
+	s.releaseEventFiles(ctx, eventID.String())
 	return nil
 }
 
@@ -602,6 +615,25 @@ func (s *Service) Event(ctx context.Context, eventID uuid.UUID, viewerID *uuid.U
 	}
 	s.hydrateAccounts(ctx, []UserCalendarEvent{*event})
 	return event, nil
+}
+
+// replaceEventFile records one calendar artwork slot in the Drive usage
+// ledger. The call is best-effort and detached from the request context.
+func (s *Service) replaceEventFile(ctx context.Context, situation, eventID string, ref *model.SnCloudFileReferenceObject) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	fileID := ""
+	if ref != nil {
+		fileID = ref.Id
+	}
+	s.deps.Refs.Replace(rctx, situation, eventID, fileID)
+}
+
+// releaseEventFiles drops every file reference a deleted event held.
+func (s *Service) releaseEventFiles(ctx context.Context, eventID string) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.deps.Refs.ReleaseResource(rctx, eventID, "calendar_event.icon", "calendar_event.background")
 }
 
 func (s *Service) resolveEventFiles(ctx context.Context, event *UserCalendarEvent, iconID, backgroundID *string) {

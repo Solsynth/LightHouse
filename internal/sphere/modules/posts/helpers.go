@@ -25,6 +25,8 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventstream"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -54,6 +56,7 @@ type handler struct {
 	st    *store.Store
 	ports *module.PortRegistry
 	log   *slog.Logger
+	refs  *filerefs.Client
 
 	viewMu    sync.Mutex
 	views     map[uuid.UUID]*viewBucket
@@ -86,16 +89,56 @@ func newHandler(host *module.Host[core.Services]) *handler {
 	if log == nil {
 		log = slog.Default()
 	}
+	refs := filerefs.New(nil, "sphere", log.Warn)
+	if host.Core != nil && host.Core.Clients != nil {
+		refs = filerefs.New(host.Core.Clients.DriveRefs, "sphere", log.Warn)
+	}
 	return &handler{
 		core:      host.Core,
 		db:        host.Core.DB,
 		st:        store.New(host.Core.DB),
 		ports:     host.Ports,
 		log:       log,
+		refs:      refs,
 		views:     map[uuid.UUID]*viewBucket{},
 		viewDedup: map[string]time.Time{},
 		mentions:  eventstream.NewBroker(host.Core.NATS, log),
 	}
+}
+
+const fileRefTimeout = 5 * time.Second
+
+// ledgerReplace records the exact Drive files a slot uses. The call is
+// detached from request cancellation so a completed DB mutation still reaches
+// the ledger when the client disconnects.
+func (h *handler) ledgerReplace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if h.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	h.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (h *handler) ledgerRelease(ctx context.Context, resourceID string, situations ...string) {
+	if h.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	h.refs.ReleaseResource(detached, resourceID, situations...)
+}
+
+func attachmentFileIDs(raw []byte) []string {
+	return filerefs.IDs(filejson.References(raw))
+}
+
+func singleFileIDs(raw []byte) []string {
+	ref := filejson.Reference(raw)
+	if ref == nil {
+		return nil
+	}
+	return filerefs.IDs([]model.CloudFileReferenceObject{*ref})
 }
 
 // perkLevel resolves the account's permission-backed perk level node. The

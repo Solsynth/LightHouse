@@ -13,6 +13,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 )
@@ -144,6 +145,7 @@ type instance struct {
 	domains    ports.Domains
 	composer   ports.PostComposer
 	federation ports.Federation
+	refs       *filerefs.Client
 }
 
 func (i *instance) Configure(ctx context.Context, host *module.Host[core.Services]) error {
@@ -153,6 +155,11 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	if i.log == nil {
 		i.log = slog.Default()
 	}
+	refs := filerefs.New(nil, "sphere", i.log.Warn)
+	if host.Core != nil && host.Core.Clients != nil {
+		refs = filerefs.New(host.Core.Clients.DriveRefs, "sphere", i.log.Warn)
+	}
+	i.refs = refs
 	i.accounts, _ = module.Get[ports.Accounts](host.Ports, ports.PortAccounts)
 	i.files, _ = module.Get[ports.Files](host.Ports, ports.PortFiles)
 	i.notify, _ = module.Get[ports.Notify](host.Ports, ports.PortNotify)

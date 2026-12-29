@@ -32,6 +32,7 @@ func Factory() module.Factory[core.Services] {
 		Ports: []module.PortRequirement{
 			{ID: ports.PortAccounts, Optional: true},
 			{ID: ports.PortFiles, Optional: true},
+			{ID: ports.PortFileRefs, Optional: true},
 			{ID: ports.PortNotify, Optional: true},
 			{ID: ports.PortRealtime, Optional: true},
 			{ID: ports.PortSphere, Optional: true},
@@ -63,6 +64,7 @@ type instance struct {
 	log      *slog.Logger
 	accounts ports.Accounts
 	files    ports.Files
+	fileRefs ports.FileRefs
 	notify   ports.Notify
 	realtime ports.Realtime
 	sphere   ports.Sphere
@@ -89,6 +91,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 	}
 	i.accounts, _ = module.Get[ports.Accounts](host.Ports, ports.PortAccounts)
 	i.files, _ = module.Get[ports.Files](host.Ports, ports.PortFiles)
+	i.fileRefs, _ = module.Get[ports.FileRefs](host.Ports, ports.PortFileRefs)
 	i.notify, _ = module.Get[ports.Notify](host.Ports, ports.PortNotify)
 	i.realtime, _ = module.Get[ports.Realtime](host.Ports, ports.PortRealtime)
 	i.sphere, _ = module.Get[ports.Sphere](host.Ports, ports.PortSphere)

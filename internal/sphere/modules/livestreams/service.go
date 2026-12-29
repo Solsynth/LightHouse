@@ -13,13 +13,14 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 // LiveStreamStatus mirrors the C# enum.
@@ -58,6 +59,7 @@ type service struct {
 	ports *module.PortRegistry
 	auth  *authn.Service
 	lk    *livekitClient
+	refs  *filerefs.Client
 }
 
 func newService(c *core.Services, registry *module.PortRegistry, log *slog.Logger) *service {
@@ -65,6 +67,10 @@ func newService(c *core.Services, registry *module.PortRegistry, log *slog.Logge
 		log = slog.Default()
 	}
 	cfg := c.Config.LiveStream
+	refs := filerefs.New(nil, "sphere", log.Warn)
+	if c != nil && c.Clients != nil {
+		refs = filerefs.New(c.Clients.DriveRefs, "sphere", log.Warn)
+	}
 	return &service{
 		core:  c,
 		db:    c.DB,
@@ -73,7 +79,36 @@ func newService(c *core.Services, registry *module.PortRegistry, log *slog.Logge
 		ports: registry,
 		auth:  c.Auth,
 		lk:    newLiveKitClient(cfg.Endpoint, cfg.APIKey, cfg.APISecret, cfg.PlaybackURL),
+		refs:  refs,
 	}
+}
+
+const fileRefTimeout = 5 * time.Second
+
+func (s *service) ledgerReplace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (s *service) ledgerRelease(ctx context.Context, situation, resourceID string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Release(detached, situation, resourceID)
+}
+
+func fileReferenceIDs(raw []byte) []string {
+	ref := filejson.Reference(raw)
+	if ref == nil {
+		return nil
+	}
+	return filerefs.IDs([]model.CloudFileReferenceObject{*ref})
 }
 
 // ---- ports ----------------------------------------------------------------
@@ -331,6 +366,9 @@ func (s *service) createStream(ctx context.Context, publisherID uuid.UUID, req c
 	if err := s.db.WithContext(ctx).Create(entity).Error; err != nil {
 		return nil, err
 	}
+	if ids := fileReferenceIDs(entity.Thumbnail); len(ids) > 0 {
+		s.ledgerReplace(ctx, "livestream.thumbnail", entity.ID.String(), ids...)
+	}
 	s.log.Info("created livestream", "id", entity.ID, "publisher_id", publisherID)
 	stream := streamToModel(entity, nil)
 	return &stream, nil
@@ -528,7 +566,11 @@ func (s *service) deleteStream(ctx context.Context, id uuid.UUID) error {
 			s.log.Warn("failed to delete room during stream deletion", "room", entity.RoomName, "error", err)
 		}
 	}
-	return s.db.WithContext(ctx).Delete(&store.LiveStreamEntity{}, "id = ?", id).Error
+	if err := s.db.WithContext(ctx).Delete(&store.LiveStreamEntity{}, "id = ?", id).Error; err != nil {
+		return err
+	}
+	s.ledgerRelease(ctx, "livestream.thumbnail", id.String())
+	return nil
 }
 
 // distributeAwards mirrors LiveStreamService.DistributeAwardsAsync. The C#

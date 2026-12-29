@@ -10,10 +10,10 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 func (i *instance) registerAdminRoutes(api *gin.RouterGroup) {
@@ -274,5 +274,6 @@ func (i *instance) handleAdminDelete(c *gin.Context) {
 		i.internal(c)
 		return
 	}
+	i.ledgerRelease(c.Request.Context(), publisher.ID.String(), "publisher.picture", "publisher.background")
 	httpx.NoContent(c)
 }

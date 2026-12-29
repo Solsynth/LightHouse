@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"google.golang.org/grpc/codes"
@@ -64,8 +65,8 @@ func (s *dyBotAccountReceiverService) CreateBotAccount(ctx context.Context, req 
 	account.IsSuperuser = false
 
 	// The C# resolves picture/background ids through the drive service
-	// (DyFileServiceClient); Stargate's grpcserver Deps carry no drive
-	// client, so profile file references pass through as sent by the caller.
+	// (DyFileServiceClient); Stargate's grpcserver applies the reference
+	// snapshots as sent by the caller and mirrors them into the usage ledger.
 	if _, err := s.d.Store.UpsertDefaultGroupMember(ctx, account.Id, now); err != nil {
 		return nil, err
 	}
@@ -154,8 +155,30 @@ func (s *dyBotAccountReceiverService) applyProfile(ctx context.Context, accountI
 	if p.Links != nil {
 		prof.Links = p.Links
 	}
-	return s.d.Store.SaveProfile(ctx, prof)
+	if err := s.d.Store.SaveProfile(ctx, prof); err != nil {
+		return err
+	}
+	if p.Picture != nil || p.Background != nil {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		refs := s.d.Clients.FileRefs(s.d.Log)
+		if p.Picture != nil {
+			refs.Replace(rctx, "profile.picture", accountID, profileFileID(prof.Picture))
+		}
+		if p.Background != nil {
+			refs.Replace(rctx, "profile.background", accountID, profileFileID(prof.Background))
+		}
+	}
+	return nil
 }
+
+func profileFileID(ref *model.SnCloudFileReferenceObject) string {
+	if ref == nil {
+		return ""
+	}
+	return ref.Id
+}
+
 func (s *dyBotAccountReceiverService) reloadProfile(ctx context.Context, account *model.Account) error {
 	profile, err := s.d.Store.GetProfileByAccount(ctx, uuid.MustParse(account.Id))
 	if err != nil {
@@ -217,6 +240,9 @@ func (s *dyBotAccountReceiverService) DeleteBotAccount(ctx context.Context, req 
 	if err := s.d.Store.SoftDeleteAccountAndSessions(ctx, account.Id, timeNow()); err != nil {
 		return nil, err
 	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	s.d.Clients.FileRefs(s.d.Log).ReleaseResource(rctx, account.Id, "profile.picture", "profile.background")
+	cancel()
 	return &gen.DyDeleteBotAccountResponse{}, nil
 }
 

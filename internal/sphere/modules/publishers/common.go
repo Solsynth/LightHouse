@@ -18,10 +18,12 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/models"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 var publisherNamePattern = regexp.MustCompile(`^[a-zA-Z0-9](?:[a-zA-Z0-9\-_\.]*[a-zA-Z0-9])?$`)
@@ -108,6 +110,34 @@ func (i *instance) validatePublisherPayload(c *gin.Context, request publisherReq
 		return false
 	}
 	return true
+}
+
+const fileRefTimeout = 5 * time.Second
+
+func (i *instance) ledgerReplace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if i.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	i.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (i *instance) ledgerRelease(ctx context.Context, resourceID string, situations ...string) {
+	if i.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	i.refs.ReleaseResource(detached, resourceID, situations...)
+}
+
+func fileReferenceIDs(raw []byte) []string {
+	ref := filejson.Reference(raw)
+	if ref == nil {
+		return nil
+	}
+	return filerefs.IDs([]models.SnCloudFileReferenceObject{*ref})
 }
 
 // fileReference resolves a Drive file id into the jsonb reference object.

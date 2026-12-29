@@ -50,8 +50,10 @@ func (i *instance) moderateDeleteMessage(c *gin.Context) {
 	}
 	now := utcNow()
 	content := "[Message deleted by moderator]"
-	_ = i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", message.ID).
-		Updates(map[string]any{"deleted_at": now, "content": content}).Error
+	if err := i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", message.ID).
+		Updates(map[string]any{"deleted_at": now, "content": content}).Error; err == nil {
+		i.releaseMessageAttachments(ctx, message.ID)
+	}
 
 	var sender store.ChatMemberEntity
 	if err := i.db.WithContext(ctx).Where("id = ?", message.SenderID).First(&sender).Error; err == nil {

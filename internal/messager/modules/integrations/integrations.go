@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"strings"
+	"time"
 
 	"google.golang.org/protobuf/encoding/protojson"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/models"
@@ -14,6 +15,7 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/messager/ports"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/eventbus"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/grpcclient"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
@@ -28,8 +30,8 @@ func Factory() module.Factory[core.Services] {
 		Kind:           module.KindIntegration,
 		DefaultEnabled: true,
 		Capabilities: []string{
-			"integrations.accounts", "integrations.files", "integrations.notify",
-			"integrations.realtime", "integrations.sphere",
+			"integrations.accounts", "integrations.files", "integrations.file_refs",
+			"integrations.notify", "integrations.realtime", "integrations.sphere",
 		},
 		New: func() module.Instance[core.Services] { return &instance{} },
 	}
@@ -54,6 +56,14 @@ func (i *instance) ProvidePorts(_ context.Context, host *module.Host[core.Servic
 	if clients.Drive != nil {
 		module.Provide[ports.Files](host.Ports, ports.PortFiles, ModuleID,
 			module.KindIntegration, &filesPort{clients: clients})
+	}
+	if clients.DriveRefs != nil {
+		var warn func(msg string, args ...any)
+		if host.Log != nil {
+			warn = host.Log.Warn
+		}
+		module.Provide[ports.FileRefs](host.Ports, ports.PortFileRefs, ModuleID,
+			module.KindIntegration, &fileRefsPort{refs: filerefs.New(clients.DriveRefs, "messager", warn)})
 	}
 	if clients.Ring != nil {
 		module.Provide[ports.Notify](host.Ports, ports.PortNotify, ModuleID,
@@ -128,6 +138,42 @@ func (p *filesPort) GetFiles(ctx context.Context, ids []string) (map[string]mode
 		out[file.GetId()] = models.FromProtoValue(file)
 	}
 	return out, nil
+}
+
+// fileRefTimeout bounds one detached ledger call so a slow ledger never keeps
+// a request goroutine alive indefinitely.
+const fileRefTimeout = 5 * time.Second
+
+// fileRefsPort adapts the shared filerefs client to the Messager port. The
+// ledger write is detached from the caller's cancellation so a completed DB
+// mutation still records its file usage when the client disconnects.
+type fileRefsPort struct{ refs *filerefs.Client }
+
+func (p *fileRefsPort) Replace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if p.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	p.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (p *fileRefsPort) Release(ctx context.Context, situation, resourceID string) {
+	if p.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	p.refs.Release(detached, situation, resourceID)
+}
+
+func (p *fileRefsPort) ReleaseMany(ctx context.Context, situation string, resourceIDs ...string) {
+	if p.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	p.refs.ReleaseMany(detached, situation, resourceIDs...)
 }
 
 type notifyPort struct{ clients *grpcclient.Clients }

@@ -19,6 +19,8 @@ var ErrUnavailable = errors.New("port provider unavailable")
 const (
 	PortAccounts = "accounts"
 	PortFiles    = "files"
+	// PortFileRefs records file usages in the filesystem reference ledger.
+	PortFileRefs = "file_refs"
 	PortNotify   = "notify"
 	PortRealtime = "realtime"
 	PortSphere   = "sphere"
@@ -38,6 +40,15 @@ type Accounts interface {
 // Files resolves Drive file references.
 type Files interface {
 	GetFiles(ctx context.Context, ids []string) (map[string]model.CloudFileReferenceObject, error)
+}
+
+// FileRefs records which files a Messager entity uses in the filesystem file
+// reference ledger. Calls are best-effort: implementations log and swallow
+// ledger failures so storage accounting never blocks a chat mutation.
+type FileRefs interface {
+	Replace(ctx context.Context, situation, resourceID string, fileIDs ...string)
+	Release(ctx context.Context, situation, resourceID string)
+	ReleaseMany(ctx context.Context, situation string, resourceIDs ...string)
 }
 
 // Notify sends push notifications through Ring. The meta dictionary carries

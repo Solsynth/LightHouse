@@ -12,9 +12,9 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
 
 // ensureQuota mirrors the quota gate on publisher creation.
@@ -99,6 +99,12 @@ func (i *instance) handleCreateIndividual(c *gin.Context) {
 	if err := i.store.DB.WithContext(c.Request.Context()).Create(&entity).Error; err != nil {
 		i.internal(c)
 		return
+	}
+	if ids := fileReferenceIDs(entity.Picture); len(ids) > 0 {
+		i.ledgerReplace(c.Request.Context(), "publisher.picture", entity.ID.String(), ids...)
+	}
+	if ids := fileReferenceIDs(entity.Background); len(ids) > 0 {
+		i.ledgerReplace(c.Request.Context(), "publisher.background", entity.ID.String(), ids...)
 	}
 	now := time.Now().UTC()
 	if err := i.addMember(c.Request.Context(), entity.ID, accountID, roleOwner, &now); err != nil {
@@ -193,6 +199,12 @@ func (i *instance) handleCreateOrganization(c *gin.Context) {
 		i.internal(c)
 		return
 	}
+	if ids := fileReferenceIDs(entity.Picture); len(ids) > 0 {
+		i.ledgerReplace(c.Request.Context(), "publisher.picture", entity.ID.String(), ids...)
+	}
+	if ids := fileReferenceIDs(entity.Background); len(ids) > 0 {
+		i.ledgerReplace(c.Request.Context(), "publisher.background", entity.ID.String(), ids...)
+	}
 	now := time.Now().UTC()
 	if err := i.addMember(c.Request.Context(), entity.ID, accountID, roleOwner, &now); err != nil {
 		i.log.Warn("publisher owner membership insert failed", "publisher", entity.ID, "error", err)
@@ -272,6 +284,12 @@ func (i *instance) handleUpdatePublisher(c *gin.Context) {
 		i.internal(c)
 		return
 	}
+	if picture != nil {
+		i.ledgerReplace(c.Request.Context(), "publisher.picture", publisher.ID.String(), fileReferenceIDs(publisher.Picture)...)
+	}
+	if background != nil {
+		i.ledgerReplace(c.Request.Context(), "publisher.background", publisher.ID.String(), fileReferenceIDs(publisher.Background)...)
+	}
 	if request.PayoutWalletID != nil && i.core.Clients != nil && i.core.Clients.Merch != nil {
 		upsert := &gen.DyUpsertMerchantRequest{PublisherId: publisher.ID.String()}
 		if publisher.PayoutWalletID != nil {
@@ -309,5 +327,6 @@ func (i *instance) handleDeletePublisher(c *gin.Context) {
 		i.internal(c)
 		return
 	}
+	i.ledgerRelease(c.Request.Context(), publisher.ID.String(), "publisher.picture", "publisher.background")
 	httpx.NoContent(c)
 }

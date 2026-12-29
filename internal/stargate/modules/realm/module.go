@@ -77,6 +77,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		Profiles:      host.Core.Store,
 		Statuses:      statusLoader(host),
 		Files:         fileResolver(set),
+		Refs:          host.Core.Clients.FileRefs(log),
 		Relationships: relationshipChecker(host),
 		Payments:      paymentsPort(set),
 		Timeline:      set.Timeline,

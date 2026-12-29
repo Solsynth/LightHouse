@@ -6,6 +6,7 @@ package adminctl
 // names, error codes/messages and [AskPermission] keys match the C# file.
 
 import (
+	"context"
 	"encoding/base32"
 	"encoding/csv"
 	"encoding/json"
@@ -2241,6 +2242,9 @@ func adminDeleteAccount(d Deps) gin.HandlerFunc {
 			serverError(c, err, d)
 			return
 		}
+		refCtx, cancel := context.WithTimeout(context.WithoutCancel(c.Request.Context()), 5*time.Second)
+		d.Clients.FileRefs(d.Log).ReleaseResource(refCtx, accountID.String(), "profile.picture", "profile.background")
+		cancel()
 		logAction(d, c, accountID, model.ActionLogAccountDelete, map[string]any{
 			"deleted_at": now,
 		})

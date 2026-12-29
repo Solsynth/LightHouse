@@ -219,7 +219,12 @@ func (h *handler) handleAccountDeleted(ctx context.Context, data []byte) error {
 		return nil
 	}
 	now := time.Now().UTC()
-	return h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	var postIDs []uuid.UUID
+	err = h.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&store.PostEntity{}).Where("publisher_id IN ?", publisherIDs).
+			Pluck("id", &postIDs).Error; err != nil {
+			return err
+		}
 		if err := tx.Model(&store.PostEntity{}).Where("publisher_id IN ?", publisherIDs).
 			Update("deleted_at", now).Error; err != nil {
 			return err
@@ -227,6 +232,16 @@ func (h *handler) handleAccountDeleted(ctx context.Context, data []byte) error {
 		return tx.Model(&store.PublisherEntity{}).Where("id IN ?", publisherIDs).
 			Update("deleted_at", now).Error
 	})
+	if err != nil {
+		return err
+	}
+	for _, postID := range postIDs {
+		h.ledgerRelease(ctx, postID.String(), "post.attachment")
+	}
+	for _, publisherID := range publisherIDs {
+		h.ledgerRelease(ctx, publisherID.String(), "publisher.picture", "publisher.background")
+	}
+	return nil
 }
 
 // ---------------------------------------------------------------------------

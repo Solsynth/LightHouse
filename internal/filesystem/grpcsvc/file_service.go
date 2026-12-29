@@ -77,6 +77,7 @@ func Register(s *grpc.Server, deps Deps) {
 		publisher: deps.Publisher, analysis: deps.Analysis,
 	})
 	registerQuotaService(s, deps.Quota)
+	registerReferenceService(s, deps.Files)
 	gen.RegisterDyRewindServiceServer(s, &rewindService{db: deps.DB})
 }
 

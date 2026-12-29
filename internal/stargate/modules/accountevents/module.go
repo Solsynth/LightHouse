@@ -128,6 +128,7 @@ func (i *instance) Configure(ctx context.Context, host *module.Host[core.Service
 		Perks:    set.Perks,
 		Creditor: creditor,
 		Files:    set.Files,
+		Refs:     host.Core.Clients.FileRefs(log),
 		Captcha:  captcha,
 		Notable:  notable,
 		Fortune:  fortune,

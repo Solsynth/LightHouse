@@ -396,6 +396,30 @@ func fileRefFromProto(f *gen.DyCloudFile) *model.SnCloudFileReferenceObject {
 	return &ref
 }
 
+// fileRefID extracts the persisted drive file id from a reference snapshot.
+func fileRefID(ref *model.SnCloudFileReferenceObject) string {
+	if ref == nil {
+		return ""
+	}
+	return ref.Id
+}
+
+// replaceFileRef records the slot's current file in the usage ledger. The
+// ledger call is best-effort and detached from the request context.
+func (d Deps) replaceFileRef(ctx context.Context, situation, resourceID string, ref *model.SnCloudFileReferenceObject) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	d.Clients.FileRefs(d.Log).Replace(rctx, situation, resourceID, fileRefID(ref))
+}
+
+// releaseFileRefs drops every slot the resource held after its owning row is
+// gone.
+func (d Deps) releaseFileRefs(ctx context.Context, resourceID string, situations ...string) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	d.Clients.FileRefs(d.Log).ReleaseResource(rctx, resourceID, situations...)
+}
+
 // fileURL builds the redirect target for {name}/picture|background. The C#
 // uses the FileUrl config; Stargate has no such key so the stored file
 // reference URL is preferred, with a BaseUrl fallback.
@@ -683,6 +707,12 @@ func (d Deps) updateProfile(c *gin.Context) {
 		internalError(c, err)
 		return
 	}
+	if req.PictureId != nil {
+		d.replaceFileRef(ctx, "profile.picture", user.Id, profile.Picture)
+	}
+	if req.BackgroundId != nil {
+		d.replaceFileRef(ctx, "profile.background", user.Id, profile.Background)
+	}
 	profile.UpdatedAt = model.NewTime(time.Now())
 	if len(changed) > 0 {
 		d.logAction(c, user.Id, model.ActionLogAccountProfileUpdate, map[string]any{"fields": changed})
@@ -740,6 +770,7 @@ func (d Deps) requestDeleteAccount(c *gin.Context) {
 		internalError(c, err)
 		return
 	}
+	d.releaseFileRefs(ctx, user.Id, "profile.picture", "profile.background")
 	_ = d.Redis.Cache.SetFlag(ctx, key, 24*time.Hour)
 
 	// Clear the cookie pair so the next request is anonymous instead of

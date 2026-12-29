@@ -106,8 +106,11 @@ type Clients struct {
 	// which name the field after the service.
 	Persona gen.DyPersonalityServiceClient
 
-	Ring          gen.DyRingServiceClient
-	Drive         gen.DyFileServiceClient
+	Ring  gen.DyRingServiceClient
+	Drive gen.DyFileServiceClient
+	// DriveRefs shares the Drive connection and serves the file usage ledger
+	// consumers write through (shared/platform/filerefs).
+	DriveRefs     gen.DyFileReferenceServiceClient
 	Wallet        gen.DyPaymentServiceClient
 	WalletChecker gen.DyWalletServiceClient
 	Invoice       gen.DyInvoiceServiceClient
@@ -341,6 +344,7 @@ func NewWithResolver(targets Targets, resolver *discovery.Resolver, opts ...Opti
 		return nil, err
 	} else if conn != nil {
 		clients.Drive = gen.NewDyFileServiceClient(conn)
+		clients.DriveRefs = gen.NewDyFileReferenceServiceClient(conn)
 	}
 	if conn, err := dial("wallet", targets.Wallet, true); err != nil {
 		return nil, err

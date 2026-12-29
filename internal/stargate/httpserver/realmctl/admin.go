@@ -342,6 +342,7 @@ func (d Deps) adminDeleteRealm(c *gin.Context) {
 		internalError(c, d.Log, err)
 		return
 	}
+	d.releaseRealmArtwork(c.Request.Context(), entity.ID)
 	actor := currentViewer(c)
 	d.logAction(c, actor.Id, model.ActionLogRealmDelete, map[string]any{
 		"realm_id": entity.ID.String(), "operation": "admin_delete",

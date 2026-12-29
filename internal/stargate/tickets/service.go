@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/datatypes"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/stargate/model"
 )
 
@@ -34,15 +35,17 @@ type Service struct {
 	Store    *Store
 	Accounts AccountLookup
 	Files    FileResolver
-	Log      *slog.Logger
+	// Refs records ticket message file usage in the Drive reference ledger.
+	Refs *filerefs.Client
+	Log  *slog.Logger
 }
 
 // NewService builds the ticket service.
-func NewService(store *Store, accounts AccountLookup, files FileResolver, log *slog.Logger) *Service {
+func NewService(store *Store, accounts AccountLookup, files FileResolver, refs *filerefs.Client, log *slog.Logger) *Service {
 	if log == nil {
 		log = slog.Default()
 	}
-	return &Service{Store: store, Accounts: accounts, Files: files, Log: log}
+	return &Service{Store: store, Accounts: accounts, Files: files, Refs: refs, Log: log}
 }
 
 // ─────────────────────────── tickets ───────────────────────────
@@ -91,6 +94,7 @@ func (s *Service) Create(ctx context.Context, input CreateInput) (*Ticket, error
 	if err := s.Store.CreateTicket(ctx, ticket, message); err != nil {
 		return nil, err
 	}
+	s.replaceMessageFiles(ctx, message.ID.String(), files)
 	s.Log.Info("ticket created", "ticket", ticket.ID, "creator", input.CreatorId)
 
 	entity, err := s.Store.GetTicket(ctx, ticket.ID)
@@ -166,6 +170,7 @@ func (s *Service) AddMessage(ctx context.Context, ticketID, senderID uuid.UUID, 
 	if err := s.Store.AddMessage(ctx, entity); err != nil {
 		return nil, err
 	}
+	s.replaceMessageFiles(ctx, entity.ID.String(), files)
 	s.Log.Info("ticket message added", "ticket", ticketID, "sender", senderID)
 	message := messageFromEntity(entity)
 	message.Sender = sender
@@ -233,9 +238,14 @@ func (s *Service) Update(ctx context.Context, id uuid.UUID, input UpdateInput) (
 
 // Delete soft-deletes a ticket.
 func (s *Service) Delete(ctx context.Context, id uuid.UUID) error {
+	entity, err := s.Store.GetTicket(ctx, id)
+	if err != nil {
+		return err
+	}
 	if err := s.Store.DeleteTicket(ctx, id); err != nil {
 		return err
 	}
+	s.releaseTicketFiles(ctx, id.String(), entity.Messages)
 	s.Log.Info("ticket deleted", "ticket", id)
 	return nil
 }
@@ -378,6 +388,25 @@ func (s *Service) hydrate(ctx context.Context, tickets []*Ticket) error {
 		}
 	}
 	return nil
+}
+
+// replaceMessageFiles records one ticket message's files in the Drive usage
+// ledger. The call is best-effort and detached from the request context.
+func (s *Service) replaceMessageFiles(ctx context.Context, messageID string, files []model.SnCloudFileReferenceObject) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.Refs.Replace(rctx, "ticket_message.file", messageID, filerefs.IDs(files)...)
+}
+
+// releaseTicketFiles drops every file reference a deleted ticket and its
+// messages held.
+func (s *Service) releaseTicketFiles(ctx context.Context, ticketID string, messages []TicketMessageEntity) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	s.Refs.ReleaseResource(rctx, ticketID, "ticket.file")
+	for _, message := range messages {
+		s.Refs.ReleaseResource(rctx, message.ID.String(), "ticket_message.file")
+	}
 }
 
 // resolveFiles resolves the posted file ids one by one. A missing file is

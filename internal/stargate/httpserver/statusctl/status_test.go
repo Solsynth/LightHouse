@@ -12,7 +12,10 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"google.golang.org/grpc"
+	gen "src.solsynth.dev/sosys/lighthouse/shared/proto"
 
+	"src.solsynth.dev/sosys/stargate/grpcclient"
 	"src.solsynth.dev/sosys/stargate/middleware"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/presence"
@@ -409,6 +412,62 @@ func (f *fakeBroadcast) ActivitiesChanged(context.Context, uuid.UUID) error {
 	return nil
 }
 
+// fakeFiles resolves any requested file id to a reference snapshot. It is
+// disabled by default so tests that exercise the missing-artwork branches keep
+// seeing a nil resolution.
+type fakeFiles struct {
+	enabled bool
+}
+
+func (f *fakeFiles) Available() bool { return f != nil && f.enabled }
+
+func (f *fakeFiles) Resolve(_ context.Context, fileID string) (*model.SnCloudFileReferenceObject, error) {
+	return &model.SnCloudFileReferenceObject{Id: fileID}, nil
+}
+
+// recordedRef is one ledger RPC recorded by fakeRefs.
+type recordedRef struct {
+	op         string
+	situation  string
+	resourceID string
+	fileIDs    []string
+}
+
+// fakeRefs records the file reference ledger calls the controllers make.
+type fakeRefs struct {
+	mu    sync.Mutex
+	calls []recordedRef
+}
+
+func (f *fakeRefs) CreateReference(_ context.Context, in *gen.DyCreateFileReferenceRequest, _ ...grpc.CallOption) (*gen.DyFileReferenceList, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, recordedRef{
+		op: "create", situation: in.GetSituation(), resourceID: in.GetResourceId(),
+		fileIDs: append([]string(nil), in.GetFileIds()...),
+	})
+	return &gen.DyFileReferenceList{}, nil
+}
+
+func (f *fakeRefs) DeleteReference(_ context.Context, in *gen.DyDeleteFileReferenceRequest, _ ...grpc.CallOption) (*gen.DyDeleteFileReferenceResponse, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, recordedRef{
+		op: "delete", situation: in.GetSituation(), resourceID: in.GetResourceId(),
+	})
+	return &gen.DyDeleteFileReferenceResponse{}, nil
+}
+
+func (f *fakeRefs) ListReferences(context.Context, *gen.DyListFileReferencesRequest, ...grpc.CallOption) (*gen.DyFileReferenceList, error) {
+	return &gen.DyFileReferenceList{}, nil
+}
+
+func (f *fakeRefs) snapshot() []recordedRef {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]recordedRef(nil), f.calls...)
+}
+
 // fakePerm grants everything.
 type fakePerm struct{ deny bool }
 
@@ -426,6 +485,8 @@ type harness struct {
 	presence  *fakePresence
 	accounts  *fakeAccounts
 	broadcast *fakeBroadcast
+	files     *fakeFiles
+	refs      *fakeRefs
 	user      *model.Account
 }
 
@@ -439,11 +500,14 @@ func newHarness(t *testing.T) *harness {
 		presence:  &fakePresence{},
 		accounts:  &fakeAccounts{account: user},
 		broadcast: &fakeBroadcast{},
+		files:     &fakeFiles{},
+		refs:      &fakeRefs{},
 		user:      user,
 	}
 	deps := Deps{
 		Store: h.store, Accounts: h.accounts, Perm: fakePerm{},
-		Presence: h.presence, Broadcast: h.broadcast,
+		Presence: h.presence, Files: h.files, Broadcast: h.broadcast,
+		Clients: &grpcclient.Clients{DriveRefs: h.refs},
 	}
 	h.engine = gin.New()
 	api := h.engine.Group("/api")
@@ -761,7 +825,6 @@ func TestDevicePresenceVisibility(t *testing.T) {
 	}
 }
 
-
 // TestRegisterRoutes pins the mounted surface.
 func TestRegisterRoutes(t *testing.T) {
 	h := newHarness(t)
@@ -840,5 +903,115 @@ func TestCreateStatusIgnoresMissingArtwork(t *testing.T) {
 	body := decodeBody[map[string]any](t, rec)
 	if _, present := body["icon"]; present {
 		t.Fatalf("icon = %v, want it unset", body["icon"])
+	}
+}
+
+// TestStatusLedgerTracksLifecycle verifies every status write path mirrors the
+// persisted artwork into the file usage ledger: create attaches, update
+// replaces, a status cleared by a later create releases its slots, and delete
+// releases the remaining slots.
+func TestStatusLedgerTracksLifecycle(t *testing.T) {
+	h := newHarness(t)
+	h.files.enabled = true
+
+	hasCreate := func(calls []recordedRef, situation, resourceID string, fileIDs ...string) bool {
+		for _, call := range calls {
+			if call.op != "create" || call.situation != situation || call.resourceID != resourceID {
+				continue
+			}
+			if len(call.fileIDs) != len(fileIDs) {
+				continue
+			}
+			match := true
+			for i := range fileIDs {
+				if call.fileIDs[i] != fileIDs[i] {
+					match = false
+					break
+				}
+			}
+			if match {
+				return true
+			}
+		}
+		return false
+	}
+	hasDelete := func(calls []recordedRef, situation, resourceID string) bool {
+		for _, call := range calls {
+			if call.op == "delete" && call.situation == situation && call.resourceID == resourceID {
+				return true
+			}
+		}
+		return false
+	}
+	decodeID := func(rec *httptest.ResponseRecorder) string {
+		t.Helper()
+		var body struct {
+			Id string `json:"id"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode status: %v", err)
+		}
+		if body.Id == "" {
+			t.Fatal("status id is empty")
+		}
+		return body.Id
+	}
+
+	rec := h.do(t, http.MethodPost, "/api/accounts/me/statuses",
+		`{"attitude":2,"type":0,"icon_id":"icon-1","background_id":"bg-1"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	firstID := decodeID(rec)
+	calls := h.refs.snapshot()
+	if !hasCreate(calls, "status.icon", firstID, "icon-1") {
+		t.Fatalf("create did not attach status.icon: %+v", calls)
+	}
+	if !hasCreate(calls, "status.background", firstID, "bg-1") {
+		t.Fatalf("create did not attach status.background: %+v", calls)
+	}
+
+	before := len(h.refs.snapshot())
+	rec = h.do(t, http.MethodPatch, "/api/accounts/me/statuses",
+		`{"attitude":2,"type":0,"icon_id":"icon-2"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("patch status = %d: %s", rec.Code, rec.Body.String())
+	}
+	calls = h.refs.snapshot()[before:]
+	if !hasCreate(calls, "status.icon", firstID, "icon-2") {
+		t.Fatalf("patch did not replace status.icon: %+v", calls)
+	}
+	if hasCreate(calls, "status.background", firstID) {
+		t.Fatalf("patch touched unaffected status.background: %+v", calls)
+	}
+
+	// Creating a new manual status clears the previous active row; its ledger
+	// slots must be dropped.
+	before = len(h.refs.snapshot())
+	rec = h.do(t, http.MethodPost, "/api/accounts/me/statuses",
+		`{"attitude":1,"type":1,"icon_id":"icon-3"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("second create status = %d: %s", rec.Code, rec.Body.String())
+	}
+	secondID := decodeID(rec)
+	if secondID == firstID {
+		t.Fatal("second status reused the first status id")
+	}
+	calls = h.refs.snapshot()[before:]
+	if !hasDelete(calls, "status.icon", firstID) || !hasDelete(calls, "status.background", firstID) {
+		t.Fatalf("create did not release the replaced status slots: %+v", calls)
+	}
+	if !hasCreate(calls, "status.icon", secondID, "icon-3") {
+		t.Fatalf("second create did not attach its icon: %+v", calls)
+	}
+
+	before = len(h.refs.snapshot())
+	rec = h.do(t, http.MethodDelete, "/api/accounts/me/statuses", "")
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("delete status = %d: %s", rec.Code, rec.Body.String())
+	}
+	calls = h.refs.snapshot()[before:]
+	if !hasDelete(calls, "status.icon", secondID) || !hasDelete(calls, "status.background", secondID) {
+		t.Fatalf("delete did not release the status slots: %+v", calls)
 	}
 }

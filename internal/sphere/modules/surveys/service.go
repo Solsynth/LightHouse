@@ -13,11 +13,13 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 const (
@@ -52,10 +54,39 @@ type service struct {
 	core  *core.Services
 	db    *gorm.DB
 	ports *module.PortRegistry
+	refs  *filerefs.Client
 }
 
 func newService(c *core.Services, registry *module.PortRegistry) *service {
-	return &service{core: c, db: c.DB, ports: registry}
+	refs := filerefs.New(nil, "sphere", nil)
+	if c != nil && c.Clients != nil {
+		refs = filerefs.New(c.Clients.DriveRefs, "sphere", nil)
+	}
+	return &service{core: c, db: c.DB, ports: registry, refs: refs}
+}
+
+const fileRefTimeout = 5 * time.Second
+
+func (s *service) ledgerReplace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (s *service) ledgerRelease(ctx context.Context, situation, resourceID string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Release(detached, situation, resourceID)
+}
+
+func attachmentIDs(raw []byte) []string {
+	return filerefs.IDs(filejson.References(raw))
 }
 
 // ---- publisher membership -------------------------------------------------
@@ -777,6 +808,14 @@ func (s *service) clone(ctx context.Context, surveyID uuid.UUID) (*model.Survey,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if ids := attachmentIDs(clone.Attachments); len(ids) > 0 {
+		s.ledgerReplace(ctx, "survey.attachment", clone.ID.String(), ids...)
+	}
+	for i := range clones {
+		if ids := attachmentIDs(clones[i].Attachments); len(ids) > 0 {
+			s.ledgerReplace(ctx, "survey_question.attachment", clones[i].ID.String(), ids...)
+		}
 	}
 	wire := surveyWire(&clone, clones)
 	return &wire, nil

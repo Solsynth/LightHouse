@@ -57,7 +57,7 @@ func (i *instance) Configure(_ context.Context, host *module.Host[core.Services]
 	log := coreLog(host)
 	ticketStore := tickets.NewStore(host.Core.DB)
 	set := ports.FromRegistry(host.Ports)
-	service := tickets.NewService(ticketStore, host.Core.Store, fileResolver(set), log)
+	service := tickets.NewService(ticketStore, host.Core.Store, fileResolver(set), host.Core.Clients.FileRefs(log), log)
 
 	siteURL := ""
 	if host.Core.Config != nil {

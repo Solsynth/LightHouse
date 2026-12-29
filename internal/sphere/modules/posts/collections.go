@@ -13,13 +13,13 @@ import (
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
 type createCollectionRequest struct {
@@ -201,6 +201,12 @@ func (h *handler) createCollection(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if ids := singleFileIDs(collection.Icon); len(ids) > 0 {
+		h.ledgerReplace(ctx, "post_collection.icon", collection.ID.String(), ids...)
+	}
+	if ids := singleFileIDs(collection.Background); len(ids) > 0 {
+		h.ledgerReplace(ctx, "post_collection.background", collection.ID.String(), ids...)
+	}
 	httpx.Created(c, postCollectionToModel(&collection))
 }
 
@@ -257,6 +263,12 @@ func (h *handler) updateCollection(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if request.IconID != nil {
+		h.ledgerReplace(ctx, "post_collection.icon", collection.ID.String(), singleFileIDs(collection.Icon)...)
+	}
+	if request.BackgroundID != nil {
+		h.ledgerReplace(ctx, "post_collection.background", collection.ID.String(), singleFileIDs(collection.Background)...)
+	}
 	httpx.OK(c, postCollectionToModel(collection))
 }
 
@@ -274,6 +286,7 @@ func (h *handler) deleteCollection(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	h.ledgerRelease(ctx, collection.ID.String(), "post_collection.icon", "post_collection.background")
 	httpx.NoContent(c)
 }
 
@@ -860,5 +873,6 @@ func (h *handler) adminDeleteCollection(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	h.ledgerRelease(ctx, collection.ID.String(), "post_collection.icon", "post_collection.background")
 	httpx.NoContent(c)
 }

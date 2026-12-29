@@ -15,6 +15,8 @@ import (
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
 )
 
@@ -33,15 +35,49 @@ type service struct {
 	db         *gorm.DB
 	ports      *module.PortRegistry
 	popularity *popularityBuffer
+	refs       *filerefs.Client
 }
 
 func newService(c *core.Services, registry *module.PortRegistry) *service {
+	refs := filerefs.New(nil, "sphere", nil)
+	if c != nil && c.Clients != nil {
+		refs = filerefs.New(c.Clients.DriveRefs, "sphere", nil)
+	}
 	return &service{
 		core:       c,
 		db:         c.DB,
 		ports:      registry,
 		popularity: newPopularityBuffer(),
+		refs:       refs,
 	}
+}
+
+const fileRefTimeout = 5 * time.Second
+
+func (s *service) ledgerReplace(ctx context.Context, situation, resourceID string, fileIDs ...string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Replace(detached, situation, resourceID, fileIDs...)
+}
+
+func (s *service) ledgerRelease(ctx context.Context, situation, resourceID string) {
+	if s.refs == nil {
+		return
+	}
+	detached, cancel := context.WithTimeout(context.WithoutCancel(ctx), fileRefTimeout)
+	defer cancel()
+	s.refs.Release(detached, situation, resourceID)
+}
+
+func fileReferenceIDs(raw []byte) []string {
+	ref := filejson.Reference(raw)
+	if ref == nil {
+		return nil
+	}
+	return filerefs.IDs([]model.CloudFileReferenceObject{*ref})
 }
 
 // ---- popularity buffer ----------------------------------------------------

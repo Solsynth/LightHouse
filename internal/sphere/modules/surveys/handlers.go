@@ -12,16 +12,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/accountjson"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/module"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/ports"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
 
 // answerResponse is a feedback row: SnSurveyAnswer plus the [NotMapped] Account
@@ -498,6 +498,15 @@ func (s *service) createSurvey(c *gin.Context) {
 		return
 	}
 
+	if ids := attachmentIDs(survey.Attachments); len(ids) > 0 {
+		s.ledgerReplace(c.Request.Context(), "survey.attachment", survey.ID.String(), ids...)
+	}
+	for i := range entities {
+		if ids := attachmentIDs(entities[i].Attachments); len(ids) > 0 {
+			s.ledgerReplace(c.Request.Context(), "survey_question.attachment", entities[i].ID.String(), ids...)
+		}
+	}
+
 	httpx.OK(c, surveyWire(&survey, entities))
 }
 
@@ -581,6 +590,7 @@ func (s *service) updateSurvey(c *gin.Context) {
 	}
 
 	var incoming []model.SurveyQuestion
+	var incomingIDs []uuid.UUID
 	if request.Questions != nil {
 		incoming = make([]model.SurveyQuestion, 0, len(*request.Questions))
 		for _, questionRequest := range *request.Questions {
@@ -603,8 +613,17 @@ func (s *service) updateSurvey(c *gin.Context) {
 			failSurvey(c, err)
 			return
 		}
+		incomingIDs = make([]uuid.UUID, 0, len(incoming))
+		for _, question := range incoming {
+			parsed, err := uuid.Parse(question.ID)
+			if err != nil {
+				parsed = uuid.New()
+			}
+			incomingIDs = append(incomingIDs, parsed)
+		}
 	}
 
+	var removed []uuid.UUID
 	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
 		if request.NotifySubscribers != nil && survey.NotifySubscribers {
 			if err := ensureSubscription(tx, survey.ID, accountID); err != nil {
@@ -618,16 +637,7 @@ func (s *service) updateSurvey(c *gin.Context) {
 			return nil
 		}
 
-		incomingIDs := make([]uuid.UUID, 0, len(incoming))
-		for _, question := range incoming {
-			parsed, err := uuid.Parse(question.ID)
-			if err != nil {
-				parsed = uuid.New()
-			}
-			incomingIDs = append(incomingIDs, parsed)
-		}
-
-		removed := make([]uuid.UUID, 0)
+		removed = make([]uuid.UUID, 0)
 		for existingID := range existing {
 			found := false
 			for _, incomingID := range incomingIDs {
@@ -680,6 +690,22 @@ func (s *service) updateSurvey(c *gin.Context) {
 	if err != nil {
 		failSurvey(c, err)
 		return
+	}
+
+	if request.Attachments != nil {
+		s.ledgerReplace(c.Request.Context(), "survey.attachment", survey.ID.String(), attachmentIDs(survey.Attachments)...)
+	}
+	for _, questionID := range removed {
+		s.ledgerRelease(c.Request.Context(), "survey_question.attachment", questionID.String())
+	}
+	if request.Questions != nil {
+		for i, questionRequest := range *request.Questions {
+			if questionRequest.Attachments == nil {
+				continue
+			}
+			s.ledgerReplace(c.Request.Context(), "survey_question.attachment", incomingIDs[i].String(),
+				attachmentIDs(store.ToJSON(incoming[i].Attachments))...)
+		}
 	}
 
 	questions, err := s.loadQuestions(c.Request.Context(), id)
@@ -757,7 +783,13 @@ func (s *service) deleteSurvey(c *gin.Context) {
 		return
 	}
 
+	var questionIDs []uuid.UUID
 	err = s.db.WithContext(c.Request.Context()).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Model(&store.SurveyQuestionEntity{}).
+			Where("survey_id = ?", id).
+			Pluck("id", &questionIDs).Error; err != nil {
+			return err
+		}
 		if err := tx.Where("survey_id = ?", id).Delete(&store.SurveyAnswerEntity{}).Error; err != nil {
 			return err
 		}
@@ -772,6 +804,10 @@ func (s *service) deleteSurvey(c *gin.Context) {
 	if err != nil {
 		httpx.Fail(c, errs.New("SURVEY_DELETE_ERROR", "An error occurred while deleting the survey... "+err.Error(), http.StatusInternalServerError))
 		return
+	}
+	s.ledgerRelease(c.Request.Context(), "survey.attachment", id.String())
+	for _, questionID := range questionIDs {
+		s.ledgerRelease(c.Request.Context(), "survey_question.attachment", questionID.String())
 	}
 	s.invalidateStats(c.Request.Context(), id)
 	httpx.NoContent(c)

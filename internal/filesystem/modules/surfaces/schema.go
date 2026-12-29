@@ -23,7 +23,7 @@ func Core() module.Factory[core.Services] {
 		Models: []any{
 			&database.FilePool{}, &database.FileObject{}, &database.CloudFile{},
 			&database.FilePermission{}, &database.FileACLEntry{}, &database.PoolPermission{}, &database.FileLock{},
-			&database.CloudFileFavorite{},
+			&database.CloudFileFavorite{}, &database.FileReference{},
 		},
 		SQL: []module.SchemaHook{
 			database.MigrateACLAndTree,

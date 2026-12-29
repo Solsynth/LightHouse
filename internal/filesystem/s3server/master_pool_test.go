@@ -25,7 +25,7 @@ func TestMasterBackendPutObjectStoresInBucketPool(t *testing.T) {
 	if err != nil {
 		t.Fatalf("gorm.Open: %v", err)
 	}
-	if err := db.AutoMigrate(&database.FilePool{}, &database.FileObject{}, &database.CloudFile{}, &database.FilePermission{}); err != nil {
+	if err := db.AutoMigrate(&database.FilePool{}, &database.FileObject{}, &database.CloudFile{}, &database.FilePermission{}, &database.FileACLEntry{}, &database.FileReference{}); err != nil {
 		t.Fatalf("AutoMigrate: %v", err)
 	}
 

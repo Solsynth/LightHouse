@@ -10,11 +10,11 @@ import (
 	"gorm.io/gorm"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
+	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/filejson"
 	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
-	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
 )
 
 func parseID(c *gin.Context, name string) (uuid.UUID, bool) {
@@ -291,6 +291,9 @@ func (s *service) createPack(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if ids := fileReferenceIDs(pack.Icon); len(ids) > 0 {
+		s.ledgerReplace(c.Request.Context(), "sticker_pack.icon", pack.ID.String(), ids...)
+	}
 	publisherModel := s.publisherModel(c.Request.Context(), pack.PublisherID)
 	httpx.OK(c, s.packResponse(&pack, nil, publisherModel))
 }
@@ -352,6 +355,9 @@ func (s *service) updatePack(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if request.IconID != nil {
+		s.ledgerReplace(c.Request.Context(), "sticker_pack.icon", pack.ID.String(), fileReferenceIDs(pack.Icon)...)
+	}
 	publisher := s.publisherModel(c.Request.Context(), pack.PublisherID)
 	httpx.OK(c, s.packResponse(pack, nil, publisher))
 }
@@ -400,6 +406,10 @@ func (s *service) deletePack(c *gin.Context) {
 	if err != nil {
 		httpx.Internal(c)
 		return
+	}
+	s.ledgerRelease(c.Request.Context(), "sticker_pack.icon", pack.ID.String())
+	for i := range stickers {
+		s.ledgerRelease(c.Request.Context(), "sticker.image", stickers[i].ID.String())
 	}
 	s.purgeStickers(c.Request.Context(), stickers, map[uuid.UUID]store.StickerPackEntity{pack.ID: *pack})
 	httpx.NoContent(c)
@@ -674,6 +684,9 @@ func (s *service) createSticker(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if ids := fileReferenceIDs(sticker.Image); len(ids) > 0 {
+		s.ledgerReplace(c.Request.Context(), "sticker.image", sticker.ID.String(), ids...)
+	}
 	items := s.stickerList([]store.StickerEntity{sticker}, pack)
 	httpx.OK(c, items[0])
 }
@@ -746,6 +759,9 @@ func (s *service) updateSticker(c *gin.Context) {
 	if err := s.db.WithContext(c.Request.Context()).Save(&sticker).Error; err != nil {
 		httpx.Internal(c)
 		return
+	}
+	if request.ImageID != nil {
+		s.ledgerReplace(c.Request.Context(), "sticker.image", sticker.ID.String(), fileReferenceIDs(sticker.Image)...)
 	}
 	s.purgeSticker(c.Request.Context(), sticker, pack.Prefix)
 	items := s.stickerList([]store.StickerEntity{sticker}, pack)
@@ -875,6 +891,7 @@ func (s *service) deleteSticker(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	s.ledgerRelease(c.Request.Context(), "sticker.image", sticker.ID.String())
 	s.purgeSticker(c.Request.Context(), sticker, pack.Prefix)
 	httpx.NoContent(c)
 }

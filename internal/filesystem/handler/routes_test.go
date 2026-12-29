@@ -1441,6 +1441,9 @@ func openHandlerTestDB(t *testing.T, values ...any) *gorm.DB {
 		if err := db.AutoMigrate(&database.FileACLEntry{}); err != nil {
 			t.Fatalf("AutoMigrate(FileACLEntry) error = %v", err)
 		}
+		if err := db.AutoMigrate(&database.FileReference{}); err != nil {
+			t.Fatalf("AutoMigrate(FileReference) error = %v", err)
+		}
 	}
 	// The in-memory shared-cache database uses table-level locks; a single
 	// connection keeps the background worker and the polling test from

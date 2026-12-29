@@ -422,6 +422,9 @@ func (h *handler) createPost(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if ids := attachmentFileIDs(ent.Attachments); len(ids) > 0 {
+		h.ledgerReplace(ctx, "post.attachment", ent.ID.String(), ids...)
+	}
 	h.linkTopics(ctx, ent.ID, tagSlugs, categorySlugs)
 	if isPublishedNow && len(categorySlugs) == 0 {
 		h.enqueueClassification(ent.ID)
@@ -1045,6 +1048,9 @@ func (h *handler) updatePost(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	if request.Attachments != nil {
+		h.ledgerReplace(ctx, "post.attachment", ent.ID.String(), attachmentFileIDs(ent.Attachments)...)
+	}
 	if err := h.writePostIndex(ctx, &ent); err != nil {
 		h.log.Warn("posts: index updated post failed", "post", ent.ID, "error", err)
 	}
@@ -1154,6 +1160,7 @@ func (h *handler) softDeletePost(ctx context.Context, ent *store.PostEntity) err
 	if err != nil {
 		return err
 	}
+	h.ledgerRelease(ctx, ent.ID.String(), "post.attachment")
 	h.discardClassification(ctx, ent.ID)
 	h.discardSignals(ctx, ent.ID)
 	h.afterPostDeleted(ctx, ent)

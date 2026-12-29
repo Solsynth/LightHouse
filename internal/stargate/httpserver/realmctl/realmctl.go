@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/stargate/middleware"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/permission"
@@ -44,6 +45,8 @@ type Deps struct {
 	Statuses StatusLoader
 	// Files resolves picture/background ids through the Drive port.
 	Files realm.FileResolver
+	// Refs records realm artwork usage in the Drive file reference ledger.
+	Refs *filerefs.Client
 	// Relationships answers the invite-block check (RelationshipService
 	// .HasRelationshipWithStatus).
 	Relationships BlockChecker

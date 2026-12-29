@@ -132,8 +132,10 @@ func (i *instance) sendPlaceholderMessage(c *gin.Context) {
 
 func (i *instance) expirePlaceholder(ctx context.Context, entity *store.ChatMessageEntity) {
 	now := utcNow()
-	_ = i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", entity.ID).
-		Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error
+	if err := i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", entity.ID).
+		Updates(map[string]any{"deleted_at": now, "updated_at": now}).Error; err == nil {
+		i.releaseMessageAttachments(ctx, entity.ID)
+	}
 	entity.DeletedAt = gormDeletedAt(now)
 	i.pushToAccounts(ctx, i.roomAccountIDs(ctx, entity.ChatRoomID), "messages.placeholder.expired", map[string]any{
 		"message_id":   entity.ID.String(),
@@ -168,10 +170,13 @@ func (i *instance) finalizePlaceholderWith(ctx context.Context, room *store.Chat
 	} else {
 		updates["meta"] = store.ToJSON(meta)
 	}
-	_ = i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", entity.ID).
+	updateErr := i.db.WithContext(ctx).Model(&store.ChatMessageEntity{}).Where("id = ?", entity.ID).
 		Updates(updates).Error
 	if err := i.db.WithContext(ctx).Where("id = ?", entity.ID).First(entity).Error; err != nil {
 		return
+	}
+	if updateErr == nil {
+		i.replaceMessageAttachments(ctx, entity)
 	}
 	syncMeta := messageMeta(entity)
 	syncMeta["message_id"] = entity.ID.String()

@@ -3391,6 +3391,9 @@ func openTestDB(t *testing.T, models ...any) *gorm.DB {
 		if err := db.AutoMigrate(&database.FileACLEntry{}); err != nil {
 			t.Fatalf("AutoMigrate(FileACLEntry) error = %v", err)
 		}
+		if err := db.AutoMigrate(&database.FileReference{}); err != nil {
+			t.Fatalf("AutoMigrate(FileReference) error = %v", err)
+		}
 	}
 	return db
 }

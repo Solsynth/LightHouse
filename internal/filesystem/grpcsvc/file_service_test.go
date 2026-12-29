@@ -115,6 +115,8 @@ func newUploadTestFixture(t *testing.T) *uploadTestFixture {
 		&database.FileObject{},
 		&database.CloudFile{},
 		&database.FilePermission{},
+		&database.FileACLEntry{},
+		&database.FileReference{},
 		&database.PersistentTask{},
 		&database.UploadChunk{},
 	); err != nil {

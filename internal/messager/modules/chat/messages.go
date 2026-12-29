@@ -389,6 +389,7 @@ func (i *instance) sendMessage(c *gin.Context) {
 		failInternal(c, err)
 		return
 	}
+	i.replaceMessageAttachments(ctx, entity)
 	// Sending implies read-through for the sender.
 	_ = i.db.WithContext(ctx).Model(&store.ChatMemberEntity{}).
 		Where("id = ?", member.ID).
@@ -577,6 +578,9 @@ func (i *instance) updateMessage(c *gin.Context) {
 		failInternal(c, err)
 		return
 	}
+	if request.AttachmentsID != nil {
+		i.replaceMessageAttachments(ctx, &entity)
+	}
 
 	// Sync row so other clients reconcile the edit.
 	syncMeta := messageMeta(&entity)
@@ -676,6 +680,7 @@ func (i *instance) deleteMessage(c *gin.Context) {
 		failInternal(c, err)
 		return
 	}
+	i.releaseMessageAttachments(ctx, entity.ID)
 
 	syncMeta := map[string]any{"message_id": entity.ID.String()}
 	syncEntity := &store.ChatMessageEntity{

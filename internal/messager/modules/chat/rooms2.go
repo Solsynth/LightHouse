@@ -138,6 +138,8 @@ func (i *instance) createChatRoom(c *gin.Context) {
 		failInternal(c, err)
 		return
 	}
+	i.replaceRoomPicture(ctx, room)
+	i.replaceRoomBackground(ctx, room)
 	i.logAction(ctx, c, accountID, "chatrooms.create", map[string]any{"chatroom_id": room.ID.String()})
 	rooms := i.hydrateRooms(ctx, []*store.ChatRoomEntity{room}, accountID)
 	httpx.OK(c, rooms[0])
@@ -264,6 +266,12 @@ func (i *instance) updateChatRoom(c *gin.Context) {
 	if err := i.db.WithContext(ctx).Save(room).Error; err != nil {
 		failInternal(c, err)
 		return
+	}
+	if string(previousPicture) != string(room.Picture) {
+		i.replaceRoomPicture(ctx, room)
+	}
+	if string(previousBackground) != string(room.Background) {
+		i.replaceRoomBackground(ctx, room)
 	}
 
 	changes := map[string]any{}
@@ -433,6 +441,8 @@ func (i *instance) deleteChatRoom(c *gin.Context) {
 		failInternal(c, err)
 		return
 	}
+	i.releaseRoomFiles(ctx, roomID)
+	i.releaseRoomMessageAttachments(ctx, roomID)
 	i.logAction(ctx, c, accountID, "chatrooms.delete", map[string]any{"chatroom_id": roomID.String()})
 	httpx.NoContent(c)
 }

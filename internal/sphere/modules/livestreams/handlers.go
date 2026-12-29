@@ -13,10 +13,10 @@ import (
 	"gorm.io/gorm"
 	"src.solsynth.dev/sosys/lighthouse/shared/pkg/errs"
 
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
-	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/model"
 	"src.solsynth.dev/sosys/lighthouse/internal/sphere/store"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/authn"
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/httpx"
 )
 
 // ---- request bodies -------------------------------------------------------
@@ -580,6 +580,7 @@ func (s *service) updateThumbnail(c *gin.Context) {
 		httpx.Internal(c)
 		return
 	}
+	s.ledgerReplace(c.Request.Context(), "livestream.thumbnail", entity.ID.String(), fileReferenceIDs(entity.Thumbnail)...)
 	stream := streamToModel(entity, nil)
 	s.sanitizeForPublic(&stream)
 	httpx.OK(c, stream)

@@ -379,6 +379,30 @@ func (f *CloudFileFavorite) BeforeCreate(tx *gorm.DB) error {
 	return nil
 }
 
+// FileReference records one live usage of one drive file by one consumer
+// service: which service uses it, in which situation (message attachment,
+// post attachment, profile picture, ...), and which resource binds the two
+// (the message, post or profile id). Rows are hard-deleted on dereference, so
+// the unique (file, service, situation, resource) key stays one-row-per-usage.
+// A referenced file cannot be purged: its bytes belong to the consumer until
+// the consumer releases the reference, and the last dereference recycles a
+// soft-deleted file's storage automatically.
+type FileReference struct {
+	ID         string    `gorm:"primaryKey;size:36" json:"id"`
+	FileID     string    `gorm:"size:36;not null;uniqueIndex:idx_file_references_usage,priority:1" json:"file_id"`
+	Service    string    `gorm:"size:64;not null;uniqueIndex:idx_file_references_usage,priority:2;index:idx_file_references_resource,priority:1" json:"service"`
+	Situation  string    `gorm:"size:64;not null;uniqueIndex:idx_file_references_usage,priority:3;index:idx_file_references_resource,priority:2" json:"situation"`
+	ResourceID string    `gorm:"size:128;not null;uniqueIndex:idx_file_references_usage,priority:4;index:idx_file_references_resource,priority:3" json:"resource_id"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
+func (r *FileReference) BeforeCreate(tx *gorm.DB) error {
+	if r.ID == "" {
+		r.ID = NewID()
+	}
+	return nil
+}
+
 type FileLock struct {
 	ID        string         `gorm:"primaryKey;size:36" json:"id"`
 	FileID    string         `gorm:"size:36;index" json:"file_id"`

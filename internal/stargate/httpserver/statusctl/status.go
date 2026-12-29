@@ -162,6 +162,12 @@ func (d Deps) updateStatus(c *gin.Context) {
 		internalError(c, err)
 		return
 	}
+	if req.IconId != nil {
+		d.replaceStatusRef(ctx, "status.icon", status.Id, status.Icon)
+	}
+	if req.BackgroundId != nil {
+		d.replaceStatusRef(ctx, "status.background", status.Id, status.Background)
+	}
 	d.broadcastStatus(ctx, accountID, previous)
 	c.JSON(http.StatusOK, status)
 }
@@ -195,6 +201,7 @@ func (d Deps) createStatus(c *gin.Context) {
 	// It is snapshotted before any mutation so the broadcaster can skip
 	// no-op writes.
 	var previous *model.AccountStatus
+	previousReleased := false
 
 	if req.IsAutomated && req.AppIdentifier != nil {
 		existing, err := d.Store.GetCurrentStatus(ctx, accountID)
@@ -235,6 +242,12 @@ func (d Deps) createStatus(c *gin.Context) {
 					internalError(c, err)
 					return
 				}
+				if req.IconId != nil {
+					d.replaceStatusRef(ctx, "status.icon", existing.Id, existing.Icon)
+				}
+				if req.BackgroundId != nil {
+					d.replaceStatusRef(ctx, "status.background", existing.Id, existing.Background)
+				}
 				d.broadcastStatus(ctx, accountID, previous)
 				c.JSON(http.StatusOK, existing)
 				return
@@ -245,6 +258,8 @@ func (d Deps) createStatus(c *gin.Context) {
 				internalError(c, err)
 				return
 			}
+			d.releaseStatusRefs(ctx, existing.Id)
+			previousReleased = true
 		} else if existing != nil {
 			// Do not override manually set status with automated ones.
 			c.JSON(http.StatusOK, existing)
@@ -290,6 +305,15 @@ func (d Deps) createStatus(c *gin.Context) {
 	if err := d.Store.CreateStatus(ctx, status); err != nil {
 		internalError(c, err)
 		return
+	}
+	if req.IconId != nil {
+		d.replaceStatusRef(ctx, "status.icon", status.Id, status.Icon)
+	}
+	if req.BackgroundId != nil {
+		d.replaceStatusRef(ctx, "status.background", status.Id, status.Background)
+	}
+	if previous != nil && previous.Id != status.Id && !previousReleased {
+		d.releaseStatusRefs(ctx, previous.Id)
 	}
 	d.broadcastStatus(ctx, accountID, previous)
 	c.JSON(http.StatusOK, status)
@@ -339,6 +363,7 @@ func (d Deps) deleteStatus(c *gin.Context) {
 		internalError(c, err)
 		return
 	}
+	d.releaseStatusRefs(ctx, status.Id)
 	d.broadcastStatus(ctx, accountID, status)
 	c.Status(http.StatusNoContent)
 }
@@ -440,6 +465,30 @@ func (d Deps) resolveStatusFile(c *gin.Context, fileID, code, message string) (*
 		return nil, false
 	}
 	return file, true
+}
+
+// statusRefID extracts the persisted drive file id from a status artwork
+// reference.
+func statusRefID(ref *model.SnCloudFileReferenceObject) string {
+	if ref == nil {
+		return ""
+	}
+	return ref.Id
+}
+
+// replaceStatusRef records one status artwork slot in the file usage ledger.
+// The call is best-effort and detached from the request context.
+func (d Deps) replaceStatusRef(ctx context.Context, situation, statusID string, ref *model.SnCloudFileReferenceObject) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	d.Clients.FileRefs(d.Log).Replace(rctx, situation, statusID, statusRefID(ref))
+}
+
+// releaseStatusRefs drops every file reference a cleared/deleted status held.
+func (d Deps) releaseStatusRefs(ctx context.Context, statusID string) {
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	d.Clients.FileRefs(d.Log).ReleaseResource(rctx, statusID, "status.icon", "status.background")
 }
 
 // optionalFile resolves a file reference, reporting false when it is missing

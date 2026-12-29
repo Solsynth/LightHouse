@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"src.solsynth.dev/sosys/lighthouse/shared/platform/filerefs"
 	"src.solsynth.dev/sosys/stargate/captcha"
 	"src.solsynth.dev/sosys/stargate/model"
 	"src.solsynth.dev/sosys/stargate/ports"
@@ -54,11 +55,13 @@ type Deps struct {
 	Perks    ports.Perks
 	Creditor ports.Creditor
 	Files    ports.Files
-	Captcha  CaptchaValidator
-	Notable  *NotableService
-	Fortune  FortuneGenerator
-	Log      *slog.Logger
-	Now      func() time.Time
+	// Refs records calendar artwork usage in the Drive file reference ledger.
+	Refs    *filerefs.Client
+	Captcha CaptchaValidator
+	Notable *NotableService
+	Fortune FortuneGenerator
+	Log     *slog.Logger
+	Now     func() time.Time
 }
 
 // Service is the account-events domain service.
