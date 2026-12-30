@@ -36,8 +36,9 @@ withDefaults(
     :class="tone === 'danger' ? 'bg-error/8' : 'bg-base-200/50'"
   >
     <header
-      v-if="title || note || $slots.header"
-      class="flex items-start gap-3 px-5 pb-1 pt-5 sm:px-6"
+      v-if="title || description || note || $slots.header"
+      class="flex gap-3 px-5 pb-1 pt-5 sm:px-6"
+      :class="description ? 'items-start' : 'items-center'"
     >
       <span
         v-if="icon"
@@ -54,7 +55,7 @@ withDefaults(
           {{ description }}
         </p>
       </div>
-      <span v-if="note" class="pt-0.5 text-2xs tabular-nums text-faint">{{ note }}</span>
+      <span v-if="note" class="text-2xs tabular-nums text-faint" :class="description ? 'pt-0.5' : ''">{{ note }}</span>
       <slot name="header" />
     </header>
     <div :class="flush ? '' : 'px-5 pb-5 pt-3 sm:px-6'">
