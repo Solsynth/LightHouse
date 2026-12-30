@@ -1,26 +1,23 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Launch16 } from '@carbon/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { AppMark, TextField } from '@solsynth/island-ui'
 
 import { useSessionStore } from '@/stores/session'
-import { useUiStore } from '@/stores/ui'
 import { useNoticeStore } from '@/stores/notice'
 import { authApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { CloudFileRef, DeviceCodeStatus } from '@/lib/api/types'
+import type { DeviceCodeStatus } from '@/lib/api/types'
 import { resolveFileUrl } from '@/lib/media'
 import { remaining } from '@/lib/format'
-import AppMark from '@/components/AppMark.vue'
-import TextField from '@/components/TextField.vue'
 import { SkeletonBox } from 'skullet/vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const ui = useUiStore()
 const notice = useNoticeStore()
 
 const code = ref(typeof route.query.code === 'string' ? route.query.code : '')
@@ -46,16 +43,6 @@ const scopeLabels = computed<Record<string, string>>(() => ({
 const name = computed(
   () => status.value?.client_name || status.value?.client_slug || status.value?.client_id || '',
 )
-
-const backdrop = computed<CloudFileRef | null>(() => status.value?.background ?? null)
-
-function publishBackdrop() {
-  ui.setAppBackdrop(resolveFileUrl(backdrop.value))
-}
-
-watch(backdrop, publishBackdrop)
-onMounted(publishBackdrop)
-onBeforeUnmount(() => ui.setAppBackdrop(''))
 
 // One word decides what the page is: an input, a decision, or a closed
 // request. The provider only answers "pending" while the code can still be
@@ -199,7 +186,7 @@ onMounted(() => {
       >
         <section class="bg-base-200/60 p-4">
           <div class="flex items-start gap-3">
-            <AppMark :picture="status.picture" :name="name" :size="40" />
+            <AppMark :src="resolveFileUrl(status.picture)" :name="name" :size="40" />
             <div class="min-w-0">
               <p class="text-[15px] text-base-content">{{ name }}</p>
               <p class="text-2xs text-faint">{{ t('device.requestedAccess') }}</p>

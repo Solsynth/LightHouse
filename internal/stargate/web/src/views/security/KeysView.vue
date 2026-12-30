@@ -8,14 +8,16 @@ import { keysApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { PGPKey, SSHKey } from '@/lib/api/types'
 import { relative } from '@/lib/format'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import IconButton from '@/components/IconButton.vue'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
 import SecurityNav from '@/components/SecurityNav.vue'
-import TextField from '@/components/TextField.vue'
 
 type KeyKind = 'ssh' | 'pgp'
 
@@ -266,6 +268,8 @@ onMounted(load)
       :body="t('keys.deleteBody', { label: pendingDelete.label })"
       :action="t('keys.deleteAction')"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingDelete = null"
       @confirm="remove"

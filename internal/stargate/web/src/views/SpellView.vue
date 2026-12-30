@@ -7,7 +7,7 @@ import { useNoticeStore } from '@/stores/notice'
 import { signInApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { MagicSpell } from '@/lib/api/types'
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 
 /**
  * The page the emailed magic-spell links land on. Stargate mints

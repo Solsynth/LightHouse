@@ -13,16 +13,20 @@ import type {
   RealmMember,
 } from '@/lib/api/types'
 import { relative } from '@/lib/format'
+import { resolveFileUrl } from '@/lib/media'
 import { useNoticeStore } from '@/stores/notice'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TabBox from '@/components/TabBox.vue'
-import TextField from '@/components/TextField.vue'
-import AccountAvatar from '@/components/AccountAvatar.vue'
-import AppMark from '@/components/AppMark.vue'
-import type { Tab } from '@/components/tab'
+import {
+  AppMark,
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  LoadingSkeleton,
+  TabBox,
+  TextField,
+  UserAvatar,
+  type ConsoleTab,
+} from '@solsynth/island-ui'
+import { accountAvatar } from '@/lib/avatar'
 
 // The role tiers the server resolves (realm.RoleNormal/Moderator/Owner) and
 // the grant keys `realm.KnownPermissionKeys` accepts, in display order.
@@ -97,8 +101,8 @@ const canManageMembers = computed(() => effective.value['members.manage'] === tr
 const canRemoveMembers = computed(() => effective.value['members.remove'] === true)
 const canAssignRoles = computed(() => effective.value['members.role'] === true)
 
-const tabs = computed<Tab[]>(() => {
-  const list: Tab[] = [{ key: 'overview', label: t('realms.tabsOverview') }]
+const tabs = computed<ConsoleTab[]>(() => {
+  const list: ConsoleTab[] = [{ key: 'overview', label: t('realms.tabsOverview') }]
   if (isMember.value) {
     list.push(
       { key: 'members', label: t('realms.tabsMembers') },
@@ -552,7 +556,7 @@ watch(memberQuery, () => {
     <template v-else-if="realm">
       <header class="mb-8 flex flex-wrap items-end justify-between gap-4">
         <div class="flex min-w-0 items-center gap-4">
-          <AppMark :picture="realm.picture" :name="realm.name" :size="56" />
+          <AppMark :src="resolveFileUrl(realm.picture)" :name="realm.name" :size="56" />
           <div class="min-w-0">
             <h1 class="title truncate text-xl text-base-content sm:text-2xl">
               {{ realm.name }}
@@ -671,7 +675,11 @@ watch(memberQuery, () => {
           />
           <div v-if="members.length" class="space-y-2">
             <div v-for="member in members" :key="member.account_id" class="row-tile">
-              <AccountAvatar :account="member.account" />
+              <UserAvatar
+                :src="accountAvatar(member.account)"
+                :name="memberName(member)"
+                size="sm"
+              />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-[13px] font-semibold text-base-content">
                   {{ memberName(member) }}
@@ -793,7 +801,11 @@ watch(memberQuery, () => {
                     :key="row.account_id"
                     class="flex items-center gap-2"
                   >
-                    <AccountAvatar :account="row.account" />
+                    <UserAvatar
+                      :src="accountAvatar(row.account)"
+                      :name="memberName(row)"
+                      size="sm"
+                    />
                     <span class="min-w-0 flex-1 truncate text-xs text-base-content">
                       {{ memberName(row) }}
                     </span>
@@ -995,6 +1007,8 @@ watch(memberQuery, () => {
       :body="confirmBody"
       :action="confirmAction"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @confirm="runConfirm"
       @cancel="confirm = null"

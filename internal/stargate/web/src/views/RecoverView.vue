@@ -7,7 +7,7 @@ import { useNoticeStore } from '@/stores/notice'
 import { landingQuery } from '@/lib/signInTarget'
 import { authApi, signInApi } from '@/lib/api'
 import CaptchaWidget from '@/components/CaptchaWidget.vue'
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 import type { CaptchaConfig } from '@/lib/api/types'
 
 const { t } = useI18n()

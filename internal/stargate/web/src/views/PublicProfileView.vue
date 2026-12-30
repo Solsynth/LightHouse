@@ -12,8 +12,8 @@ import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
+import { ConsolePanel, EmptyState } from '@solsynth/island-ui'
+
 import { accountApi } from '@/lib/api'
 import { buildUrl, StargateError } from '@/lib/api/client'
 import type { Account, RelationshipSummary } from '@/lib/api/types'
@@ -169,7 +169,7 @@ watch([locale, () => account.value?.name], updateTitle)
     </template>
 
     <template v-else>
-      <section class="bg-base-200/30">
+      <section class="overflow-hidden rounded-card bg-base-200/30">
         <div class="relative h-36 overflow-hidden bg-tint">
           <img
             v-if="hasBackground && !bannerFailed"
@@ -180,7 +180,7 @@ watch([locale, () => account.value?.name], updateTitle)
           />
           <span
             v-else
-            class="brand-mark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
+            class="brand-watermark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
             aria-hidden="true"
           />
         </div>

@@ -29,7 +29,7 @@ import { buildUrl, StargateError } from '@/lib/api/client'
 import CaptchaWidget from '@/components/CaptchaWidget.vue'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
 import ProviderMark from '@/components/ProviderMark.vue'
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 import type { CaptchaConfig } from '@/lib/api/types'
 
 const { t, locale } = useI18n()

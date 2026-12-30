@@ -7,11 +7,7 @@ import { activityApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { ActionLogSummary } from '@/lib/api/types'
 import { relative } from '@/lib/format'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import IconButton from '@/components/IconButton.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import { ConsolePanel, EmptyState, IconButton, LoadingSkeleton, PageHeader } from '@solsynth/island-ui'
 
 const { t, te } = useI18n()
 

@@ -8,12 +8,15 @@ import { orderApi, walletApi } from '@/lib/api'
 import type { Wallet, WalletOrder } from '@/lib/api/types'
 import { money, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import AppMark from '@/components/AppMark.vue'
-import TextField from '@/components/TextField.vue'
+import {
+  AppMark,
+  ConsolePanel,
+  EmptyState,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
+import { resolveFileUrl } from '@/lib/media'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -122,10 +125,10 @@ onMounted(load)
           <div class="flex flex-wrap items-start justify-between gap-4">
             <div class="flex min-w-0 items-center gap-3">
               <AppMark
-                :picture="order.app?.picture"
+                :src="resolveFileUrl(order.app?.picture)"
                 :name="appName"
                 :size="52"
-                flat
+                shape="mark"
               />
               <div class="min-w-0">
                 <p class="truncate text-[15px] font-semibold text-base-content">{{ appName }}</p>

@@ -8,9 +8,7 @@ import { useNoticeStore } from '@/stores/notice'
 import { securityApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import { securityModeCopy } from '@/lib/enums'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import { ConsolePanel, LoadingSkeleton, PageHeader } from '@solsynth/island-ui'
 import SecurityNav from '@/components/SecurityNav.vue'
 
 const { t } = useI18n()

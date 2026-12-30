@@ -4,9 +4,10 @@ import { useI18n } from 'vue-i18n'
 
 import { accountApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
+import { TextField, UserAvatar } from '@solsynth/island-ui'
+
 import type { Account } from '@/lib/api/types'
-import AccountAvatar from '@/components/AccountAvatar.vue'
-import TextField from '@/components/TextField.vue'
+import { accountAvatar } from '@/lib/avatar'
 
 /**
  * A searchable account field. Type a name or nickname, pick from the results,
@@ -156,7 +157,7 @@ watch(query, scheduleSearch)
       v-if="selected"
       class="flex min-h-12 items-center gap-2.5 rounded-input bg-base-300/55 px-3 py-2"
     >
-      <AccountAvatar :account="selected" />
+      <UserAvatar :src="accountAvatar(selected)" :name="selectedName" size="sm" />
       <div class="min-w-0 flex-1">
         <p class="truncate text-xs font-semibold text-base-content">{{ selectedName }}</p>
         <p class="truncate text-2xs text-faint">@{{ selected.name }}</p>
@@ -212,7 +213,7 @@ watch(query, scheduleSearch)
         @mouseenter="active = index"
         @click="select(account)"
       >
-        <AccountAvatar :account="account" />
+        <UserAvatar :src="accountAvatar(account)" :name="displayName(account)" size="sm" />
         <span class="min-w-0">
           <span class="block truncate text-xs text-base-content">{{ displayName(account) }}</span>
           <span class="block truncate text-2xs text-faint">@{{ account.name }}</span>

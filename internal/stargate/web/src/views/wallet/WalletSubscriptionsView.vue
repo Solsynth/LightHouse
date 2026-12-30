@@ -8,11 +8,8 @@ import { StargateError } from '@/lib/api/client'
 import type { BillingRecord, Subscription } from '@/lib/api/types'
 import { money, relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
+import { ConsolePanel, EmptyState, LoadingSkeleton, PageHeader } from '@solsynth/island-ui'
 import WalletNav from '@/components/WalletNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
 
 const { t } = useI18n()
 const notice = useNoticeStore()

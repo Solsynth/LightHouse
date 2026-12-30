@@ -7,12 +7,15 @@ import { realmApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import type { AdminRealm, RealmInvite, RealmQuota } from '@/lib/api/types'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import AppMark from '@/components/AppMark.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TextField from '@/components/TextField.vue'
+import {
+  AppMark,
+  ConsolePanel,
+  EmptyState,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
+import { resolveFileUrl } from '@/lib/media'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -130,7 +133,7 @@ onMounted(load)
           >
             <div class="flex min-w-0 items-center gap-3">
               <AppMark
-                :picture="inv.realm?.picture"
+                :src="resolveFileUrl(inv.realm?.picture)"
                 :name="inv.realm?.name || inv.slug"
                 :size="40"
               />
@@ -182,7 +185,7 @@ onMounted(load)
                 class="flex min-w-0 flex-1 items-start gap-3"
                 :aria-label="`${t('app.titles.realm')}: ${realm.name}`"
               >
-                <AppMark :picture="realm.picture" :name="realm.name" :size="40" />
+                <AppMark :src="resolveFileUrl(realm.picture)" :name="realm.name" :size="40" />
                 <div class="min-w-0">
                   <p class="truncate text-[13px] font-semibold text-base-content">
                     {{ realm.name }}

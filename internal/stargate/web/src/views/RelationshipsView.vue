@@ -26,16 +26,19 @@ import { StargateError } from '@/lib/api/client'
 import type { Account, FriendOverview, Relationship } from '@/lib/api/types'
 import { RELATIONSHIP_STATUS } from '@/lib/enums'
 import { relative, remaining, utcStamp } from '@/lib/format'
-import AccountAvatar from '@/components/AccountAvatar.vue'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import IconButton from '@/components/IconButton.vue'
-import TabBox from '@/components/TabBox.vue'
-import TextField from '@/components/TextField.vue'
-import type { Tab } from '@/components/tab'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+  TabBox,
+  TextField,
+  UserAvatar,
+  type ConsoleTab,
+} from '@solsynth/island-ui'
+import { accountAvatar } from '@/lib/avatar'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -44,7 +47,7 @@ const session = useSessionStore()
 type Panel = 'friends' | 'requests' | 'close' | 'blocked' | 'muted'
 type PendingAction = { kind: 'remove' | 'block' | 'decline'; row: Relationship }
 
-const tabs = computed<Tab[]>(() => [
+const tabs = computed<ConsoleTab[]>(() => [
   { key: 'friends', label: t('relationships.tabs.friends') },
   { key: 'requests', label: t('relationships.tabs.requests') },
   { key: 'close', label: t('relationships.tabs.close') },
@@ -469,7 +472,11 @@ onMounted(load)
             class="row-flat flex-wrap items-start justify-between gap-3 transition-colors hover:bg-base-200/40"
           >
             <div class="flex min-w-0 flex-1 items-start gap-3">
-              <AccountAvatar :account="counterpart(row)" />
+              <UserAvatar
+                :src="accountAvatar(counterpart(row))"
+                :name="displayName(counterpart(row))"
+                size="sm"
+              />
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-2">
                   <template v-if="editingId && editingId === counterpart(row)?.id">
@@ -667,7 +674,7 @@ onMounted(load)
             <p v-if="!results.length" class="voice mt-4">{{ t('relationships.noResults') }}</p>
             <ul v-else class="mt-3 flex flex-col gap-2">
               <li v-for="account in results" :key="account.id" class="row-tile items-start">
-                <AccountAvatar :account="account" />
+                <UserAvatar :src="accountAvatar(account)" :name="displayName(account)" size="sm" />
                 <div class="flex min-w-0 flex-1 items-start justify-between gap-3">
                   <div class="min-w-0">
                     <RouterLink
@@ -721,7 +728,11 @@ onMounted(load)
               class="row-tile"
             >
               <div class="flex min-w-0 items-center gap-3">
-                <AccountAvatar :account="counterpart(row)" />
+                <UserAvatar
+                  :src="accountAvatar(counterpart(row))"
+                  :name="displayName(counterpart(row))"
+                  size="sm"
+                />
                 <div class="min-w-0">
                   <RouterLink
                     v-if="counterpart(row)"
@@ -758,6 +769,8 @@ onMounted(load)
       :body="confirmCopy.body"
       :action="confirmCopy.action"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingAction = null"
       @confirm="confirmAction"

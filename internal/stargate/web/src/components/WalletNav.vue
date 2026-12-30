@@ -3,13 +3,12 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
+import { TabBox, type ConsoleTab } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const route = useRoute()
 
-const tabs = computed<Tab[]>(() => [
+const tabs = computed<ConsoleTab[]>(() => [
   { key: '/wallet', to: '/wallet', label: t('walletNav.overview') },
   { key: '/wallet/subscriptions', to: '/wallet/subscriptions', label: t('walletNav.subscriptions') },
   { key: '/wallet/gifts', to: '/wallet/gifts', label: t('walletNav.gifts') },

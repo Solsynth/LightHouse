@@ -3,8 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
+import { TabBox, type ConsoleTab } from '@solsynth/island-ui'
 import { MODULES } from '@/lib/modules'
 import { useModulesStore } from '@/stores/modules'
 
@@ -12,8 +11,8 @@ const { t } = useI18n()
 const route = useRoute()
 const modules = useModulesStore()
 
-const tabs = computed<Tab[]>(() => {
-  const list: Tab[] = [
+const tabs = computed<ConsoleTab[]>(() => {
+  const list: ConsoleTab[] = [
     { key: '/account', to: '/account', label: t('accountNav.profile') },
   ]
   if (

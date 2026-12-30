@@ -12,11 +12,11 @@ import { relative, shortId } from '@/lib/format'
 import { ticketStatusLabel, ticketTypeLabel } from '@/lib/enums'
 import { pickFiles } from '@/lib/picker'
 import type { PickerFile } from '@/lib/picker-types'
+import { LoadingSkeleton, TextField, UserAvatar } from '@solsynth/island-ui'
+
+import { accountAvatar } from '@/lib/avatar'
 import { TICKET_STATUSES, statusRail } from '@/lib/tickets'
-import AccountAvatar from '@/components/AccountAvatar.vue'
 import AccountPicker from '@/components/AccountPicker.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TextField from '@/components/TextField.vue'
 import TicketAttachments from '@/components/tickets/TicketAttachments.vue'
 import TicketPriority from '@/components/tickets/TicketPriority.vue'
 import TicketStatus from '@/components/tickets/TicketStatus.vue'
@@ -237,7 +237,11 @@ watch(
 
         <p class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-2xs text-faint">
           <span class="inline-flex items-center gap-1.5">
-            <AccountAvatar :account="ticket.creator" />
+            <UserAvatar
+              :src="accountAvatar(ticket.creator)"
+              :name="accountLabel(ticket.creator)"
+              size="xs"
+            />
             {{ t('support.detail.openedBy', { account: accountLabel(ticket.creator) }) }}
           </span>
           <span aria-hidden="true">/</span>
@@ -282,7 +286,11 @@ watch(
               v-if="ticket.assignee"
               class="flex min-h-12 items-center gap-2.5 rounded-input bg-base-300/55 px-3 py-2"
             >
-              <AccountAvatar :account="ticket.assignee" />
+              <UserAvatar
+                :src="accountAvatar(ticket.assignee)"
+                :name="accountLabel(ticket.assignee)"
+                size="sm"
+              />
               <div class="min-w-0 flex-1">
                 <p class="truncate text-xs font-semibold text-base-content">
                   {{ accountLabel(ticket.assignee) }}
@@ -339,7 +347,11 @@ watch(
             :class="isStaff(message) ? 'bg-tint' : 'bg-raised'"
           >
             <header class="flex flex-wrap items-center gap-2 text-2xs text-faint">
-              <AccountAvatar :account="message.sender" />
+              <UserAvatar
+                :src="accountAvatar(message.sender)"
+                :name="accountLabel(message.sender)"
+                size="xs"
+              />
               <span class="text-dim">{{ accountLabel(message.sender) }}</span>
               <span v-if="isStaff(message)" class="chip text-primary">
                 {{ t('support.detail.staff') }}

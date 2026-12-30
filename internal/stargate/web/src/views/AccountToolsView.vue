@@ -15,13 +15,9 @@ import type {
 import { MODULES } from '@/lib/modules'
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
+import { PageHeader } from '@solsynth/island-ui'
 import AccountNav from '@/components/AccountNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TextField from '@/components/TextField.vue'
-import CopyButton from '@/components/CopyButton.vue'
+import { ConsolePanel, CopyButton, EmptyState, LoadingSkeleton, TextField } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const modules = useModulesStore()
@@ -275,7 +271,11 @@ onMounted(load)
                 </span>
                 <div class="flex min-w-0 flex-1 items-center gap-2">
                   <span class="font-mono text-xs text-base-content">{{ aff.spell }}</span>
-                  <CopyButton :value="aff.spell" />
+                  <CopyButton
+                    :value="aff.spell"
+                    :label="t('common.copy')"
+                    :copied-label="t('common.copied')"
+                  />
                 </div>
                 <button
                   type="button"

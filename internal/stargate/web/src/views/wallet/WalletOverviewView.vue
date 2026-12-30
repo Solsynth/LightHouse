@@ -13,15 +13,17 @@ import type {
 } from '@/lib/api/types'
 import { money, relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
+import {
+  ConsolePanel,
+  CopyButton,
+  EmptyState,
+  LoadingSkeleton,
+  PageHeader,
+  TabBox,
+  TextField,
+  type ConsoleTab,
+} from '@solsynth/island-ui'
 import WalletNav from '@/components/WalletNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
-import TextField from '@/components/TextField.vue'
-import CopyButton from '@/components/CopyButton.vue'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -53,7 +55,7 @@ const exchangeForm = ref({
   remark: '',
 })
 
-const fundTabs = computed<Tab[]>(() => [
+const fundTabs = computed<ConsoleTab[]>(() => [
   { key: 'transfer', label: t('wallet.transferTitle') },
   { key: 'exchange', label: t('wallet.exchangeTitle') },
 ])
@@ -285,7 +287,11 @@ onMounted(load)
             <div v-if="wallet.public_id" class="mt-3 flex items-center gap-1.5 text-2xs text-faint">
               <span class="shrink-0">{{ t('wallet.publicId') }}</span>
               <span class="truncate font-mono text-dim">{{ wallet.public_id }}</span>
-              <CopyButton :value="wallet.public_id" />
+              <CopyButton
+                :value="wallet.public_id"
+                :label="t('common.copy')"
+                :copied-label="t('common.copied')"
+              />
             </div>
 
             <button

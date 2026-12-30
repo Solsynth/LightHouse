@@ -11,11 +11,9 @@ import { relative, utcStamp } from '@/lib/format'
 import { useModulesStore } from '@/stores/modules'
 import { useNoticeStore } from '@/stores/notice'
 import { useSessionStore } from '@/stores/session'
-import PageHeader from '@/components/PageHeader.vue'
+import { PageHeader } from '@solsynth/island-ui'
 import AccountNav from '@/components/AccountNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import { ConsolePanel, EmptyState, LoadingSkeleton } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const modules = useModulesStore()

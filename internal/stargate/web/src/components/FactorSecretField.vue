@@ -2,10 +2,11 @@
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
+import { TextField } from '@solsynth/island-ui'
+
 import type { AuthFactor } from '@/lib/api/types'
 import { factorTypeLabel } from '@/lib/enums'
 import OneTimeCodeField from '@/components/OneTimeCodeField.vue'
-import TextField from '@/components/TextField.vue'
 
 /**
  * The secret a factor asks for, in the form that factor needs:

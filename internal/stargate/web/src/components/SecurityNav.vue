@@ -3,8 +3,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
+import { TabBox, type ConsoleTab } from '@solsynth/island-ui'
 import { MODULES } from '@/lib/modules'
 import { useModulesStore } from '@/stores/modules'
 
@@ -12,7 +11,7 @@ const { t } = useI18n()
 const route = useRoute()
 const modules = useModulesStore()
 
-const allTabs = computed<Tab[]>(() => [
+const allTabs = computed<ConsoleTab[]>(() => [
   { key: '/security/sessions', to: '/security/sessions', label: t('securityNav.sessions') },
   { key: '/security/devices', to: '/security/devices', label: t('securityNav.devices') },
   { key: '/security/factors', to: '/security/factors', label: t('securityNav.factors') },
@@ -32,7 +31,7 @@ const allTabs = computed<Tab[]>(() => [
 ])
 
 // Optional security tabs disappear when their serving modules are not mounted.
-const tabs = computed<Tab[]>(() =>
+const tabs = computed<ConsoleTab[]>(() =>
   allTabs.value.filter((tab) => {
     if (tab.key === '/security/keys') return modules.hasAll([MODULES.keys])
     return true

@@ -20,16 +20,18 @@ import { StargateError } from '@/lib/api/client'
 import type { AuthFactor } from '@/lib/api/types'
 import { factorTypeDescription, factorTypeLabel } from '@/lib/enums'
 import { relative, remaining } from '@/lib/format'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import CopyButton from '@/components/CopyButton.vue'
-import IconButton from '@/components/IconButton.vue'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  CopyButton,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
 import OneTimeCodeField from '@/components/OneTimeCodeField.vue'
 import SecurityNav from '@/components/SecurityNav.vue'
-import TextField from '@/components/TextField.vue'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -403,8 +405,14 @@ onMounted(load)
               <CopyButton
                 :value="createdSecret()"
                 :label="
-                  created.type === 5 ? t('factors.recoveryCode') : t('factors.authenticatorSecret')
+                  t('copy.title', {
+                    label:
+                      created.type === 5
+                        ? t('factors.recoveryCode')
+                        : t('factors.authenticatorSecret'),
+                  })
                 "
+                :copied-label="t('common.copied')"
               />
             </div>
 
@@ -507,6 +515,8 @@ onMounted(load)
       :body="t('factors.deleteBody', { factor: factorTypeLabel(pendingDelete.type) })"
       :action="t('factors.deleteAction')"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingDelete = null"
       @confirm="remove"

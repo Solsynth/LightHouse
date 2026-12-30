@@ -12,6 +12,8 @@
  * profile art should not pay for it.
  */
 
+import { THEME_NAMES } from '@solsynth/island-ui'
+
 import { SNFS_ORIGIN, driveFileUrl } from './media'
 import type { PickerFile } from './picker-types'
 
@@ -111,7 +113,7 @@ export async function pickFiles(options: PickFilesOptions): Promise<PickerFile[]
       upload: true,
       title: options.title,
       description: options.description,
-      theme: document.documentElement.dataset.theme === 'stargate-light' ? 'light' : 'dark',
+      theme: document.documentElement.dataset.theme === THEME_NAMES.light ? 'light' : 'dark',
       locale: document.documentElement.lang === 'zh-CN' ? 'zh-CN' : 'en',
     },
   )

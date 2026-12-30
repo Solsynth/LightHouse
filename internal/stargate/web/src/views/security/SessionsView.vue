@@ -9,15 +9,16 @@ import { StargateError } from '@/lib/api/client'
 import type { AuthSession, AuthorizedApp } from '@/lib/api/types'
 import { describeAgent, place, relative, remaining, shortId, utcStamp } from '@/lib/format'
 import { sessionTypeLabel } from '@/lib/enums'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import IconButton from '@/components/IconButton.vue'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+} from '@solsynth/island-ui'
 import SecurityNav from '@/components/SecurityNav.vue'
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
+import { TabBox, type ConsoleTab } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -63,7 +64,7 @@ function clientName(key: string): string {
     .join(' ')
 }
 
-const tabs = computed<Tab[]>(() => {
+const tabs = computed<ConsoleTab[]>(() => {
   const keys = new Set<string>(['login'])
   for (const session of sessions.value) keys.add(tabKey(session))
   const order = [...keys].filter((key) => key !== 'login' && key !== 'api').sort((a, b) =>
@@ -239,6 +240,8 @@ onMounted(load)
       :body="t('sessions.revokeBody', { client: describeAgent(pendingRevoke.user_agent) })"
       :action="t('sessions.revokeAction')"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingRevoke = null"
       @confirm="revoke"

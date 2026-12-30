@@ -1,24 +1,22 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { Launch16 } from '@carbon/icons-vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
+import { AppMark } from '@solsynth/island-ui'
 
 import { useSessionStore } from '@/stores/session'
-import { useUiStore } from '@/stores/ui'
 import { useNoticeStore } from '@/stores/notice'
 import { authApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
-import type { AuthorizeClientInfo, CloudFileRef } from '@/lib/api/types'
+import type { AuthorizeClientInfo } from '@/lib/api/types'
 import { resolveFileUrl } from '@/lib/media'
-import AppMark from '@/components/AppMark.vue'
 import { SkeletonBox } from 'skullet/vue'
 
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const session = useSessionStore()
-const ui = useUiStore()
 const notice = useNoticeStore()
 
 const info = ref<AuthorizeClientInfo | null>(null)
@@ -37,22 +35,6 @@ const scopeLabels = computed<Record<string, string>>(() => ({
 const name = computed(
   () => info.value?.client_name || info.value?.client_id || t('authorize.thisApp'),
 )
-
-/**
- * The requesting app's own background takes over the shell's backdrop while
- * this page is open, so the consent screen carries the app's identity instead
- * of the account's. The shell falls back to the account background when the
- * app declares none.
- */
-const backdrop = computed<CloudFileRef | null>(() => info.value?.background ?? null)
-
-function publishBackdrop() {
-  ui.setAppBackdrop(resolveFileUrl(backdrop.value))
-}
-
-watch(backdrop, publishBackdrop)
-onMounted(publishBackdrop)
-onBeforeUnmount(() => ui.setAppBackdrop(''))
 
 function queryParams(): URLSearchParams {
   const params = new URLSearchParams()
@@ -127,7 +109,7 @@ onMounted(load)
       >
         <section class="bg-base-200/60 p-4">
           <div class="flex items-start gap-3">
-            <AppMark :picture="info.picture" :name="name" :size="40" />
+            <AppMark :src="resolveFileUrl(info.picture)" :name="name" :size="40" />
             <div class="min-w-0">
               <p class="text-[15px] text-base-content">{{ name }}</p>
               <p class="text-2xs text-faint">{{ t('authorize.requestsAccess') }}</p>

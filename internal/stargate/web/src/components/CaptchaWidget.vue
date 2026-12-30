@@ -2,13 +2,11 @@
 import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-import { Chip16, Image16 } from '@carbon/icons-vue'
+import { TabBox, type ConsoleTab } from '@solsynth/island-ui'
 
 import { authApi } from '@/lib/api'
 import type { CaptchaConfig } from '@/lib/api/types'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
-import TabBox from '@/components/TabBox.vue'
-import type { Tab } from '@/components/tab'
 
 /**
  * Renders the deployment's captcha providers (Cap proof of work, Cloudflare
@@ -46,20 +44,18 @@ const selectedKey = ref('')
 const KIND_ORDER: CaptchaKind[] = ['pow', 'puzzle']
 
 let providerName = ''
-let providerKind: CaptchaKind | '' = ''
 let siteKey = ''
-let endpoint = ''
-let scriptUrl = ''
+let activeEndpoint = ''
+let activeScriptUrl = ''
 let widgetId: string | number | null = null
 let capElement: HTMLElement | null = null
 let lastEmitted = ''
 
-const kindTabs = computed<Tab[]>(() => {
+const kindTabs = computed<ConsoleTab[]>(() => {
   const present = new Set(options.value.map(optionKind))
   return KIND_ORDER.filter((kind) => present.has(kind)).map((kind) => ({
     key: kind,
     label: kind === 'pow' ? t('captchaWidget.pow') : t('captchaWidget.puzzle'),
-    icon: kind === 'pow' ? Chip16 : Image16,
   }))
 })
 const showKindTabs = computed(() => kindTabs.value.length > 1)
@@ -257,10 +253,9 @@ async function render() {
 
   cleanup()
   providerName = name
-  providerKind = kind
   siteKey = option.apiKey
-  endpoint = option.endpoint ?? ''
-  scriptUrl = option.scriptUrl ?? ''
+  activeEndpoint = option.endpoint ?? ''
+  activeScriptUrl = option.scriptUrl ?? ''
   container.value.innerHTML = ''
   error.value = ''
   loading.value = true
@@ -268,12 +263,12 @@ async function render() {
   try {
     const w = window as unknown as CaptchaWindow
     if (kind === 'pow' || name === 'cap') {
-      if (!endpoint) throw new Error(t('captchaWidget.challengeFailed'))
-      if (scriptUrl) {
+      if (!activeEndpoint) throw new Error(t('captchaWidget.challengeFailed'))
+      if (activeScriptUrl) {
         // A self-hosted widget script lives next to capd's cached solver WASM;
         // point the widget at those copies instead of jsDelivr.
         try {
-          const assetsDir = new URL('./', scriptUrl).toString()
+          const assetsDir = new URL('./', activeScriptUrl).toString()
           const capWindow = w as CaptchaWindow & {
             CAP_CUSTOM_WASM_URL?: string
             CAP_CUSTOM_HASHWX_URL?: string
@@ -289,11 +284,11 @@ async function render() {
         }
       }
       await loadScript(
-        scriptUrl || 'https://cdn.jsdelivr.net/npm/cap-widget@0.1.69',
+        activeScriptUrl || 'https://cdn.jsdelivr.net/npm/cap-widget@0.1.69',
         'captcha-cap',
       )
       const widget = document.createElement('cap-widget')
-      widget.setAttribute('data-cap-api-endpoint', endpoint)
+      widget.setAttribute('data-cap-api-endpoint', activeEndpoint)
       widget.addEventListener('solve', (event) => {
         const token = (event as CustomEvent<{ token?: string }>).detail?.token
         if (token) accept(token)
@@ -374,7 +369,6 @@ defineExpose({ reset: render })
     <div v-if="showKindTabs" class="flex w-full justify-center">
       <TabBox
         flush
-        full
         :tabs="kindTabs"
         :active="selectedKind"
         :label="t('captchaWidget.providerTabs')"

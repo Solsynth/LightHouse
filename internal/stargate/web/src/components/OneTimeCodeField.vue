@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 
 /**
  * A one-time code field: the shape an authenticator app or the operating

@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 
 import CaptchaWidget from '@/components/CaptchaWidget.vue'
-import CopyButton from '@/components/CopyButton.vue'
+import { CopyButton } from '@solsynth/island-ui'
 import { authApi } from '@/lib/api'
 import { StargateError } from '@/lib/api/client'
 import { captchaCookieDomain, setManagedCaptchaCookie } from '@/lib/captchaCookie'
@@ -198,7 +198,11 @@ function resetChallenge() {
         <div class="flex items-center justify-between gap-2">
           <span class="text-2xs text-faint">captcha_tk</span>
           <div class="flex items-center gap-1.5">
-            <CopyButton :value="tokenValue" />
+            <CopyButton
+              :value="tokenValue"
+              :label="t('common.copy')"
+              :copied-label="t('common.copied')"
+            />
             <button
               type="button"
               class="btn btn-ghost btn-xs"

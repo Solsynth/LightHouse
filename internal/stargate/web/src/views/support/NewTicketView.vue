@@ -18,8 +18,7 @@ import {
   TICKET_TYPES,
   TICKET_TYPE,
 } from '@/lib/tickets'
-import TextField from '@/components/TextField.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
+import { ConsolePanel, TextField } from '@solsynth/island-ui'
 import TicketAttachments from '@/components/tickets/TicketAttachments.vue'
 
 const { t } = useI18n()

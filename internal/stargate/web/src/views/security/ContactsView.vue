@@ -8,7 +8,7 @@ import { StargateError } from '@/lib/api/client'
 import type { Contact } from '@/lib/api/types'
 import { contactTypeLabel } from '@/lib/enums'
 import { relative, utcStamp } from '@/lib/format'
-import PageHeader from '@/components/PageHeader.vue'
+import { PageHeader } from '@solsynth/island-ui'
 import {
   Checkmark16,
   Email16,
@@ -20,13 +20,15 @@ import {
   View16,
   ViewOff16,
 } from '@carbon/icons-vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import IconButton from '@/components/IconButton.vue'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+} from '@solsynth/island-ui'
 import SecurityNav from '@/components/SecurityNav.vue'
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -297,6 +299,8 @@ onMounted(load)
       :body="t('contacts.deleteBody', { contact: pendingDelete.content })"
       :action="t('contacts.deleteAction')"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingDelete = null"
       @confirm="remove"

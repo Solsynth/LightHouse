@@ -4,8 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
 import { Checkmark16, Locked16 } from '@carbon/icons-vue'
 
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
+import { ConsolePanel, PageHeader } from '@solsynth/island-ui'
 import SudoFlow from '@/components/SudoFlow.vue'
 
 const { t } = useI18n()

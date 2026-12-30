@@ -11,14 +11,16 @@ import type { AuthFactor, Passkey } from '@/lib/api/types'
 import { deviceIdentity } from '@/lib/device'
 import { relative, shortId } from '@/lib/format'
 import { createCredential, passkeyFailure, passkeysSupported } from '@/lib/webauthn'
-import PageHeader from '@/components/PageHeader.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import ConfirmAction from '@/components/ConfirmAction.vue'
-import IconButton from '@/components/IconButton.vue'
+import {
+  ConfirmAction,
+  ConsolePanel,
+  EmptyState,
+  IconButton,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
 import SecurityNav from '@/components/SecurityNav.vue'
-import TextField from '@/components/TextField.vue'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -218,6 +220,8 @@ onMounted(load)
       "
       :action="t('passkeys.deleteAction')"
       tone="error"
+      :cancel-label="t('common.cancel')"
+      :working-label="t('confirm.working')"
       :busy="busy"
       @cancel="pendingDelete = null"
       @confirm="remove"

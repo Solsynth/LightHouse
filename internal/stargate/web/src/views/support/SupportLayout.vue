@@ -11,9 +11,7 @@ import { relative } from '@/lib/format'
 import { ticketStatusLabel } from '@/lib/enums'
 import { TICKET_REFRESH, TICKET_STATUS, statusRail } from '@/lib/tickets'
 
-import PageHeader from '@/components/PageHeader.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
+import { EmptyState, LoadingSkeleton, PageHeader } from '@solsynth/island-ui'
 import TicketPriority from '@/components/tickets/TicketPriority.vue'
 
 const { t } = useI18n()

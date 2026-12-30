@@ -8,13 +8,15 @@ import { StargateError } from '@/lib/api/client'
 import type { GiftCheckResponse, SubscriptionGift } from '@/lib/api/types'
 import { relative, utcStamp } from '@/lib/format'
 import { useNoticeStore } from '@/stores/notice'
-import PageHeader from '@/components/PageHeader.vue'
+import {
+  ConsolePanel,
+  CopyButton,
+  EmptyState,
+  LoadingSkeleton,
+  PageHeader,
+  TextField,
+} from '@solsynth/island-ui'
 import WalletNav from '@/components/WalletNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import EmptyState from '@/components/EmptyState.vue'
-import LoadingSkeleton from '@/components/LoadingSkeleton.vue'
-import TextField from '@/components/TextField.vue'
-import CopyButton from '@/components/CopyButton.vue'
 
 const { t } = useI18n()
 const notice = useNoticeStore()
@@ -141,7 +143,11 @@ onMounted(load)
               <div class="min-w-0 flex-1">
                 <div class="flex items-center gap-1.5">
                   <span class="truncate font-mono text-base-content">{{ gift.gift_code }}</span>
-                  <CopyButton :value="gift.gift_code" />
+                  <CopyButton
+                    :value="gift.gift_code"
+                    :label="t('common.copy')"
+                    :copied-label="t('common.copied')"
+                  />
                 </div>
                 <p class="text-2xs text-faint">
                   {{ gift.subscription_identifier }} · {{ relative(gift.created_at) }}

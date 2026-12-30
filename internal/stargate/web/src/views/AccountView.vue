@@ -23,9 +23,7 @@ import type { AccountStatus, Profile } from '@/lib/api/types'
 import { age, utcStamp } from '@/lib/format'
 import { pickImage } from '@/lib/picker'
 import AccountNav from '@/components/AccountNav.vue'
-import ConsolePanel from '@/components/ConsolePanel.vue'
-import CopyButton from '@/components/CopyButton.vue'
-import TextField from '@/components/TextField.vue'
+import { ConsolePanel, CopyButton, TextField } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const session = useSessionStore()
@@ -333,7 +331,7 @@ onMounted(() => {
         />
         <span
           v-else
-          class="brand-mark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
+          class="brand-watermark pointer-events-none absolute -right-8 -top-10 h-52 w-52 opacity-[0.07]"
           aria-hidden="true"
         />
         <div
@@ -591,7 +589,11 @@ onMounted(() => {
               <dt class="shrink-0 text-2xs text-faint">{{ t('account.accountId') }}</dt>
               <dd class="flex min-w-0 items-center gap-1.5">
                 <span class="truncate font-mono text-2xs text-dim">{{ session.account?.id }}</span>
-                <CopyButton :value="session.account?.id ?? ''" />
+                <CopyButton
+                  :value="session.account?.id ?? ''"
+                  :label="t('common.copy')"
+                  :copied-label="t('common.copied')"
+                />
               </dd>
             </div>
             <div class="flex items-baseline justify-between gap-4">

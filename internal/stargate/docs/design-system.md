@@ -41,30 +41,29 @@ choices already encoded in `web/src/assets/main.css`,
 4. **Blocks, not rules.** Content areas are separated by surface color and
    spacing. Horizontal hairlines survive only where they encode structure:
    the shell's chrome bands, ledger rows, table headers, modal sections, and
-   the segmented tab rail.
-5. **Boldness in one place.** The centered card, the shared neutral ramp, and
-   the Nunito typography carry the identity. Everything else stays quiet.
+   the tab rail.
+5. **Boldness in one place.** The shared neutral ramp, the quiet chrome and the
+   Nunito typography carry the identity. Everything else stays quiet.
 6. **Shared geometry with the Flutter app.** Corner radii come from Solian's
-   `SolRadius` scale read one rank tighter for a desktop viewing distance, and
-   the palette from Solian's own seed-derived ramp, so a console surface and a
-   Solian screen of the same role belong to the same family without pretending
-   to be the same size. Roundness is a family, not a per-page choice.
-7. **A field is one rounded outline with an inset caption.** Every control is
-   a filled, fully rounded shape drawn by a 1 px border on all four sides with
-   an 8–10 px radius (`--radius-input`). The caption rises into a compact label
-   inside the top of the box on focus or value, keeping the outer border clean
-   and unbroken. Focus thickens that outline to 2 px in the signal colour, and
-   an error tints it in the error tone. Suffix icons or actions can sit on the
-   trailing edge.
+   `SolRadius` scale and the palette from Solian's own seed-derived ramp, so a
+   console surface and a Solian screen of the same role belong to the same
+   family without pretending to be the same size. Roundness is a family, not a
+   per-page choice.
+7. **A field is a filled well with a floating caption.** Every control is a
+   rounded well (`--radius-input`) whose caption rises into a compact label on
+   focus or value. Focus and an error draw an inset ring in the signal or error
+   colour, so the box never moves by a pixel. Suffix icons or actions can sit
+   on the trailing edge. The shared `TextField` implements this shape.
 
 ## 2. Color
 
-daisyUI themes are declared in `web/src/assets/main.css`:
+The daisyUI themes come from `@solsynth/island-ui` and are applied through its
+`THEME_NAMES` map in `web/src/lib/prefs.ts`:
 
 | Theme | Selector | Scheme |
 | --- | --- | --- |
-| `stargate` (default) | `data-theme="stargate"` | dark |
-| `stargate-light` | `data-theme="stargate-light"` | light |
+| `console` | `data-theme="console"` | dark |
+| `console-light` | `data-theme="console-light"` | light |
 
 ### Surfaces and text
 
@@ -151,37 +150,31 @@ person reads as language is set in Nunito.
 
 ## 3.1 Geometry and corner radius
 
-Radii are a scale, not a per-page choice. The tokens in
-`web/src/assets/main.css` mirror Solian's `SolRadius`
-(`Solian/lib/core/theme.dart`) but read one rank tighter: the app's generous
-corners suit a phone held at arm's length, while the console is read on a
-desktop at a fraction of that distance, where a 20 px corner on a 40 px
-control reads as a bubble instead of an edge. The family is the same; only the
-amplitude changes. Use the token; never write a raw `rounded-[Npx]` in a view.
+Radii are a scale, not a per-page choice. The shared stylesheet defines the
+radius tokens; `web/src/assets/main.css` imports it and adds only
+Stargate-specific styles. Use the token; never write a raw `rounded-[Npx]` in
+a view.
 
 | Token | Value | Tailwind | Use |
 | --- | --- | --- | --- |
-| `--radius-mark` | 4 px | `rounded-mark` | app marks, small inline art |
-| `--radius-chip` | 6 px | `rounded-chip` | chips, status notes, skeletons |
-| `--radius-input` | 10 px | `rounded-input` / `--radius-field` | inputs, selects, textareas |
-| `--radius-control` | 6 px | `rounded-control` | buttons, tab rail, segmented controls |
-| `--radius-card` | 12 px | `rounded-card` / `--radius-box` | panels, menus, wells, option blocks |
-| `--radius-sheet` | 16 px | `rounded-sheet` | the page card, dialogs |
+| `--radius-mark` | 8 px | `rounded-mark` | app marks, small inline art |
+| `--radius-chip` | 12 px | `rounded-chip` | chips, notes, rows |
+| `--radius-input` | 16 px | `rounded-input` | inputs, selects, textareas |
+| `--radius-control` | 16 px | `rounded-control` | nav tabs, menu rows, icon tiles |
+| `--radius-capsule` | 999 px | `rounded-full` / capsule | buttons, chips, tab pills |
+| `--radius-card` | 20 px | `rounded-card` | panels, menus, wells, option blocks |
+| `--radius-sheet` | 28 px | `rounded-sheet` | dialogs, sheets |
 
-Fields use `--radius-input` (10 px), giving a clean rounded-rectangle outline
-with flat horizontal top and bottom segments that house the notched floating
-label. Controls are a **6 px rounded rectangle**, not a capsule. At 40 px tall a
-capsule removes the corner entirely and the button stops reading as a surface;
-`--radius-control` is the one value a button, a tab, and a segmented control
-share. A square button keeps that corner rather than becoming a circle, so
-icon tiles stay in the same shape family as the fields beside them.
+Buttons and chips are capsules; fields and tab rails keep the rounded-rectangle
+control shape. The shared components implement these shapes, so a view uses
+the component classes rather than re-creating them.
 
 Two shared surfaces are available so views do not re-implement them:
 
 | Class | Shape | Use |
 | --- | --- | --- |
-| `.well` | 12 px, hairline, `base-200/40` | a form or block inset inside a panel |
-| `.note` + `.note-error` / `-success` / `-warning` | 6 px tinted block | the one inline status message |
+| `.well` | card radius, `bg-base-200` | a form or block inset inside a panel |
+| `.note` + `.note-error` / `-success` / `-warning` | chip radius, tinted block | the one inline status message |
 
 Status notes replaced the left-rule `border-l` paragraphs. The tinted block
 carries the tone, so a message reads as an object instead of a stray sentence
@@ -190,23 +183,21 @@ duplicate `text-*`: the `.note-*` class supplies size and color.
 
 ## 4. Layout
 
-The shell is one centered card; the page has no separate sidebar or top-level
-chrome beyond the card header.
+The shell is a sticky `AppBar` over a centered page column on the page surface;
+there is no sidebar and no centered page card. The quiet `PageFooter` closes
+the page directly on the same surface.
 
 ```
 ┌─ viewport ───────────────────────────────────────────┐
-│        ┌─ card (width by route) ──────────────────┐  │
-│        │ brand · language · theme · identity      │  │
-│        ├──────────────────────────────────────────┤  │
-│        │ nav (signed in)                          │  │
-│        ├──────────────────────────────────────────┤  │
-│        │ page header (title, description, action) │  │
-│        │                                          │  │
-│        │ panels / forms / ledgers                 │  │
-│        │                                          │  │
-│        └──────────────────────────────────────────┘  │
+│  SOLARPASS · Solar Network   nav (signed in)   account│
+├──────────────────────────────────────────────────────┤
+│        page column (width by route)                  │
+│        page header (title, description, action)      │
+│                                                      │
+│        panels / forms / ledgers                      │
+│                                                      │
 │   status toast (OK/ERROR + message) floats above     │
-│        © 2026 Solar Network        [☾]  [Language ▾]  │
+│   © 2026 Solar Network            [☾]  [Language ▾]  │
 └──────────────────────────────────────────────────────┘
 ```
 
@@ -215,98 +206,74 @@ Width tiers are decided by route metadata in `web/src/router/index.ts`:
 | Tier | Width | Routes |
 | --- | --- | --- |
 | flow | 460 px | sign-in, create account, recovery, captcha, provider callback, sudo, magic spell, device authorization |
-| consent | 880 px | OAuth authorize (the app rail beside its request) |
-| account | 880 px | profile, factors, passkeys, contacts, linked identities, security mode, public profiles |
-| wide | 1120 px | sessions, devices, friends, developers, OAuth app, activity |
-| full | viewport (full bleed) | all admin pages |
+| consent / account | 880 px | OAuth authorize, device authorization, profile, factors, passkeys, contacts, linked identities, security mode, public profiles |
+| wide | 1120 px | sessions, devices, friends, realms, wallet, records, events, tools, activity, support |
+| full | no cap | routes that opt in with `meta.full` |
 
-Admin routes set `meta.fullBleed`. The shell then drops its 20 px gutter and
-card border so the admin surface reaches the viewport edges, while the header,
-page padding, and footer keep their normal spacing.
-
-Public profiles set `meta.edgeToEdge`: the shell keeps the card but drops the
-page content padding, so the profile banner runs to the card's inner edges.
-The profile view reapplies 20 px padding to the avatar and panels.
+The page column uses `px-page` (20 px) with `py-7` above and `sm:px-page-wide`
+(32 px) with `sm:py-9` from the `sm` breakpoint; the footer aligns to the same
+column width. Prefer gaps over nested borders. The named steps are exposed as
+`--spacing-page`, `--spacing-page-wide`, `--spacing-section`, `--spacing-card`,
+and `--spacing-field`, so a view writes `px-page` / `gap-section` instead of
+repeating a pixel value.
 
 `/auth/sudo` renders the same factor flow as the elevation modal, so another
 client can open it in a browser or popup, elevate the session, and return.
 It accepts only same-origin `next` paths and posts `solarpass:sudo` to the
 opener on success.
 
-The card floats in a 20 px viewport gutter (`px-page`), widening to 32 px
-(`px-page-wide`) from the `sm` breakpoint. Content padding is 20 px, 32 px from
-`sm`, and panel padding is 24 px horizontally and 20 px vertically. The 4 px
-spacing unit is used throughout; prefer gaps over nested borders. The named
-steps are exposed as `--spacing-page`, `--spacing-page-wide`,
-`--spacing-section`, `--spacing-card`, and `--spacing-field`, so a view writes
-`px-page` / `gap-section` instead of repeating a pixel value.
+Public profiles (`/@name`) hide the nav tabs and render in the 880 px column;
+the profile background is a banner at the top of a rounded content panel above
+the avatar, while the name and panels keep the normal inset.
 
-Public profiles (`/@name`) stay on the 880 px card and hide the nav tabs; the
-profile background is a banner that runs to the card's inner edges above the
-avatar, while the name and panels keep the normal 20 px inset. The site keeps
-the card shell everywhere except admin pages.
+There is no shell backdrop behind the page; account and app backgrounds appear
+only inside the profile/content panels that own them. Text always sits on the
+page surface, never over a blurred image.
 
-When the signed-in account has a profile background, it is painted as a fixed
-backdrop behind the shell: cover-scaled, blurred 40 px, at 40% opacity under a
-55% base scrim. It is never fetched when the profile has no background, and a
-failed load falls back to the plain base surface. The blur is deliberately
-shallow: the backdrop is atmosphere, and past ~40 px it stops reading as the
-person's own art and starts reading as a gradient.
-On the consent screen the backdrop belongs to the app being authorized instead:
-that view publishes the client's own background to `ui.appBackdrop` and clears
-it on unmount, and the shell prefers it over the account's. A page that lends a
-backdrop owns its lifetime; leaving one set would paint a third-party app
-behind every later page.
-
-**The page card is opaque** (`bg-base-200`, radius 16 px). It is the reading
-surface, so text never sits over a blurred image; the backdrop is only visible
-in the gutter around the card. Do not reintroduce a translucent card.
-
-**Never nest a bordered card inside the page card.** Content sits directly on
-the page surface; panels use `bg-base-200/30` at radius 12 px to group a
-region; table footers and status notes are separated by spacing, not
-rules.
+**Never nest a bordered card inside a panel.** Content sits directly on the
+page surface; panels use `ConsolePanel` tonal plates to group a region; table
+footers and status notes are separated by spacing, not rules.
 
 ## 5. Components
 
 ### Header
 
-Brand mark is a CSS mask over `currentColor` (so it repaints with the theme),
-then `SOLARPASS`, then `Solar Network` on wider screens. With a session, the
-right side holds the 24 px account avatar (no border; falls back to a person
-glyph when no picture exists) and the elevated indicator. The avatar is a
-dropdown with **Public Profile** and **Sign Out**; it closes on select, Escape,
-or an outside click. Signed out the header is just the brand.
+The header is IslandUI's sticky `AppBar`. Its `start` slot carries the
+`BrandLockup` (the `/icon-outline.svg` mark, `SOLARPASS`, and `Solar Network`).
+On signed-in console routes the middle slot holds `AppBarNav`; on public pages
+a signed-in visitor gets a **Console** link to `/account`, and a signed-out
+visitor gets a **Sign In** link except on the sign-in page itself. The actions
+also carry the elevated indicator and IslandUI's `AccountMenu` (Public Profile
+and Sign Out) with the avatar or initial fallback. The bar is opaque/claimed on
+console routes and transparent-until-scroll on public routes.
 
 ### Footer
 
-The footer sits outside the card, aligned to the card's current width, and
-holds the copyright (`© {year} Solar Network`), the theme toggle, and the
-language dropdown. Language is a native `<select>` styled as a compact inline
-field: the catalog will grow beyond two entries, and a select scales without
-redesigning the header. It is present on every page, signed in or not.
+The footer is IslandUI's `PageFooter`, aligned to the page column width, and
+holds the copyright (`© {year} Solar Network`), `ThemeToggle`, and
+`LocaleSwitch`. It is present on every page, signed in or not.
 
 ### Navigation
 
-The main nav is a single horizontal line of 11 px links with a Carbon 16 icon.
-The active section is `text-base-content`; the rest are `text-faint`. The
+The main nav is IslandUI's `AppBarNav`: a single horizontal, scrollable strip
+of 11 px links with a Carbon 16 icon. The active section is filled
+`base-300`; the rest are faint with a hover tint. The
 account-settings entry is labelled **Settings** with the sliders icon; its
 contained tabs are Sessions, Devices, Sign-In Factors, Passkeys, Contacts,
 Linked Identities, and Security Mode.
 
-`SecurityNav` is a segmented tab rail: a 12 px container holding 6 px tabs,
-the active tab filled `base-300` and inactive tabs faint with a hover tint.
-Tabs are separated by padding rather than dividers, so the rail carries no
-internal rules. It uses `aria-current="page"`. Do not use underlined tabs.
+`SecurityNav`, `AccountNav` and `WalletNav` wrap IslandUI's `TabBox`, a pill
+tab rail with the active tab filled `base-300`. It uses
+`aria-current="page"`. Do not use underlined tabs.
 
-`TabBox` carries that strip as a component, so a page whose tabs switch state
-instead of routes uses one control and not a second style. A tab with `to` is a
-`RouterLink` and keeps `aria-current="page"`; one without is a button carrying
-`aria-pressed`.
+`TabBox` carries that strip as a shared component, so a page whose tabs switch
+state instead of routes uses one control and not a second style. A tab with `to`
+is a `RouterLink` and keeps `aria-current="page"`; one without is a button
+carrying `aria-pressed`.
 
 ### Friends
 
-`/account/relationships` (SPA route `relationships`, wide card) is the signed-in
+`/account/relationships` (SPA route `relationships`, wide column) is the signed-in
 social graph: Friends, Requests, Close Friends, Blocked, and Muted in one
 `TabBox`, a search panel that sends requests, and the sent-request list. The
 path is the one Stargate puts in friend-request pushes and the fleet declares
@@ -332,9 +299,9 @@ English word.
 `GET /@name` (SPA route `public-profile`) renders the public projection:
 background banner, avatar, display name and handle, bio, public contacts,
 links, and pronouns/location/time zone/join date.
-The nav tabs are hidden; the page keeps the 880 px card, with the background
-banner running to the card's inner edges and the avatar and panels inset by
-20 px. A missing account gets the not-found header rather than a blank page.
+The nav tabs are hidden; the page renders in the 880 px column, with the
+background banner at the top of a rounded content panel above the avatar and
+panels. A missing account gets a not-found EmptyState rather than a blank page.
 
 ### Page header
 
@@ -366,9 +333,10 @@ list calls.
 
 ### ConsolePanel
 
-`section` with `border border-line bg-base-200/30`, a title/note header, a
-body, and an optional footer for pagination or notes. Header, body, and footer
-share a 24 px horizontal inset; header and footer have no horizontal rules. Use it for every grouped region; do not re-implement its
+IslandUI's `ConsolePanel`: a tonal `section` plate with a title/description/note
+header, an optional `icon`, a body, and an optional footer for pagination or
+notes. Header and body share a 20 px horizontal inset; header and footer have
+no horizontal rules. Use it for every grouped region; do not re-implement its
 shell inline.
 
 ### Ledger
@@ -400,14 +368,14 @@ printing `0 total` or `Page 1 of 1`.
 
 ### Forms
 
-Every field is `TextField`. It renders an outlined, filled control with an inset
-floating label and an optional trailing suffix icon or action. At rest the
-caption sits centered on the value line; on focus or with a value it rises into
-a compact label inside the top of the box and stays there. The control height
-is generous (48 px default `sm`, 52 px `md`, 36 px `xs`) so the value text is
-never cramped beneath the label. Focus thickens the outline to 2 px in the
-signal colour using an inset ring, so the box never shifts by a pixel. An
-invalid field keeps that outline in the error tone, with or without focus.
+Every field is IslandUI's `TextField`. It renders a filled well with a floating
+label and an optional trailing suffix icon or action. At rest the caption sits
+centered on the value line; on focus or with a value it rises into a compact
+label inside the top of the box and stays there. The control height is generous
+(48 px default `sm`, 52 px `md`, 38 px `xs`) so the value text is never cramped
+beneath the label. Focus draws a 2 px inset ring in the signal colour, so the
+box never shifts by a pixel. An invalid field keeps the ring in the error tone,
+with or without focus.
 
 Suffix icons (such as passkeys/fingerprints, view-password toggles, or verify
 triggers) are supported via `suffixIcon` prop or the `#suffix` / `#action` slot.
@@ -463,7 +431,7 @@ a recovery code are enabled.
 
 ### Devices
 
-`/security/devices` (SPA route `devices`, wide card) lists the auth clients —
+`/security/devices` (SPA route `devices`, wide column) lists the auth clients —
 one per browser or app install — that `GET /api/devices` returns, each with the
 sessions bound to it. The Sessions tab answers "which credentials are live";
 this one answers "where", which is the question people ask before revoking
@@ -571,7 +539,7 @@ sent them.
 
 ### QR sign-in
 
-The QR step replaces the form inside the same flow card. The code is rendered
+The QR step replaces the form inside the same flow column. The code is rendered
 locally from the server's `qr_data` payload, never through an image service:
 the payload is a bearer credential and a third-party rasterizer would see it.
 The tile stays white with dark modules in both themes because a camera reads
@@ -596,17 +564,16 @@ session by itself.
 introduces itself in a left rail (mark, name, client id, policy and terms
 links) while its scopes and the approve/deny decision sit opposite, so the two
 halves read as one question. That two-column request is why the route takes the
-880 px card instead of the flow width.
+880 px column instead of the flow width.
 
 The app's mark comes from `AppMark`, which renders the stored Drive picture and
 falls back to a monogram of the app name, then to a neutral glyph. A client
 whose picture has been deleted therefore never leaves a hole; the failure latch
-is keyed on the file id, so a replaced picture gets a fresh chance to load.
+is keyed on the resolved URL, so a replaced picture gets a fresh chance to load.
 
 The scopes are listed verbatim (the wire value in mono, the explanation in the
 voice face) rather than folded into a sentence: a consent decision is a list of
-capabilities, and `*` must be legible as full access. The page also lends the
-client's background to the shell backdrop (see §4).
+capabilities, and `*` must be legible as full access.
 
 ### Device authorization
 
@@ -717,10 +684,10 @@ to load and for field validation; an action failure never stays inline.
 
 `ConfirmAction` and `ElevationSheet` are the only surfaces that keep internal
 horizontal rules: a header block, body, and an action footer. They are modal,
-so their boundaries are functional. Both are 16 px radius (Solian's
-`dialog`/`sheet` token, read one rank tighter) with `overflow-hidden`, so a
-header or footer rule meets the rounded edge instead of running past it. Body
-and header padding is 24 px horizontally, 20 px vertically.
+so their boundaries are functional. Both use the sheet radius
+(`--radius-sheet`) with `overflow-hidden`, so a header or footer rule meets
+the rounded edge instead of running past it. Body and header padding is 24 px
+horizontally, 20 px vertically.
 
 ## 6. Motion
 
@@ -728,10 +695,9 @@ Motion explains a change, never decorates:
 
 | Motion | Duration | Where |
 | --- | --- | --- |
-| step swap | 160 ms, 6 px rise | sign-in identify ↔ challenge |
+| step swap | 160 ms, 6 px rise | sign-in identify ↔ challenge, page swap |
 | row enter/leave | 160 ms | factor rows |
 | notice | 200 ms | status toast |
-| card height | 220 ms | shell region resize |
 
 All of it is disabled under `prefers-reduced-motion: reduce`. Do not add
 scroll-triggered animation or ambient movement.
@@ -792,25 +758,26 @@ same verb through the flow, and state outcomes plainly.
 | Concern | File |
 | --- | --- |
 | shared tokens, themes, base chrome, components | `IslandUI` repository (`@solsynth/island-ui`) |
-| tokens, themes, base chrome | `web/src/assets/main.css` |
+| app-specific styles (imports IslandUI, skullet vars, row/watermark helpers) | `web/src/assets/main.css` |
 | theme/locale persistence | `web/src/lib/prefs.ts`, `web/src/stores/ui.ts` |
 | i18n instance and helpers | `web/src/lib/i18n.ts` |
 | message catalogs | `web/src/locales/{en,zh-CN}/*.ts` |
 | date/number/enum presentation | `web/src/lib/format.ts`, `web/src/lib/enums.ts` |
-| shell and status toast | `web/src/App.vue`, `web/src/components/StatusNotice.vue` |
+| shell (`AppBar`, `AppBarNav`, `AccountMenu`, `PageFooter`, `StatusNotice`) | `web/src/App.vue` |
 | width tiers and titles | `web/src/router/index.ts` |
-| shared surfaces | `web/src/components/` |
-| every form control | `web/src/components/TextField.vue`, `web/src/components/OneTimeCodeField.vue` |
+| shared surfaces and form controls | `@solsynth/island-ui` (`TextField`, `ConsolePanel`, `PageHeader`, `TabBox`, `EmptyState`, `LoadingSkeleton`, `ConfirmAction`, `CopyButton`, `IconButton`, `AppMark`, `UserAvatar`, `StatusNotice`) |
+| app-specific components | `web/src/components/` (`ConfuseSpinner`, `ElevationSheet`, `CaptchaWidget`, tickets, navigation wrappers) |
 
 ## 11. Adding a screen
 
 1. Register the route with a `titleKey` and the right width tier (`narrow`,
-   `wide`, or `full`; default is account width).
-2. Build the page from `PageHeader` and `ConsolePanel`; do not add a nested
-   bordered card.
+   `wide`, `profile`, `public`, or `full`; default is account width).
+2. Import `PageHeader`, `ConsolePanel`, `TextField`, `EmptyState`,
+   `LoadingSkeleton`, `ConfirmAction` and `IconButton` from
+   `@solsynth/island-ui`; do not re-create them or add a nested bordered card.
 3. Use the ledger for tabular data and `.table-bleed` inside panels.
-4. Use `TextField` for every field, and `IconButton` with a label for row
-   actions; use native `title` for tooltips.
+4. Use the shared `TextField` for every field, and `IconButton` with a label
+   for row actions; use native `title` for tooltips.
 5. Add copy to both locale modules with identical key shapes; run the
    formatters instead of hand-formatting values.
 6. Gate a route on the module that serves it (`meta.modules`) and hide its nav

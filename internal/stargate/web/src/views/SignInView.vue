@@ -30,7 +30,7 @@ import { providerLabel } from '@/lib/providers'
 import FactorRow from '@/components/FactorRow.vue'
 import QrLoginPanel from '@/components/QrLoginPanel.vue'
 import ConfuseSpinner from '@/components/ConfuseSpinner.vue'
-import TextField from '@/components/TextField.vue'
+import { TextField } from '@solsynth/island-ui'
 
 const { t } = useI18n()
 const signIn = useSignInStore()

@@ -43,19 +43,19 @@ const router = createRouter({
       path: '/sign-in',
       name: 'sign-in',
       component: () => import('@/views/SignInView.vue'),
-      meta: { public: true, titleKey: 'app.titles.signIn' },
+      meta: { public: true, narrow: true, titleKey: 'app.titles.signIn' },
     },
     {
       path: '/create-account',
       name: 'create-account',
       component: () => import('@/views/CreateAccountView.vue'),
-      meta: { public: true, titleKey: 'app.titles.createAccount' },
+      meta: { public: true, narrow: true, titleKey: 'app.titles.createAccount' },
     },
     {
       path: '/auth/callback/:provider',
       name: 'auth-callback',
       component: () => import('@/views/CallbackView.vue'),
-      meta: { public: true, titleKey: 'app.titles.continuingSignIn' },
+      meta: { public: true, narrow: true, titleKey: 'app.titles.continuingSignIn' },
     },
     {
       // The landing page Stargate redirects to when a social round-trip has no
@@ -69,11 +69,11 @@ const router = createRouter({
       path: '/auth/captcha',
       name: 'captcha',
       component: () => import('@/views/CaptchaView.vue'),
-      meta: { public: true, titleKey: 'app.titles.verification' },
+      meta: { public: true, narrow: true, titleKey: 'app.titles.verification' },
     },
     {
       // The consent screen is a two-column request — the app on one side, its
-      // scopes and the decision on the other — so it takes the account card
+      // scopes and the decision on the other — so it takes the account column
       // rather than the single-column flow width.
       path: '/auth/authorize',
       name: 'authorize',
@@ -100,7 +100,7 @@ const router = createRouter({
       path: '/recover',
       name: 'recover',
       component: () => import('@/views/RecoverView.vue'),
-      meta: { public: true, titleKey: 'app.titles.resetPassword' },
+      meta: { public: true, narrow: true, titleKey: 'app.titles.resetPassword' },
     },
     {
       // Where the emailed magic-spell links land. Stargate mints
@@ -287,7 +287,7 @@ const router = createRouter({
       path: '/@:name',
       name: 'public-profile',
       component: () => import('@/views/PublicProfileView.vue'),
-      meta: { public: true, profile: true, edgeToEdge: true, titleKey: 'app.titles.profile' },
+      meta: { public: true, profile: true, titleKey: 'app.titles.profile' },
     },
     {
       path: '/:pathMatch(.*)*',

@@ -1,15 +1,12 @@
 /** Persisted interface preferences: color theme and language. */
 
+import { THEME_NAMES } from '@solsynth/island-ui'
+
 export type Theme = 'dark' | 'light'
 export type Locale = 'en' | 'zh-CN'
 
 export const THEME_KEY = 'solarpass.theme'
 export const LOCALE_KEY = 'solarpass.locale'
-
-export const themeNames: Record<Theme, string> = {
-  dark: 'stargate',
-  light: 'stargate-light',
-}
 
 function storage(): Storage | null {
   return typeof localStorage === 'undefined' ? null : localStorage
@@ -25,7 +22,7 @@ export function readTheme(): Theme {
 
 export function applyTheme(theme: Theme) {
   if (typeof document === 'undefined') return
-  document.documentElement.dataset.theme = themeNames[theme]
+  document.documentElement.dataset.theme = THEME_NAMES[theme]
 }
 
 /** Stored choice, else Chinese when the browser asks for it. */
