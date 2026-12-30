@@ -2,6 +2,7 @@ package accounteventsctl
 
 import (
 	"errors"
+	"math"
 	"net/http"
 	"strconv"
 	"strings"
@@ -35,6 +36,58 @@ func (d Deps) listNotableDays(c *gin.Context) {
 	if err != nil {
 		internalError(c, err)
 		return
+	}
+	c.Header("X-Total", strconv.Itoa(total))
+	c.JSON(http.StatusOK, days)
+}
+
+// searchNotableDays is the anonymous generated-occurrence search: recurring
+// and global days resolved into concrete dates for a region and time window.
+func (d Deps) searchNotableDays(c *gin.Context) {
+	region := strings.TrimSpace(c.Query("region"))
+	if region == "" {
+		region = "CN"
+	}
+	startTime, hasStart, err := queryInstant(c, "startTime")
+	if err != nil {
+		validationError(c, "startTime", "The startTime value is not a valid instant.")
+		return
+	}
+	endTime, hasEnd, err := queryInstant(c, "endTime")
+	if err != nil {
+		validationError(c, "endTime", "The endTime value is not a valid instant.")
+		return
+	}
+	if !hasStart {
+		startTime = nil
+	}
+	if !hasEnd {
+		endTime = nil
+	}
+	tag, _ := parseTag(c.Query("tag"))
+	layer, _ := queryInt(c, "layer")
+	offset, take := pagination(c, 50)
+
+	// Layer filtering happens after generation, so fetch the whole window,
+	// apply it, then paginate like the other listing endpoints do.
+	days, _, err := d.Notable.SearchNotableDays(c.Request.Context(), region, startTime, endTime,
+		c.Query("query"), tag, 0, math.MaxInt32)
+	if err != nil {
+		internalError(c, err)
+		return
+	}
+	if layer != nil {
+		days = accountevents.ApplyPriorityFilter(days, layer)
+	}
+	total := len(days)
+	if offset >= total {
+		days = []accountevents.NotableDay{}
+	} else {
+		end := total
+		if take < total-offset {
+			end = offset + take
+		}
+		days = days[offset:end]
 	}
 	c.Header("X-Total", strconv.Itoa(total))
 	c.JSON(http.StatusOK, days)

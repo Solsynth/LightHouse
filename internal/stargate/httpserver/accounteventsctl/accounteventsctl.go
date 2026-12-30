@@ -70,6 +70,7 @@ func Register(api *gin.RouterGroup, d Deps) {
 // account-calendar routes.
 func RegisterPublic(api *gin.RouterGroup, d Deps) {
 	api.GET("/notable-days", d.listNotableDays)
+	api.GET("/notable-days/search", d.searchNotableDays)
 	api.GET("/notable-days/:id", d.getNotableDay)
 	api.POST("/notable-days", middleware.AskPermission(d.Perm, permission.NotableDaysCreate), d.createNotableDay)
 	api.PUT("/notable-days/:id", middleware.AskPermission(d.Perm, permission.NotableDaysUpdate), d.updateNotableDay)
