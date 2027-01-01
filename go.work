@@ -1,5 +1,5 @@
 // The workspace covers the modules that share the go1.27 toolchain:
-// Lighthouse, Stargate, Blade and Metoer, plus the shared module every service
+// Lighthouse, Auth, Gateway and Push, plus the shared module every service
 // imports. The same shared module is published as shared/vX.Y.Z tags; service
 // go.mod files require that tag for non-workspace builds (Docker and CI).
 //
@@ -12,8 +12,8 @@ go 1.27
 
 use (
 	.
-	./internal/blade
-	./internal/metoer
-	./internal/stargate
+	./internal/gateway
+	./internal/push
+	./internal/auth
 	./shared
 )

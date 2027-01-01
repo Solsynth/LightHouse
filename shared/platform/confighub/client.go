@@ -27,7 +27,7 @@ import (
 )
 
 // Well-known entry names. Blade's [configHub] section must declare the ones a
-// deployment uses; see internal/blade/confighub for the declaration rules.
+// deployment uses; see internal/gateway/confighub for the declaration rules.
 const (
 	// NameMediaProxySigningKey is the relay proxy signing key shared by the
 	// Blade relays and every service's mediaProxy.signingKey.

@@ -6,7 +6,7 @@ import (
 )
 
 // proxyConformanceKey and proxyConformanceTarget are duplicated verbatim in
-// internal/blade/relay/proxy_sign_test.go: both implementations must produce
+// internal/gateway/relay/proxy_sign_test.go: both implementations must produce
 // proxyConformanceSignature, so a change to either algorithm fails one of them.
 const (
 	proxyConformanceKey    = "blade-relay-proxy-conformance-32"

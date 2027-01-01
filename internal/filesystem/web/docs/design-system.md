@@ -7,7 +7,7 @@ embeddable file picker.
 This is the working reference for anyone adding or styling screens in SnFS. It
 documents the design decisions encoded in `web/src/assets/main.css`,
 `web/src/locales/`, and the shared components. It follows the Solar Network
-console (`internal/stargate/web`) so the two surfaces read as one product, and
+console (`internal/auth/web`) so the two surfaces read as one product, and
 borrows the information architecture of Google Drive: a location rail, a
 search line, a browsable object list, and a details column.
 

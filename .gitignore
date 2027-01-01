@@ -2,7 +2,7 @@
 bin/
 
 # Local configuration and runtime secrets. Examples ship as
-# internal/<service>/config.example.toml; Blade's configs/*.toml are checked in.
+# internal/<service>/config.example.toml; Gateway's configs/*.toml are checked in.
 internal/*/config.toml
 Keys/
 

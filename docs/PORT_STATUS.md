@@ -6,7 +6,7 @@ either by starting the service and calling it, or by the module's own test.
 
 ## Shared lyrics and metadata suggestions (Pulsar module)
 
-`internal/pulsar/modules/lyrics` (`app.solian.pulsar.lyrics`) is the shared
+`internal/scrobbles/modules/lyrics` (`app.solian.pulsar.lyrics`) is the shared
 half of GroovyBox's lyrics: the words one account picked, readable and
 rankable by every other listener, plus metadata corrections proposed for the
 catalog record a song resolves to. The private per-account copy stays in
@@ -42,8 +42,8 @@ instead of appending a revision.
 - Nothing here writes onto `catalog_items`: a leader is reported, not applied,
   so a shared record never changes behind a listener's back.
 
-Verified: `go build ./...`, `go vet ./internal/pulsar/...`,
-`go test ./internal/pulsar/modules/lyrics/ ./internal/pulsar/store/` — the
+Verified: `go build ./...`, `go vet ./internal/scrobbles/...`,
+`go test ./internal/scrobbles/modules/lyrics/ ./internal/scrobbles/store/` — the
 adoption ranking path, repeat adoption counting once, self-vote rejection,
 two-account agreement becoming a leader (and one account's proposal not),
 unknown-field rejection, a no-op proposal, and a contribution under an
@@ -51,7 +51,7 @@ unknown catalog id.
 
 ## Library sync (Pulsar module)
 
-`internal/pulsar/modules/librarysync` mirrors one account's GroovyBox music
+`internal/scrobbles/modules/librarysync` mirrors one account's GroovyBox music
 library so a second device can adopt it. It is a Pulsar feature module
 (`app.solian.pulsar.librarysync`), not a separate service: scrobbles and live
 now-playing stay with their own modules, and the mirror shares Pulsar's
@@ -82,7 +82,7 @@ gated on the `library.sync` permission key.
   id for local runs without a Stargate. It bypasses fleet auth entirely and must
   stay empty in any deployed config.
 
-Verified: `go build ./...`, `go vet`, `go test ./internal/pulsar/...`
+Verified: `go build ./...`, `go vet`, `go test ./internal/scrobbles/...`
 (LWW accept/reject, local-link skip, play merge, tombstone, session and settings
 clocks, page boundary, HTTP push→pull round trips, status), and a manual smoke
 against a scratch PostgreSQL — push answers `{"rev":1,"rejected":[]}`, pull
@@ -92,7 +92,7 @@ returns the track, a stale push is rejected, a delete shows up under
 
 ## Analytics (Sphere module)
 
-`internal/sphere/modules/analytics` (`app.solian.sphere.analytics`) is a
+`internal/social/modules/analytics` (`app.solian.sphere.analytics`) is a
 general-purpose, append-only event pipeline, not a C# port. Sibling modules
 record events through `ports.Analytics`; browsers can post to
 `POST /api/analytics/events`. Event identity is the account when signed in,
@@ -123,8 +123,8 @@ otherwise the `sol_visitor` cookie, plus the client address and user agent.
   module that owns the resource, so ownership is never checked by the generic
   analytics module.
 
-Verified: `go build ./...`, `go vet ./internal/sphere/...`,
-`go test ./internal/sphere/...` (classification table, enqueue→flush→summary
+Verified: `go build ./...`, `go vet ./internal/social/...`,
+`go test ./internal/social/...` (classification table, enqueue→flush→summary
 over sqlite, ingest endpoint + cookie issuance, retention sweep, posts event
 recording, owner/outsider/anonymous authorization, and a module wiring test
 that mounts both modules on one gin engine, ingests an event, waits for the
@@ -134,7 +134,7 @@ summary SQL were exercised on sqlite only.
 
 ## Automatic post categories (Sphere module)
 
-`internal/sphere/modules/posts` optionally asks Persona's decision model to
+`internal/social/modules/posts` optionally asks Persona's decision model to
 place a post in one of the categories an administrator has already created.
 It never creates a category. A post whose text fits none of the existing
 categories stays uncategorized and is logged at WARN with the post id and
@@ -171,7 +171,7 @@ changes the taxonomy hash and the backfill retries the post automatically.
 
 ## Post quality signals (Sphere module)
 
-`internal/sphere/modules/posts` can also score spam, toxicity, clickbait and
+`internal/social/modules/posts` can also score spam, toxicity, clickbait and
 quality through the same Decisions API call path. The pass stores one
 `post_signals` row per post and the timeline applies a bounded derank penalty;
 nothing is hidden and clients need no changes.
@@ -195,7 +195,7 @@ nothing is hidden and clients need no changes.
 Verified: tests cover the typed request, score normalization, refusal handling,
 backfill invalidation and the timeline penalty query.
 
-Verified: `go test ./internal/sphere/...` covers the Persona purpose metadata,
+Verified: `go test ./internal/social/...` covers the Persona purpose metadata,
 existing-category attachment, the uncategorized WARN, manual-category
 protection, edit/taxonomy invalidation, the backfill eligibility query, and the
 publisher/category repeat penalties.
@@ -288,7 +288,7 @@ reproduce yet.
   a service whose features are all service-specific reports zero there (same as
   Stargate).
 - Localization covers the Stargate notification copy (auth, punishments, and the
-  wallet's `Resources/Locales` keys) in `internal/stargate/localization/` for
+  wallet's `Resources/Locales` keys) in `internal/auth/localization/` for
   `en` and `zh-hans`. It resolves against the account row's stored language, so
   a `zh-Hans` account gets Chinese even though the locale key is `zh-hans`.
   Notification *titles* follow the C# templates; the push port
@@ -302,7 +302,7 @@ reproduce yet.
 
 ### Wallet
 
-The `DysonNetwork.Wallet` port lives in `internal/stargate/wallet/` and mounts
+The `DysonNetwork.Wallet` port lives in `internal/auth/wallet/` and mounts
 all five C# gRPC services, including `DySubscriptionCatalogService`
 (`UpsertDefinition`/`ListDefinitions`), which the earlier port folded away.
 
@@ -320,9 +320,9 @@ all five C# gRPC services, including `DySubscriptionCatalogService`
 
 ### Realm
 
-The `DysonNetwork.Passport` realm domain lives in `internal/stargate/realm/`
-(entities, store, service, gRPC), `internal/stargate/httpserver/realmctl/`
-(HTTP) and `internal/stargate/modules/realm/` (wiring).
+The `DysonNetwork.Passport` realm domain lives in `internal/auth/realm/`
+(entities, store, service, gRPC), `internal/auth/httpserver/realmctl/`
+(HTTP) and `internal/auth/modules/realm/` (wiring).
 
 Verified against a live PostgreSQL (scratch database, single-user auth):
 
@@ -372,9 +372,9 @@ Known gaps:
 ### Progression
 
 The `DysonNetwork.Passport` progression domain lives in
-`internal/stargate/progression/` (entities, catalog, store, service,
-consumer), `internal/stargate/httpserver/progressionctl/` (HTTP and badge
-discovery) and `internal/stargate/modules/progression/` (wiring).
+`internal/auth/progression/` (entities, catalog, store, service,
+consumer), `internal/auth/httpserver/progressionctl/` (HTTP and badge
+discovery) and `internal/auth/modules/progression/` (wiring).
 
 Verified against a live PostgreSQL (scratch database, single-user auth) and a
 local NATS JetStream:
@@ -432,9 +432,9 @@ Known gaps:
 
 ### Domain trust, Stellar subscriptions and the Passport gRPC cutover
 
-`app.solian.id.domaintrust` lives in `internal/stargate/domaintrust/`,
-`internal/stargate/httpserver/domaintrustctl/` and
-`internal/stargate/modules/domaintrust/`; it is the last Passport gRPC service
+`app.solian.id.domaintrust` lives in `internal/auth/domaintrust/`,
+`internal/auth/httpserver/domaintrustctl/` and
+`internal/auth/modules/domaintrust/`; it is the last Passport gRPC service
 the Go services dialed.
 
 Verified against a live PostgreSQL and a running Stargate:

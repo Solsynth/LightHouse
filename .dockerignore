@@ -1,4 +1,4 @@
-# Root context builds sphere and messager only; child modules have their own
+# Root context builds social, chat and scrobbles only; child modules have their own
 # contexts and Dockerfiles.
 .git
 .github
@@ -12,10 +12,10 @@ Makefile
 **/node_modules
 go.work
 go.work.sum
-internal/blade
-internal/stargate
+internal/gateway
+internal/auth
 internal/filesystem
-internal/metoer
+internal/push
 
 # Runtime config is mounted at deploy time; only the examples ship.
 internal/*/config.toml

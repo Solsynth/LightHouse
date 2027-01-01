@@ -30,7 +30,7 @@ HTTP/gRPC/NATS only. DysonFS is the one child outside `go.work` (see below).
 ## Layout
 
 ```
-go.work                   workspace: ., ./shared, ./internal/stargate, ./internal/metoer, ./internal/blade
+go.work                   workspace: ., ./shared, ./internal/auth, ./internal/push, ./internal/gateway
 go.mod                    module src.solsynth.dev/sosys/lighthouse
 shared/                   module src.solsynth.dev/sosys/lighthouse/shared (fleet SDK + platform)
 docs/MODULE_CONTRACT.md   the interface every Lighthouse module is written against
@@ -45,36 +45,36 @@ shared/platform/          shared house infrastructure
   httpx/                  gin engine, ApiError, pagination
   jobs/                   interval + Quartz-cron scheduler
   discovery/ legacyimport/
-internal/sphere/          sphere service (module src.solsynth.dev/sosys/lighthouse)
-  cmd/sphere                sphere process
-  cmd/sphere-migrate        legacy Sphere/Postgres import
+internal/social/          sphere service (module src.solsynth.dev/sosys/lighthouse)
+  cmd/social                sphere process
+  cmd/social-migrate        legacy Sphere/Postgres import
   config.example.toml       example TOML (config.toml is the local copy)
   config/ core/ app/ model/ store/ ports/ migrate/
   modules/*                 feature modules (posts, publishers, ...)
-internal/messager/        messager service (same module, same shape)
-  cmd/messager              messager process
-  cmd/messager-migrate      legacy Messager/Postgres import
+internal/chat/        messager service (same module, same shape)
+  cmd/chat              messager process
+  cmd/chat-migrate      legacy Messager/Postgres import
   config.example.toml       example TOML
-internal/stargate/        module src.solsynth.dev/sosys/stargate
-  cmd/stargate              the service (HTTP :8080, gRPC :9090)
-  cmd/stargate-migrate      legacy Padlock/Passport/Wallet import
-  cmd/stargate-module-import  per-module legacy import
-  cmd/stargate-hash-password  bcrypt hash for [auth.singleUser]
+internal/auth/        module src.solsynth.dev/sosys/auth
+  cmd/auth              the service (HTTP :8080, gRPC :9090)
+  cmd/auth-migrate      legacy Padlock/Passport/Wallet import
+  cmd/auth-module-import  per-module legacy import
+  cmd/auth-hash-password  bcrypt hash for [auth.singleUser]
   module/ modules/ ...      module registry, controllers, wallet, store
   web/                      Vue 3 + Vite console (served by webui)
-  config.example.toml       see internal/stargate/README.md
-internal/metoer/          module src.solsynth.dev/sosys/metoer
-  cmd/metoer                the service (HTTP :8080, gRPC :9090)
+  config.example.toml       see internal/auth/README.md
+internal/push/          module src.solsynth.dev/sosys/push
+  cmd/push                the service (HTTP :8080, gRPC :9090)
   config/ store/ model/     config, persistence and wire models
   push/ email/ queue/       delivery pipeline and in-process dispatcher
   scheduler/ events/        Quartz jobs and NATS/websocket fan-out
-  config.example.toml       see internal/metoer/README.md
-internal/blade/           module srv.solsynth.dev/sosys/blade
+  config.example.toml       see internal/push/README.md
+internal/gateway/           module srv.solsynth.dev/sosys/gateway
   cmd/                      gateway (:6000 HTTP, :7001 gRPC)
   cmd/relay                 L4 TLS-SNI relay node (:443)
   proxy/ discovery/ ...     proxy, discovery, health, wsgateway, relay
   configs/                  config.toml, docker.toml, relay.toml
-  docs/                     see internal/blade/README.md
+  docs/                     see internal/gateway/README.md
 internal/filesystem/      module src.solsynth.dev/sosys/filesystem
   cmd/                      dysonfs (master/worker/storage modes)
   module/ media/ storage/   module registry, media, S3, WebDAV, WOPI
@@ -104,7 +104,7 @@ Two consequences worth knowing:
 
 - Directory patterns stop at a nested `go.mod`, so `go build ./...` at the
   root covers only sphere/messager. Use the Makefile (or `go build
-  ./internal/stargate/...` / `go build ./internal/metoer/...` from the root)
+  ./internal/auth/...` / `go build ./internal/push/...` from the root)
   for the whole tree.
 - Docker images build with the service directory as context, so `go.work`
   never enters an image. Each `go.mod` pins a `shared/vX.Y.Z` tag and fetches
@@ -136,7 +136,7 @@ Disabling a module unmounts its surface and, on a fresh database, prevents its
 tables from being created. Existing tables are never dropped. `GET /api/modules`
 reports the resolved set and capabilities. Stargate uses the same kernel with
 `C = core.Services` (see
-[`internal/stargate/docs/module-system-plan.md`](internal/stargate/docs/module-system-plan.md));
+[`internal/auth/docs/module-system-plan.md`](internal/auth/docs/module-system-plan.md));
 DysonFS keeps its own registry shape (see
 [`internal/filesystem/docs/module-system.md`](internal/filesystem/docs/module-system.md)).
 
@@ -147,12 +147,12 @@ persistence conventions and route-fidelity requirements.
 
 | binary | HTTP | gRPC | config |
 |---|---|---|---|
-| `sphere` | `:5071` | `:7099` | `internal/sphere/config.toml` |
-| `messager` | `:5072` | `:7100` | `internal/messager/config.toml` |
-| `stargate` | `:8080` | `:9090` | `internal/stargate/config.toml` |
-| `metoer` | `:8080` | `:9090` | `internal/metoer/config.toml` |
-| `blade` | `:6000` | `:7001` | `internal/blade/configs/config.toml` |
-| `relay` | `:443` (TLS passthrough) | — | `internal/blade/configs/relay.toml` |
+| `sphere` | `:5071` | `:7099` | `internal/social/config.toml` |
+| `messager` | `:5072` | `:7100` | `internal/chat/config.toml` |
+| `stargate` | `:8080` | `:9090` | `internal/auth/config.toml` |
+| `metoer` | `:8080` | `:9090` | `internal/push/config.toml` |
+| `blade` | `:6000` | `:7001` | `internal/gateway/configs/config.toml` |
+| `relay` | `:443` (TLS passthrough) | — | `internal/gateway/configs/relay.toml` |
 | `dysonfs` | `:8080` | `:9090` | `internal/filesystem/config.toml` |
 
 `stargate`, `metoer` and `dysonfs` ship the same default ports; move one of
@@ -161,25 +161,25 @@ gateways on `:9000`/`:9001` and runs as `master`, `worker` or `storage`
 (`--mode`).
 
 ```sh
-cp internal/sphere/config.example.toml internal/sphere/config.toml
-cp internal/messager/config.example.toml internal/messager/config.toml
-cp internal/stargate/config.example.toml internal/stargate/config.toml
-cp internal/metoer/config.example.toml internal/metoer/config.toml
+cp internal/social/config.example.toml internal/social/config.toml
+cp internal/chat/config.example.toml internal/chat/config.toml
+cp internal/auth/config.example.toml internal/auth/config.toml
+cp internal/push/config.example.toml internal/push/config.toml
 cp internal/filesystem/config.example.toml internal/filesystem/config.toml
-make build                       # bin/{sphere,messager,stargate,metoer,blade,relay,dysonfs}
-make run-stargate                # each run target cds into its service
-make run-blade
-make run-metoer
+make build                       # bin/{social,chat,scrobbles,auth,push,gateway,relay,dysonfs}
+make run-auth                # each run target cds into its service
+make run-gateway
+make run-push
 make run-filesystem
-make run-sphere
-CONFIG_PATH=internal/messager/config.toml ./bin/messager
+make run-social
+CONFIG_PATH=internal/chat/config.toml ./bin/chat
 ```
 
 The consoles build separately with bun and are served by their own process:
 
 ```sh
-make web-stargate                # internal/stargate/web → web/dist
-make web-stargate-dev            # Vite on :5173 proxying /api to :8080
+make web-auth                # internal/auth/web → web/dist
+make web-auth-dev            # Vite on :5173 proxying /api to :8080
 make web-filesystem              # internal/filesystem/web → web/dist
 ```
 
@@ -191,23 +191,23 @@ tokens for sphere/messager/metoer over gRPC.
 
 ## Deploy
 
-- `Dockerfile.sphere` and `Dockerfile.messager` build the root-module
+- `Dockerfile.social` and `Dockerfile.chat` build the root-module
   services; context `.`. Both produce static `scratch` images.
-- `internal/stargate/Dockerfile` builds the SPA and the service; context
-  `./internal/stargate`, static `scratch` runtime.
-- `internal/metoer/Dockerfile` builds the service; context `./internal/metoer`,
+- `internal/auth/Dockerfile` builds the SPA and the service; context
+  `./internal/auth`, static `scratch` runtime.
+- `internal/push/Dockerfile` builds the service; context `./internal/push`,
   Alpine runtime for ca-certificates and tzdata.
-- `internal/blade/Dockerfile` builds both Blade binaries into one image;
-  context `./internal/blade`. The gateway is the default process, `relay` as
+- `internal/gateway/Dockerfile` builds both Blade binaries into one image;
+  context `./internal/gateway`. The gateway is the default process, `relay` as
   the container command runs the L4 node, and Alpine stays for the compose
   healthcheck.
 - `internal/filesystem/Dockerfile` builds the SPA and DysonFS; context
   `./internal/filesystem`. The runtime keeps libvips and ffmpeg.
-- `internal/blade/docker-compose.yml` (gateway + its Redis registry) and
-  `internal/blade/docker-compose.relay.yml` (a PoP relay) keep their own
+- `internal/gateway/docker-compose.yml` (gateway + its Redis registry) and
+  `internal/gateway/docker-compose.relay.yml` (a PoP relay) keep their own
   contexts and run unchanged with
-  `docker compose -f internal/blade/docker-compose.yml up -d`.
-- Root CI (`.github/workflows/{sphere,messager,stargate,metoer,blade,filesystem}.yml`)
+  `docker compose -f internal/gateway/docker-compose.yml up -d`.
+- Root CI (`.github/workflows/{social,chat,auth,push,gateway,filesystem}.yml`)
   builds and pushes one image per service — `lighthouse-sphere`,
   `lighthouse-messager`, `lighthouse-stargate`, `lighthouse-metoer`,
   `lighthouse-blade`, `lighthouse-dysonfs` — path-filtered on its sources.
@@ -219,19 +219,19 @@ import directly:
 
 ```sh
 # 1. boot the service once so the schema exists
-CONFIG_PATH=internal/sphere/config.toml ./bin/sphere
+CONFIG_PATH=internal/social/config.toml ./bin/social
 # 2. copy the rows (idempotent; never truncates)
 SPHERE_SOURCE_DSN=postgres://…/dyson_sphere \
 SPHERE_TARGET_DSN=postgres://…/dyson_sphere_go \
-  go run ./internal/sphere/cmd/sphere-migrate --dry-run
+  go run ./internal/social/cmd/social-migrate --dry-run
 # 3. restart the service
 ```
 
 `sphere-migrate` / `messager-migrate` COPY the source rows into a staging table
 and then `INSERT … ON CONFLICT DO NOTHING`, so re-running is safe. Soft-deleted
 rows are copied with their `deleted_at` intact. Stargate's equivalent is
-`make migrate-stargate`, DysonFS's is `make migrate-filesystem-legacy` (see
-[`internal/stargate/README.md`](internal/stargate/README.md) and
+`make migrate-auth`, DysonFS's is `make migrate-filesystem-legacy` (see
+[`internal/auth/README.md`](internal/auth/README.md) and
 [`internal/filesystem/README.md`](internal/filesystem/README.md)).
 
 Deployment, the legacy-data migration and the cutover runbook — including

@@ -12,7 +12,7 @@ import (
 
 // The proxy signature contract. Blade is a separate Go module and cannot
 // import this package, so the algorithm is implemented twice: here and in
-// internal/blade/relay/proxy_sign.go. Both copies MUST keep these constants,
+// internal/gateway/relay/proxy_sign.go. Both copies MUST keep these constants,
 // the canonicalization order and the comments identical, or the relay rejects
 // every URL a service signs.
 const (
@@ -112,7 +112,7 @@ func Sign(key []byte, canonical string) string {
 }
 
 // blockedProxyAddress is the SSRF predicate for proxy targets. It mirrors
-// internal/sphere/modules/fediverse/safehttp.go:blockedAddress verbatim so a
+// internal/social/modules/fediverse/safehttp.go:blockedAddress verbatim so a
 // service never signs and the relay never dials a non-public address.
 func blockedProxyAddress(ip net.IP) bool {
 	if ip == nil {

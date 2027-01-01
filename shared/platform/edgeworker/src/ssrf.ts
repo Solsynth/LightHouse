@@ -1,6 +1,6 @@
 // The SSRF guard for every URL the worker dials. It mirrors
-// internal/sphere/modules/fediverse/safehttp.go (blockedAddress) and
-// internal/sphere/modules/reader/fetch.go (blockedNetworks) so the worker is
+// internal/social/modules/fediverse/safehttp.go (blockedAddress) and
+// internal/social/modules/reader/fetch.go (blockedNetworks) so the worker is
 // never a tunnel into private space.
 //
 // Workers cannot inspect the addresses a hostname resolves to, so the guard is

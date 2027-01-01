@@ -8,17 +8,17 @@ over one shared platform layer.
 
 | Service | What it owns | HTTP | gRPC | Config |
 |---|---|---|---|---|
-| **Sphere** | Posts, publishers, timelines, categories/tags/collections, surveys, stickers, automod, the web reader, livestreams, ActivityPub federation | `:5071` | `:7099` | `internal/sphere/config.toml` |
-| **Messager** | Chat rooms, members, groups, messages, reactions, pins, voice clips, realtime calls | `:5072` | `:7100` | `internal/messager/config.toml` |
-| **Pulsar** | Multi-domain playback tracking, now-playing sessions, scrobbling, multi-media catalog, playlists & collections, the yearly Rewind aggregation & entries, and the per-account library mirror GroovyBox syncs | `:5073` | `:7101` | `internal/pulsar/config.toml` |
-| **Stargate** | Auth, accounts, OIDC, admin, E2EE/MLS, profiles, relationships, wallet | `:8080` | `:9090` | `internal/stargate/config.toml` |
-| **Metoer** | Notifications, push delivery (FCM/APNs/UnifiedPush/SOP), email sending plans and delivery observability | `:8080` | `:9090` | `internal/metoer/config.toml` |
-| **Blade** | Reverse proxy, health checks, gRPC service discovery, websocket gateway | `:6000` | `:7001` | `internal/blade/configs/config.toml` |
+| **Sphere** | Posts, publishers, timelines, categories/tags/collections, surveys, stickers, automod, the web reader, livestreams, ActivityPub federation | `:5071` | `:7099` | `internal/social/config.toml` |
+| **Messager** | Chat rooms, members, groups, messages, reactions, pins, voice clips, realtime calls | `:5072` | `:7100` | `internal/chat/config.toml` |
+| **Pulsar** | Multi-domain playback tracking, now-playing sessions, scrobbling, multi-media catalog, playlists & collections, the yearly Rewind aggregation & entries, and the per-account library mirror GroovyBox syncs | `:5073` | `:7101` | `internal/scrobbles/config.toml` |
+| **Stargate** | Auth, accounts, OIDC, admin, E2EE/MLS, profiles, relationships, wallet | `:8080` | `:9090` | `internal/auth/config.toml` |
+| **Metoer** | Notifications, push delivery (FCM/APNs/UnifiedPush/SOP), email sending plans and delivery observability | `:8080` | `:9090` | `internal/push/config.toml` |
+| **Blade** | Reverse proxy, health checks, gRPC service discovery, websocket gateway | `:6000` | `:7001` | `internal/gateway/configs/config.toml` |
 | **DysonFS** | Uploads, media processing, previews, WebDAV/WOPI, S3 gateways | `:8080` | `:9090` | `internal/filesystem/config.toml` |
 
 Blade also builds **`relay`**, an L4 node that routes TLS by SNI without
-terminating it (`internal/blade/cmd/relay`, `:443`,
-`internal/blade/configs/relay.toml`). The repo ships example configs for every
+terminating it (`internal/gateway/cmd/relay`, `:443`,
+`internal/gateway/configs/relay.toml`). The repo ships example configs for every
 service except Blade, whose `configs/config.toml` is checked in.
 
 Stargate, Metoer and DysonFS ship the same default ports; change one in its
@@ -70,20 +70,20 @@ processing expects libvips and ffmpeg at runtime. The Makefile runs DysonFS
 with its pinned Go 1.26.2 toolchain automatically.
 
 ```sh
-cp internal/sphere/config.example.toml internal/sphere/config.toml
-cp internal/messager/config.example.toml internal/messager/config.toml
-cp internal/stargate/config.example.toml internal/stargate/config.toml
-cp internal/metoer/config.example.toml internal/metoer/config.toml
+cp internal/social/config.example.toml internal/social/config.toml
+cp internal/chat/config.example.toml internal/chat/config.toml
+cp internal/auth/config.example.toml internal/auth/config.toml
+cp internal/push/config.example.toml internal/push/config.toml
 cp internal/filesystem/config.example.toml internal/filesystem/config.toml
 
 make build
 
 # Start Stargate first: the other services authenticate through it.
-make run-stargate STARGATE_CONFIG=internal/stargate/config.toml
-make run-blade
-make run-sphere SPHERE_CONFIG=internal/sphere/config.toml
-make run-messager MESSAGER_CONFIG=internal/messager/config.toml
-make run-metoer METOER_CONFIG=internal/metoer/config.toml
+make run-auth AUTH_CONFIG=internal/auth/config.toml
+make run-gateway
+make run-social SOCIAL_CONFIG=internal/social/config.toml
+make run-chat CHAT_CONFIG=internal/chat/config.toml
+make run-push PUSH_CONFIG=internal/push/config.toml
 make run-filesystem FILESYSTEM_CONFIG=internal/filesystem/config.toml
 ```
 
@@ -106,15 +106,15 @@ either a package of the root module or a module of its own (see
 [Workspace](#workspace)).
 
 ```text
-go.work                 workspace: ., shared, internal/stargate, internal/blade, internal/metoer
+go.work                 workspace: ., shared, internal/auth, internal/gateway, internal/push
 shared/                 vendored fleet SDK: auth, cache, errs, eventbus, models, proto
 shared/platform/        house platform layer: bootstrap, config, DB, Redis, NATS, HTTP/gRPC
-internal/sphere/        Sphere module: cmd/, config, core, models, store, ports, modules
-internal/messager/      Messager module, same shape
-internal/pulsar/        Pulsar module: cmd/, config, core, models, store, modules
-internal/stargate/      Stargate module: cmd/, console, migration commands, packages
-internal/metoer/        Metoer module: cmd/, config, store, push, email, scheduler
-internal/blade/         Blade module: cmd/, gateway, relay, discovery, websocket gateway
+internal/social/        Sphere module: cmd/, config, core, models, store, ports, modules
+internal/chat/      Messager module, same shape
+internal/scrobbles/        Pulsar module: cmd/, config, core, models, store, modules
+internal/auth/      Stargate module: cmd/, console, migration commands, packages
+internal/push/        Metoer module: cmd/, config, store, push, email, scheduler
+internal/gateway/         Blade module: cmd/, gateway, relay, discovery, websocket gateway
 internal/filesystem/    DysonFS module: cmd/, console, migration and repair commands
 docs/                   module contract and implementation status
 DEPLOYMENT.md           deployment, data migration and cutover runbook
@@ -138,7 +138,7 @@ Two consequences:
   covers only Sphere and Messager. Use the Makefile, or build a child module
   explicitly.
 - Docker images build with the service directory as context
-  (`./internal/stargate`, `./internal/metoer`, `./internal/blade`,
+  (`./internal/auth`, `./internal/push`, `./internal/gateway`,
   `./internal/filesystem`), so `go.work` never enters an image. Their `go.mod`
   pins a `shared/vX.Y.Z` tag and fetches it from git.
 
@@ -169,7 +169,7 @@ capabilities.
 
 The authoring contract is [`docs/MODULE_CONTRACT.md`](docs/MODULE_CONTRACT.md).
 Per-service inventories live in
-[`internal/stargate/docs/module-system-plan.md`](internal/stargate/docs/module-system-plan.md)
+[`internal/auth/docs/module-system-plan.md`](internal/auth/docs/module-system-plan.md)
 and [`internal/filesystem/docs/module-system.md`](internal/filesystem/docs/module-system.md).
 
 ## Development
@@ -180,8 +180,8 @@ make lint          # go vet for every module
 make fmt
 make tidy
 
-make web-stargate       # build the Stargate console
-make web-stargate-dev   # Vite on :5173, proxying /api to :8080
+make web-auth       # build the Stargate console
+make web-auth-dev   # Vite on :5173, proxying /api to :8080
 make web-filesystem     # build the DysonFS console
 make web-filesystem-dev
 ```
@@ -191,19 +191,19 @@ libvips and ffmpeg and carries two known failures listed in the Makefile.
 
 ## Deploy
 
-- `Dockerfile.sphere`, `Dockerfile.messager` and `Dockerfile.pulsar` build the
+- `Dockerfile.social`, `Dockerfile.chat` and `Dockerfile.scrobbles` build the
   root-module services from context `.` into static `scratch` images.
-- `internal/stargate/Dockerfile` builds the console and the service; context
-  `./internal/stargate`.
-- `internal/metoer/Dockerfile` builds Metoer; context `./internal/metoer`.
-- `internal/blade/Dockerfile` builds both Blade binaries into one image;
-  context `./internal/blade`. The gateway is the default process, and `relay`
+- `internal/auth/Dockerfile` builds the console and the service; context
+  `./internal/auth`.
+- `internal/push/Dockerfile` builds Metoer; context `./internal/push`.
+- `internal/gateway/Dockerfile` builds both Blade binaries into one image;
+  context `./internal/gateway`. The gateway is the default process, and `relay`
   as the container command runs the L4 node.
 - `internal/filesystem/Dockerfile` builds the console and DysonFS; context
   `./internal/filesystem`, keeping libvips and ffmpeg in the runtime.
-- `internal/blade/docker-compose.yml` runs the gateway with its Redis registry;
-  `internal/blade/docker-compose.relay.yml` runs a PoP relay.
-- CI (`.github/workflows/{sphere,messager,stargate,metoer,blade,filesystem}.yml`)
+- `internal/gateway/docker-compose.yml` runs the gateway with its Redis registry;
+  `internal/gateway/docker-compose.relay.yml` runs a PoP relay.
+- CI (`.github/workflows/{social,chat,auth,push,gateway,filesystem}.yml`)
   builds and pushes the six path-filtered service images — `lighthouse-sphere`,
   `lighthouse-messager`, `lighthouse-stargate`, `lighthouse-metoer`,
   `lighthouse-blade`, `lighthouse-dysonfs`. The
@@ -213,8 +213,8 @@ libvips and ffmpeg and carries two known failures listed in the Makefile.
   that touches shared inputs; `latest` only moves from `master`.
 
 Deployment, the legacy-data migration and the cutover runbook are in
-[`DEPLOYMENT.md`](DEPLOYMENT.md). Helpers: `make migrate-sphere`,
-`make migrate-messager`, `make migrate-stargate`,
+[`DEPLOYMENT.md`](DEPLOYMENT.md). Helpers: `make migrate-social`,
+`make migrate-chat`, `make migrate-auth`,
 `make migrate-filesystem-legacy`.
 
 ## API conventions
@@ -235,7 +235,7 @@ Deployment, the legacy-data migration and the cutover runbook are in
 | [`docs/PORT_STATUS.md`](docs/PORT_STATUS.md) | verified behavior and known implementation gaps |
 | [`docs/MODULE_CONTRACT.md`](docs/MODULE_CONTRACT.md) | module authoring contract |
 | [`NOTES.md`](NOTES.md) | original README, legacy import details and porting notes |
-| [`internal/stargate/README.md`](internal/stargate/README.md) | Stargate modules, auth flows and console |
-| [`internal/metoer/README.md`](internal/metoer/README.md) | Metoer push/email pipeline, cutover and compatibility notes |
-| [`internal/blade/README.md`](internal/blade/README.md) | gateway configuration, discovery and maintenance mode |
+| [`internal/auth/README.md`](internal/auth/README.md) | Stargate modules, auth flows and console |
+| [`internal/push/README.md`](internal/push/README.md) | Metoer push/email pipeline, cutover and compatibility notes |
+| [`internal/gateway/README.md`](internal/gateway/README.md) | gateway configuration, discovery and maintenance mode |
 | [`internal/filesystem/README.md`](internal/filesystem/README.md) | DysonFS modes, upload API and media pipeline |

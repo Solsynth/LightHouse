@@ -8,7 +8,7 @@ written against. Read it fully before writing code.
 - Go module `src.solsynth.dev/sosys/lighthouse`, Go 1.27. Put `/tmp/go/bin` on
   `PATH` before running Go.
 - The platform (`shared/platform/...`) and the Sphere foundation
-  (`internal/sphere/{config,core,model,store,ports,migrate}`) already compile.
+  (`internal/social/{config,core,model,store,ports,migrate}`) already compile.
   **Never modify an existing file.** Create new files only. Every new entity or
   query you need goes in your own file(s).
 - Build check: `go build ./...` from the repo root must pass when you finish.
@@ -19,7 +19,7 @@ written against. Read it fully before writing code.
 
 A module is a `module.Factory[C]` plus an `Instance[C]`. Sphere modules use
 `C = core.Services`; Messager modules use `C = messagercore.Services`; Stargate
-modules use `C = core.Services` from `internal/stargate/core`. The kernel itself
+modules use `C = core.Services` from `internal/auth/core`. The kernel itself
 is `shared/platform/module`.
 
 ```go
@@ -29,7 +29,7 @@ import (
     "context"
 
     "src.solsynth.dev/sosys/lighthouse/shared/platform/module"
-    "src.solsynth.dev/sosys/lighthouse/internal/sphere/core"
+    "src.solsynth.dev/sosys/lighthouse/internal/social/core"
 )
 
 func Factory() module.Factory[core.Services] {
@@ -101,26 +101,26 @@ The engine already runs the optional-auth middleware and has `/health`,
 
 ## Wire types
 
-`internal/sphere/model` holds the JSON shapes (`model.Post`, `model.Publisher`,
+`internal/social/model` holds the JSON shapes (`model.Post`, `model.Publisher`,
 `model.Survey`, `model.Sticker`, `model.Boost`, ...). Enums serialize as
 integers; times are `*model.Time` (UTC RFC3339, seconds); a nil pointer emits
 `null` (fields must NOT use omitempty unless the C# model marked them
 `[JsonIgnore]`). Add new wire types to a NEW file in your own package if they
 are module-specific; put them in `model` only when another module needs them —
-in that case create `internal/sphere/model/<yourmodule>.go`.
+in that case create `internal/social/model/<yourmodule>.go`.
 
 ## Persistence
 
-- Entities live in `internal/sphere/store/entities.go` (already written, all
+- Entities live in `internal/social/store/entities.go` (already written, all
   legacy tables). Map rows to wire types with the helpers in
-  `internal/sphere/store/store.go` (`PostToModel`, `PublisherToModel`,
+  `internal/social/store/store.go` (`PostToModel`, `PublisherToModel`,
   `SurveyToModel`, `StickerToModel`, `TimePtr`, `JSONValue`, ...).
 - Legacy tables must stay importable: column names/types mirror the C#
   EF schema. `AutoMigrate` creates them from the entity tags; add `SQL` hooks
   for indexes/constraints AutoMigrate cannot express.
 - Soft delete: entities embed `store.EntityBase` (`gorm.DeletedAt`), so GORM
   filters deleted rows automatically. Use `Unscoped()` only for admin reads.
-- Messager entities live in `internal/messager/store/entities.go` (same rules).
+- Messager entities live in `internal/chat/store/entities.go` (same rules).
 
 ## Route fidelity
 

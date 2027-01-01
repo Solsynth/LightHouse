@@ -25,30 +25,30 @@ jobs:
         include:
           - image: lighthouse-sphere
             context: .
-            dockerfile: ./Dockerfile.sphere
-            scope: sphere
+            dockerfile: ./Dockerfile.social
+            scope: social
           - image: lighthouse-messager
             context: .
-            dockerfile: ./Dockerfile.messager
-            scope: messager
+            dockerfile: ./Dockerfile.chat
+            scope: chat
           - image: lighthouse-pulsar
             context: .
-            dockerfile: ./Dockerfile.pulsar
-            scope: pulsar
+            dockerfile: ./Dockerfile.scrobbles
+            scope: scrobbles
           - image: lighthouse-stargate
-            context: ./internal/stargate
-            dockerfile: ./internal/stargate/Dockerfile
-            scope: stargate
+            context: ./internal/auth
+            dockerfile: ./internal/auth/Dockerfile
+            scope: auth
           - image: lighthouse-metoer
-            context: ./internal/metoer
-            dockerfile: ./internal/metoer/Dockerfile
-            scope: metoer
+            context: ./internal/push
+            dockerfile: ./internal/push/Dockerfile
+            scope: push
           # Gateway and relay are one image: a relay runs it with `relay` as the
           # command.
           - image: lighthouse-blade
-            context: ./internal/blade
-            dockerfile: ./internal/blade/Dockerfile
-            scope: blade
+            context: ./internal/gateway
+            dockerfile: ./internal/gateway/Dockerfile
+            scope: gateway
           - image: lighthouse-dysonfs
             context: ./internal/filesystem
             dockerfile: ./internal/filesystem/Dockerfile

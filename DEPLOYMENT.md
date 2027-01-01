@@ -5,8 +5,8 @@ How to run **sphere** and **messager** (the Go ports of `DysonNetwork.Sphere` an
 for the rest of the fleet when the C# services are retired.
 
 The repository is one workspace (`go.work`) over six Go modules: this module
-(sphere + messager), `shared/`, `internal/stargate/`, `internal/metoer/`,
-`internal/blade/` and — outside the workspace — `internal/filesystem/`. Stargate is the identity
+(sphere + messager), `shared/`, `internal/auth/`, `internal/push/`,
+`internal/gateway/` and — outside the workspace — `internal/filesystem/`. Stargate is the identity
 service every authenticated request goes through, Metoer replaces Ring for
 notifications and push, and Blade is the gateway that routes public traffic to
 sphere, messager and metoer — so a replacement touches all of them even though
@@ -21,11 +21,11 @@ from the C# services at runtime.
 
 | Service | Binary | HTTP | gRPC | Database | Config |
 |---|---|---|---|---|---|
-| Sphere | `bin/sphere` | `:5071` | `:7099` | `dyson_sphere` | `internal/sphere/config.toml` |
-| Messager | `bin/messager` | `:5072` | `:7100` | `dyson_messager` | `internal/messager/config.toml` |
-| Stargate | `bin/stargate` | `:8080` | `:9090` | `dyson_stargate` | `internal/stargate/config.toml` |
-| Metoer | `bin/metoer` | `:8080` | `:9090` | `dyson_ring` | `internal/metoer/config.toml` |
-| Blade | `bin/blade` | `:6000` | `:7001` | – | `internal/blade/configs/config.toml` |
+| Sphere | `bin/social` | `:5071` | `:7099` | `dyson_sphere` | `internal/social/config.toml` |
+| Messager | `bin/chat` | `:5072` | `:7100` | `dyson_messager` | `internal/chat/config.toml` |
+| Stargate | `bin/auth` | `:8080` | `:9090` | `dyson_stargate` | `internal/auth/config.toml` |
+| Metoer | `bin/push` | `:8080` | `:9090` | `dyson_ring` | `internal/push/config.toml` |
+| Blade | `bin/gateway` | `:6000` | `:7001` | – | `internal/gateway/configs/config.toml` |
 
 The sphere and messager port defaults match the C# services' `BaseUrl` and
 `Service:Url`. Blade's shipped upstream table uses different numbers (§6.1) —
@@ -43,9 +43,9 @@ Both expose:
   every `[modules]` change.
 - A canonical JSON 404 and the fleet `ApiError` envelope.
 
-Images: `Dockerfile.sphere` and `Dockerfile.messager` (root context). Both are
+Images: `Dockerfile.social` and `Dockerfile.chat` (root context). Both are
 `golang:1.27-alpine` build → `scratch` runtime: a static CGO-free binary, the
-CA bundle, and `internal/sphere/config.example.toml` (resp. messager) as
+CA bundle, and `internal/social/config.example.toml` (resp. messager) as
 `/app/config.example.toml`. They take their config from `CONFIG_PATH`. No
 secrets are baked in — mount `Keys/` at deploy time. CI publishes
 `ghcr.io/<owner>/{lighthouse-sphere,lighthouse-messager}`; the `lighthouse-`
@@ -56,13 +56,13 @@ Build locally (every target is workspace-aware; `./...` stops at a nested
 `go.mod`, so the Makefile builds each module in turn):
 
 ```sh
-make build            # sphere, messager, stargate, metoer, blade, relay, dysonfs
-make build-sphere     # just bin/sphere
-make run-sphere       # CONFIG_PATH=internal/sphere/config.example.toml go run ./internal/sphere/cmd/sphere
-make run-messager
-make run-stargate
-make run-metoer
-make run-blade
+make build            # social, chat, scrobbles, auth, push, gateway, relay, dysonfs
+make build-social     # just bin/social
+make run-social       # CONFIG_PATH=internal/social/config.example.toml go run ./internal/social/cmd/social
+make run-chat
+make run-auth
+make run-push
+make run-gateway
 ```
 
 ---
@@ -104,7 +104,7 @@ Chat's inbound websocket consumer needs JetStream enabled. See §7.8 and §7.9.
 
 ### Stargate
 
-`internal/stargate/` in this repo is the identity service. Required for anything
+`internal/auth/` in this repo is the identity service. Required for anything
 authenticated. Bearer tokens are validated by calling
 Stargate's `DyAuthService.Authenticate` — the same contract as the C#
 `DysonTokenAuthHandler` — and `[AskPermission]` equivalents call
@@ -192,8 +192,8 @@ Boot each service once against the target database. This creates the schema
 the jobs.
 
 ```sh
-CONFIG_PATH=internal/sphere/config.toml ./bin/sphere
-CONFIG_PATH=internal/messager/config.toml ./bin/messager
+CONFIG_PATH=internal/social/config.toml ./bin/social
+CONFIG_PATH=internal/chat/config.toml ./bin/chat
 ```
 
 Check `/api/modules` and the log: every enabled module should appear, and the
@@ -213,15 +213,15 @@ runs; seeds and backfills must see the imported rows, so restart afterwards.
 # 1. boot once so dyson_sphere has its schema, then
 SPHERE_SOURCE_DSN="postgres://…/dyson_sphere" \
 SPHERE_TARGET_DSN="postgres://…/dyson_sphere" \
-  go run ./internal/sphere/cmd/sphere-migrate --dry-run
+  go run ./internal/social/cmd/social-migrate --dry-run
 
 # 2. same command without --dry-run to write
-make migrate-sphere        # or internal/sphere/cmd/sphere-migrate with explicit flags
+make migrate-social        # or internal/social/cmd/social-migrate with explicit flags
 
 # 3. restart the service
 ```
 
-`internal/messager/cmd/messager-migrate` is the same for Messager.
+`internal/chat/cmd/chat-migrate` is the same for Messager.
 
 Properties of the importer:
 
@@ -268,7 +268,7 @@ What is deliberately **not** copied:
 
 ## 6. Cutting over
 
-Blade is the gateway in this repo (`internal/blade/configs/config.toml`). It has two
+Blade is the gateway in this repo (`internal/gateway/configs/config.toml`). It has two
 things to change: the upstream table and the public route table.
 
 ### 6.1 Point the upstreams at the Go services
@@ -498,7 +498,7 @@ Then, with a real account token:
 - send a chat message from one device and confirm it arrives on another (proves
   the websocket consumer and Blade's `websocket_push`);
 - `docker exec … psql -c '\dt'` on both databases and compare against
-  `internal/sphere/migrate.Tables` / `internal/messager/migrate.Tables`;
+  `internal/social/migrate.Tables` / `internal/chat/migrate.Tables`;
 - watch the logs for `WARN`/`ERROR` for the first hour — a missing integration
   logs once at boot, a failing one logs on every request.
 
@@ -527,8 +527,8 @@ dump until you are confident in the new deployment.
 | Module state | `GET /api/modules` |
 | Logs | stdout, `LOG_LEVEL` (`debug`/`info`/`warn`/`error`, default `info`) |
 | Schema | created on boot; modules own their tables; nothing is ever dropped |
-| Data import | `internal/sphere/cmd/sphere-migrate`, `internal/messager/cmd/messager-migrate` (`--dry-run` first) |
-| Container build | `Dockerfile.sphere`, `Dockerfile.messager`, `internal/stargate/Dockerfile`, `internal/metoer/Dockerfile`, `internal/blade/Dockerfile` (gateway and relay), `internal/filesystem/Dockerfile` |
-| Local run | `make run-sphere`, `make run-messager`, `make run-metoer` |
-| Whole workspace | `make build` builds sphere, messager, stargate, metoer, blade, relay, dysonfs |
+| Data import | `internal/social/cmd/social-migrate`, `internal/chat/cmd/chat-migrate` (`--dry-run` first) |
+| Container build | `Dockerfile.social`, `Dockerfile.chat`, `internal/auth/Dockerfile`, `internal/push/Dockerfile`, `internal/gateway/Dockerfile` (gateway and relay), `internal/filesystem/Dockerfile` |
+| Local run | `make run-social`, `make run-chat`, `make run-push` |
+| Whole workspace | `make build` builds social, chat, scrobbles, auth, push, gateway, relay, dysonfs |
 | Checks | `make test`, `make lint` |

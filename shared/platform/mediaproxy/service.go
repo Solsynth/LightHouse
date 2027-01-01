@@ -6,7 +6,7 @@
 // images from the fleet's edge cache instead of the third party. It lives in
 // the shared module because both the Lighthouse services and the LightBeam
 // child modules need one implementation. Blade keeps its own copy of the wire
-// contract in internal/blade/relay/proxy_sign.go; the conformance tests on both
+// contract in internal/gateway/relay/proxy_sign.go; the conformance tests on both
 // sides pin the two implementations to the same bytes.
 //
 // A URL is usable only when signed with the shared secret, so a relay's proxy
