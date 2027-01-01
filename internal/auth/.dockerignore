@@ -7,8 +7,8 @@
 
 # Go build output
 bin
-auth
-auth-migrate
+/auth
+/auth-migrate
 *.test
 
 # Secrets and runtime assets (mounted at deploy time)

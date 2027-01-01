@@ -7,7 +7,7 @@
 
 # Go build output and local config
 bin
-push
+/push
 *.test
 config.toml
 
